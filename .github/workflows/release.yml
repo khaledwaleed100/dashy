@@ -45,7 +45,18 @@ jobs:
           npx cap sync android
           export DASHY_KEYSTORE="$RUNNER_TEMP/dashy.keystore"
           if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > "$DASHY_KEYSTORE"
+            # forgive a pasted line break, spaces or quotes; explain clearly if it still is not usable
+            CLEAN="$(printf %s "$KS_B64" | tr -d ' \t\r\n"')"
+            BAD="$(printf %s "$CLEAN" | tr -d 'A-Za-z0-9+/=' | wc -c)"
+            if [ "$BAD" -ne 0 ] || ! printf %s "$CLEAN" | base64 -d > "$DASHY_KEYSTORE" 2>/dev/null; then
+              echo "::error::DASHY_KEYSTORE_BASE64 is not valid base64: it has ${#CLEAN} characters, $BAD of them unexpected. It should be ONE long line of about 5,600 characters made only of letters, digits, + / and =. Copy the whole of DASHY_KEYSTORE_BASE64.txt again (Ctrl+A, Ctrl+C) and replace the secret."
+              exit 1
+            fi
+            if ! keytool -list -keystore "$DASHY_KEYSTORE" -storepass "$DASHY_KEYSTORE_PASSWORD" -alias "$DASHY_KEY_ALIAS" >/dev/null 2>&1; then
+              echo "::error::The keystore decoded fine, but DASHY_KEYSTORE_PASSWORD or DASHY_KEY_ALIAS does not match it. Re-copy the password and the alias (dashy) from ADD-THESE-4-SECRETS.txt."
+              exit 1
+            fi
+            echo "Signing key found: keystore decoded (${#CLEAN} characters) and the password and alias match."
           else
             echo "::warning::No signing key in the repository secrets. Signing with a THROWAWAY key, so this APK cannot update over a previous install."
             export DASHY_KEYSTORE_PASSWORD="$(openssl rand -hex 16)" DASHY_KEY_ALIAS=throwaway

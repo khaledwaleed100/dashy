@@ -34,7 +34,7 @@ await startServer({
     clipboard,
   }),
   media: win ? win.media : fake.source,
-  lyrics: win ? undefined : async () => fakeLyrics(),
+  lyrics: win ? undefined : async (t) => fakeLyrics(t),
 });
 } catch (e) {
   console.error((e as Error).message === 'PORT_IN_USE'

@@ -19,6 +19,9 @@ export const searchUrl = (q: string) => `https://www.youtube.com/results?search_
 export const watchUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`;
 
 export const STATE_JS = `(() => {
+  // the home page and search results play muted previews: only a watch page or a short counts
+  const path = new URL(location.href).pathname;
+  if (path !== '/watch' && !path.startsWith('/shorts/')) return null;
   const v = document.querySelector('video');
   if (!v) return null;
   return { title: document.title.replace(/ - YouTube$/, ''), playing: !v.paused && !v.ended, position: v.currentTime || 0,

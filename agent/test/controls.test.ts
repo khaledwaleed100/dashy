@@ -74,3 +74,16 @@ test('server: a command before hello closes the socket', async () => {
   assert.equal(c.msgs.length, 0);
   await s.close();
 });
+
+
+test('dispatcher: shutdown and boost; shutdown has a cooldown, cancel does not', async () => {
+  let t = 1000;
+  const calls: string[] = [];
+  const c = { ...fakeControls(), shutdown: async () => { calls.push('shutdown'); }, cancelShutdown: async () => { calls.push('cancel'); }, boost: async () => ({ freed: 123 }) };
+  const d = createDispatcher(c, { now: () => t, cooldownMs: 5000 });
+  await d('pc.shutdown');
+  await assert.rejects(d('pc.shutdown'), /wait/);
+  await d('pc.cancelShutdown'); await d('pc.cancelShutdown');
+  assert.deepEqual(await d('pc.boost'), { freed: 123 });
+  assert.deepEqual(calls, ['shutdown', 'cancel', 'cancel']);
+});

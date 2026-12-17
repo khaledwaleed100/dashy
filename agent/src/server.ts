@@ -64,6 +64,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
             ]);
             send(ws, { type: 'result', id: msg.id, ok: true, data: result });
           } catch (e) {
+            console.error(`[${new Date().toLocaleTimeString()}] ${msg.cmd} failed: ${(e as Error).message}`); // visible in the Dashy window for troubleshooting
             send(ws, { type: 'result', id: msg.id, ok: false, error: (e as Error).message });
           }
           return;

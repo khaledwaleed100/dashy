@@ -2,6 +2,9 @@
 // UNVERIFIED on real hardware: written from the Core Audio / WMI / keybd_event APIs, not run here.
 export const WORKER_PS1 = String.raw`
 $ErrorActionPreference = 'Stop'
+# Without these, Windows PowerShell uses the OEM code page and Arabic (or any non-ASCII text) is garbled both ways.
+[Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -39,10 +42,16 @@ public static class Vol {
 public static class Keys {
   [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+  static uint Ext(byte k) { return (k == 0x5B || k == 0x5C) ? 1u : 0u; } // the Windows keys are "extended" keys
+  // Small pauses and real scan codes: Windows shell shortcuts such as Win+Ctrl+Shift+B ignore a burst of bare events.
   public static void Tap(params byte[] k) {
-    foreach (var x in k) keybd_event(x, 0, 0, UIntPtr.Zero);
-    for (int i = k.Length - 1; i >= 0; i--) keybd_event(k[i], 0, 2, UIntPtr.Zero);
+    foreach (var x in k) { keybd_event(x, (byte)MapVirtualKey(x, 0), Ext(x), UIntPtr.Zero); System.Threading.Thread.Sleep(30); }
+    for (int i = k.Length - 1; i >= 0; i--) { keybd_event(k[i], (byte)MapVirtualKey(k[i], 0), Ext(k[i]) | 2u, UIntPtr.Zero); System.Threading.Thread.Sleep(30); }
   }
+}
+public static class Mem {
+  [DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr process);
 }
 "@
 
@@ -84,7 +93,16 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'prev'       { [Keys]::Tap(0xB1) }
       'gpuReset'   { [Keys]::Tap(0x5B, 0x11, 0x10, 0x42) }
       'lock'       { Start-Process rundll32.exe -ArgumentList 'user32.dll,LockWorkStation' }
-      'sleep'      { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',"Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend',` + "`" + String.raw`$false,` + "`" + String.raw`$false)" }
+      'shutdown'   { Start-Process shutdown.exe -ArgumentList '/s','/t','10' -WindowStyle Hidden }
+      'cancelShutdown' { Start-Process shutdown.exe -ArgumentList '/a' -WindowStyle Hidden }
+      'boost'      {
+        # asks Windows to trim the memory background apps are holding; it hands the memory back to them on demand
+        $before = [int64](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1024
+        foreach ($p in Get-Process) { try { [void][Mem]::EmptyWorkingSet($p.Handle) } catch {} }
+        Start-Sleep -Milliseconds 800
+        $after = [int64](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1024
+        $data = @{ freed = [int64][math]::Max(0, $after - $before) }
+      }
       'clipSeq'    { $data = [int64][Keys]::GetClipboardSequenceNumber() }
       'clipGet'    {
         # items a password manager marks as sensitive are never read

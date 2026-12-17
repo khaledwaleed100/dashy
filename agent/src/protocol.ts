@@ -10,7 +10,7 @@ export type Stats = {
 };
 export const CMDS = [
   'controls.get', 'volume.set', 'mute.toggle', 'brightness.set',
-  'media.playPause', 'media.next', 'media.prev', 'gpu.reset', 'pc.lock', 'pc.sleep',
+  'media.playPause', 'media.next', 'media.prev', 'gpu.reset', 'pc.lock', 'pc.shutdown', 'pc.cancelShutdown', 'pc.boost',
   'yt.open', 'yt.search', 'yt.state', 'yt.playPause', 'yt.seek', 'yt.volume', 'yt.fullscreen', 'yt.next', 'yt.prev', 'yt.signin', 'yt.account',
   'clip.send', 'clip.use', 'clip.delete',
 ] as const;

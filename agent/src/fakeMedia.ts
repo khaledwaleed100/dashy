@@ -4,10 +4,15 @@ import type { MediaSource } from './mediaHub.ts';
 const TRACKS = [
   { title: 'Neon Nights', artist: 'The Voltage', album: 'Afterglow', duration: 96, hue: 160 },
   { title: 'Static Bloom', artist: 'Kilo Echo', album: 'Signal Garden', duration: 80, hue: 270 },
+  { title: 'موسيقى هادئة للدراسة والاسترخاء والتركيز العميق لمدة ساعة كاملة بدون إعلانات', artist: 'مجموعة الأوتار', album: 'ليالي', duration: 70, hue: 20 },
 ];
 const WORDS = ['Lights on the highway', 'Hum of the wires', 'We were chasing the glow', 'Out past the fires', 'Say it again', 'Say it out loud', 'Every wave is a promise', 'Under the cloud'];
 
-export const fakeLyrics = (): Lyrics => ({ synced: true, lines: WORDS.map((text, i) => ({ t: 6 + i * 4, text })) });
+const ARABIC = ['ليلٌ طويل وقمرٌ بعيد', 'أسمع الريح تحمل الذكريات', 'وعلى الشاطئ أنتظر الصباح', 'يا قلبي لا تخف من الغياب', 'كل الدروب تعود إلى البيت'];
+export const fakeLyrics = (t?: { title: string }): Lyrics =>
+  t && /[\u0600-\u06FF]/.test(t.title)
+    ? { synced: true, lines: ARABIC.map((text, i) => ({ t: 5 + i * 5, text })) }
+    : { synced: true, lines: WORDS.map((text, i) => ({ t: 6 + i * 4, text })) };
 
 // Simulated player for development and non-Windows machines. `control` is what media keys do to it.
 export function createFakeMedia() {

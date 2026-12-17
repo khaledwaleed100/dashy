@@ -25,7 +25,11 @@ test('STATE_JS reads title, position, volume from the video element; null when t
   const s = run(STATE_JS, document, window, { href: 'https://www.youtube.com/watch?v=x' });
   assert.deepEqual(s, { title: 'My song', playing: true, position: 12.5, duration: 200, volume: 42, muted: false, ad: false, url: 'https://www.youtube.com/watch?v=x' });
   const empty = parseHTML('<html><body></body></html>');
-  assert.equal(run(STATE_JS, empty.document, empty.window, { href: '' }), null);
+  assert.equal(run(STATE_JS, empty.document, empty.window, { href: 'https://www.youtube.com/watch?v=x' }), null);
+  // the home page and search results play muted preview videos: that is not "playing on your laptop"
+  assert.equal(run(STATE_JS, document, window, { href: 'https://www.youtube.com/' }), null);
+  assert.equal(run(STATE_JS, document, window, { href: 'https://www.youtube.com/results?search_query=x' }), null);
+  assert.ok(run(STATE_JS, document, window, { href: 'https://www.youtube.com/shorts/abcdefghijk' }), 'shorts count');
 });
 
 const initialData = { contents: { twoColumnSearchResultsRenderer: { primaryContents: { sectionListRenderer: { contents: [

@@ -1,26 +1,59 @@
-# dashy — Laptop Dashboard
+# Dashy
 
-Android app that shows your Windows laptop's live performance and (in later phases) remote-controls it, over your home Wi‑Fi.
+Your Windows laptop's performance and remote control, on your phone: live CPU, GPU, memory and temperatures, plus volume, brightness, music with lyrics, a YouTube remote, and a graphics-driver reset. Works over your home Wi‑Fi.
 
-**Status:** phases 0–4 are built (live stats, remote controls, now playing with lyrics, YouTube remote, themes). The Windows-side features and the Android APK build have not yet been tested on real hardware.
+## Install (about 2 minutes)
 
-## Run the agent (laptop)
+| | Download | What to do |
+|---|---|---|
+| **1. Phone** | [**dashy.apk**](https://github.com/khaledwaleed100/dashy/releases/latest/download/dashy.apk) | Open it on your Android phone and install. If asked, allow "Install unknown apps" for your browser or Files app. |
+| **2. Laptop** | [**dashy-windows.zip**](https://github.com/khaledwaleed100/dashy/releases/latest/download/dashy-windows.zip) | Unzip it somewhere you can write files (Desktop or Documents), then double-click **Start Dashy.bat**. |
+
+Nothing else to install: the laptop download includes everything it needs. All versions are on the [Releases page](https://github.com/khaledwaleed100/dashy/releases).
+
+> The repository is currently private, so these links ask you to sign in to GitHub first. They work for anyone once the repository is public.
+
+## Pair your phone with your laptop (once)
+
+1. Phone and laptop on the **same Wi‑Fi**.
+2. On the laptop, double-click **Start Dashy.bat**. A window opens and a browser tab shows a big **QR code**.
+   - Windows Firewall may ask for permission: tick **Private networks** and click **Allow access**.
+3. On the phone, open **Dashy** and tap **Scan QR code**. Point the camera at the QR on your laptop screen.
+4. The dashboard appears. It remembers the pairing, so next time just start Dashy on the laptop and open the app.
+
+Camera not working? In the browser tab, open **Can't scan? Paste this code instead**, copy the code, paste it in the app and tap **Connect**.
+
+## Everyday use
+- Start **Start Dashy.bat** on the laptop, then open the app. Keep the laptop window open (you can minimise it).
+- **Dashboard:** live gauges and details. **Media:** song, cover, lyrics, play/pause. **Controls:** volume, brightness, lock, sleep, reset graphics driver (hold the button for one second), themes. **YouTube:** search or paste a link, then use your phone as the remote.
+- For CPU temperature, also run [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) as administrator and enable *Options → Remote Web Server*. Everything else works without it.
+
+## Problems
+
+| What you see | Try this |
+|---|---|
+| App says it can't reach your laptop | Laptop awake, Dashy window open, both on the same Wi‑Fi (not a guest network). |
+| It worked before and now doesn't connect | The laptop's address may have changed. Start Dashy again and scan the new QR code. |
+| Windows says "Windows protected your PC" | Click **More info**, then **Run anyway**. |
+| Firewall prompt was dismissed | Windows Settings → Firewall → Allow an app → tick **Private** for `node.exe`. |
+| Android refuses the APK | Allow **Install unknown apps** for the app you downloaded it with. |
+| Updating the app fails | Uninstall the old Dashy first (builds are not yet signed with a permanent key), then install the new one. |
+
+## For developers
+
 ```
-cd agent && npm install && npm start
+agent/   Node + TypeScript agent that runs on the laptop (tests: cd agent && npm test)
+app/     Angular + Capacitor Android app           (tests: cd app && npx ng test --watch=false)
+PROTOCOL.md   the messages between them
+docs/    design notes and plans
 ```
-It prints a QR code and a pairing code. Allow Node through Windows Firewall on **Private networks** when asked.
+- Run the agent from source: `cd agent && npm install && npm start` (`FAKE=1 npm start` simulates stats, music and YouTube).
+- Release: push a tag (`git tag v0.1.0 && git push origin v0.1.0`) or run the **Release** workflow from the Actions tab. It builds `dashy.apk` and `dashy-windows.zip` and attaches them to a GitHub Release under fixed names.
 
-## Phone
-- Download `app-debug.apk` from the latest **Debug APK** workflow run (Actions → artifacts), enable "Install unknown apps" for your browser/files app, and install it.
-- Open the app → **Scan QR** (or paste the pairing code) → live numbers appear. Phone and laptop must be on the same Wi‑Fi.
+**Status:** phases 0–4 are built. The Windows-side features (volume, brightness, media keys, now playing, graphics reset, YouTube control) have not yet been tested on real hardware.
 
-## Develop
-- Agent tests: `cd agent && npm test`
-- App tests: `cd app && npx ng test --watch=false`; dev server: `npx ng serve`
-- Protocol: see `PROTOCOL.md`
-
-## YouTube remote
-Search or paste a link in the app's YouTube tab; it opens in Chrome (or Edge) on the laptop and the app becomes its remote (seek, play/pause, volume, fullscreen).
+### YouTube remote
+Search or paste a link in the YouTube tab; it opens in Chrome (or Edge) on the laptop and the app becomes its remote.
 - The agent uses its own browser profile (`agent/chrome-profile`), because Chrome blocks remote control of your everyday profile.
-- **Sign in with Google** opens Google's sign-in page in that browser. You type your password on the laptop only; the choice is remembered, so Premium, history and recommendations work.
+- **Sign in with Google** opens Google's sign-in page in that browser. You type your password on the laptop only, and the choice is remembered, so Premium, history and recommendations work.
 - Only YouTube links are ever opened. Search results are read from the YouTube page, so a YouTube redesign can break search until the agent is updated.

@@ -3,48 +3,89 @@
 @import '@fontsource/barlow-condensed/500.css';
 @import '@fontsource/barlow-condensed/700.css';
 
+/* Glass design: frosted translucent panels over a soft colour wash. Colours come from the active theme (themes.ts). */
 :root {
-  --ink: #04100c; --panel: #08170f; --track: #0f211b; --line: #12261f;
-  --mint: #2dffb2; --mint-glow: #2dffb2aa; --sky: #4db8ff; --sky-glow: #4db8ffaa;
-  --text: #e8fff6; --dim: #85a196; --hot: #ff8a3d; --alert: #ff4466;
-  --blue-top: #3558ff; --blue-bot: #1a30d8; --blue-edge: #6b86ff;
+  --ink: #060b14; --text: #eef6ff; --dim: #94a8c0; --hot: #fb923c; --alert: #fb7185;
+  --mint: #5eead4; --mint-glow: #5eead466; --sky: #7aa7ff; --sky-glow: #7aa7ff66;
+  --blue-top: #5b8cff; --blue-bot: #3b63e8; --blue-edge: #ffffff59; --btn-glow: #4f7cff; --btn-radius: 16px;
+  --glass: rgba(255, 255, 255, .06); --glass-strong: rgba(255, 255, 255, .10); --glass-border: rgba(255, 255, 255, .14);
+  --panel: var(--glass); --track: rgba(255, 255, 255, .10); --line: rgba(255, 255, 255, .09);
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --ease: cubic-bezier(.22, 1, .36, 1);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { background: var(--ink); }
 html, body { overflow-x: hidden; max-width: 100%; }
-body { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--ink); color: var(--text); font: 400 16px/1.4 Barlow, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+body { margin: 0; min-height: 100dvh; color: var(--text); font: 400 16px/1.45 Barlow, system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+/* the colour wash the glass floats over */
+body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(70% 45% at 10% -5%, color-mix(in srgb, var(--mint) 34%, transparent), transparent 70%),
+    radial-gradient(60% 40% at 105% 25%, color-mix(in srgb, var(--sky) 28%, transparent), transparent 70%),
+    radial-gradient(70% 40% at 40% 108%, color-mix(in srgb, var(--btn-glow) 30%, transparent), transparent 70%),
+    var(--ink); }
 
-/* Primary: dark neon blue with a lit top edge, soft glow, springy press. */
+.glass { background: var(--glass); border: 1px solid var(--glass-border); border-radius: 24px;
+  -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .25), inset 0 1px 0 rgba(255, 255, 255, .10); }
+.glass + .glass, .glass + .btn, .btn + .glass { margin-top: var(--s3); }
+
+/* Primary: a quiet tinted gradient with a soft glow. Ghost: plain glass. */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
   min-height: 52px; padding: 0 var(--s5); width: 100%;
-  font: 600 16px/1 Barlow, sans-serif; letter-spacing: .01em; color: #fff;
+  font: 600 16px/1 Barlow, sans-serif; color: #fff;
   background: linear-gradient(180deg, var(--blue-top), var(--blue-bot));
-  border: 1px solid var(--blue-edge); border-radius: var(--btn-radius, 16px); cursor: pointer; position: relative; overflow: hidden;
-  box-shadow: inset 0 1px 0 #ffffff40, 0 6px 20px color-mix(in srgb, var(--btn-glow, #2a4bff) 35%, transparent);
-  transition: transform .18s var(--ease), box-shadow .18s var(--ease), filter .18s var(--ease);
-  &:active { transform: scale(.97); box-shadow: inset 0 1px 0 #ffffff30, 0 2px 10px color-mix(in srgb, var(--btn-glow, #2a4bff) 35%, transparent); filter: brightness(.95); }
+  border: 1px solid var(--blue-edge); border-radius: var(--btn-radius); cursor: pointer; position: relative; overflow: hidden;
+  box-shadow: inset 0 1px 0 #ffffff40, 0 10px 28px -10px color-mix(in srgb, var(--btn-glow) 70%, transparent);
+  transition: transform .18s var(--ease), box-shadow .18s var(--ease), filter .18s var(--ease), background .18s var(--ease);
+  &:active { transform: scale(.97); filter: brightness(.95); }
+  &:disabled { opacity: .55; }
   &:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
-  &.ghost { background: transparent; border-color: var(--line); box-shadow: none; color: var(--text);
-    &:active { background: var(--track); } }
+  &.ghost, .ghostlike & { background: var(--glass); border-color: var(--glass-border); box-shadow: inset 0 1px 0 #ffffff14; color: var(--text);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    &:active { background: var(--glass-strong); } }
 }
+.link { background: none; border: 0; color: var(--dim); font: 600 15px Barlow, sans-serif; padding: var(--s3); cursor: pointer; &:hover { color: var(--text); } }
 @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
 
 /* Hover (mouse / laptop browser): lift and brighten. Touch screens skip this. */
 @media (hover: hover) {
-  .btn:hover { transform: translateY(-2px); filter: brightness(1.1); box-shadow: inset 0 1px 0 #ffffff50, 0 10px 28px color-mix(in srgb, var(--btn-glow, #2a4bff) 65%, transparent); }
-  .btn.ghost:hover { background: var(--track); filter: none; box-shadow: none; border-color: var(--dim); }
+  .btn:hover { transform: translateY(-2px); filter: brightness(1.08); }
+  .btn.ghost:hover, .ghostlike .btn:hover { background: var(--glass-strong); filter: none; }
   .tabs button:hover { color: var(--text); }
 }
 
 /* Press ripple (see ripple.ts) */
 .rip, .tabs button { position: relative; overflow: hidden; }
 .ripple { position: absolute; border-radius: 50%; background: #ffffff55; transform: scale(0); opacity: .6; pointer-events: none; animation: ripple .6s var(--ease) forwards; }
-.btn.ghost .ripple, .tabs .ripple, .chip .ripple { background: color-mix(in srgb, var(--mint) 35%, transparent); }
+.btn.ghost .ripple, .ghostlike .ripple, .tabs .ripple, .chip .ripple { background: color-mix(in srgb, var(--mint) 35%, transparent); }
 @keyframes ripple { to { transform: scale(1); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ripple { display: none; } .btn:hover { transform: none; } }
 
 /* three equal buttons in a row (also the hold buttons inside components): tighter padding so labels stay on one line */
 .pair3 .btn { padding: 0 var(--s2); font-size: 15px; white-space: nowrap; }
+
+/* Floating tab bar */
+.tabs { position: fixed; z-index: 3; left: var(--s3); right: var(--s3); bottom: calc(var(--s3) + env(safe-area-inset-bottom)); max-width: 536px; margin-inline: auto;
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s1); padding: var(--s2); border-radius: 28px;
+  background: rgba(14, 20, 32, .55); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .10);
+  button { display: grid; justify-items: center; gap: 3px; padding: var(--s2) 0 6px; min-height: 54px; background: none; border: 0; border-radius: 20px; color: var(--dim); font: 600 11.5px/1 Barlow, sans-serif; cursor: pointer;
+    transition: color .2s var(--ease), background .2s var(--ease);
+    svg { width: 23px; height: 23px; fill: currentColor; }
+    &.on { color: var(--text); background: var(--glass-strong); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); svg { fill: var(--mint); } }
+    &:active { background: var(--glass-strong); }
+    &:focus-visible { outline: 2px solid var(--mint); outline-offset: -2px; } } }
+
+/* numbers from a laptop that can no longer be reached are dimmed, not trusted */
+.stale .hero, .stale .list { opacity: .45; filter: saturate(.5); transition: opacity .4s var(--ease); }
+
+/* Toast */
+.toast { position: fixed; z-index: 5; inset: calc(var(--s4) + env(safe-area-inset-top)) var(--s5) auto; max-width: 520px; margin-inline: auto; text-align: center;
+  padding: var(--s3) var(--s4); border-radius: 18px; background: rgba(14, 20, 32, .94); border: 1px solid color-mix(in srgb, var(--mint) 55%, transparent); color: var(--text); font-weight: 600;
+  -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 12px 32px rgba(0, 0, 0, .4); animation: toast .35s var(--ease);
+  &.bad { border-color: color-mix(in srgb, var(--alert) 70%, transparent); color: #ffd1d9; } }
+@keyframes toast { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

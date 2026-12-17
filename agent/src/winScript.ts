@@ -50,9 +50,6 @@ public static class Keys {
     for (int i = k.Length - 1; i >= 0; i--) { keybd_event(k[i], (byte)MapVirtualKey(k[i], 0), Ext(k[i]) | 2u, UIntPtr.Zero); System.Threading.Thread.Sleep(30); }
   }
 }
-public static class Mem {
-  [DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr process);
-}
 "@
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -97,14 +94,6 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'sleep'      { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',"Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend',` + "`" + String.raw`$false,` + "`" + String.raw`$false)" }
       'shutdown'   { Start-Process shutdown.exe -ArgumentList '/s','/t','10' -WindowStyle Hidden }
       'cancelShutdown' { Start-Process shutdown.exe -ArgumentList '/a' -WindowStyle Hidden }
-      'boost'      {
-        # asks Windows to trim the memory background apps are holding; it hands the memory back to them on demand
-        $before = [int64](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1024
-        foreach ($p in Get-Process) { try { [void][Mem]::EmptyWorkingSet($p.Handle) } catch {} }
-        Start-Sleep -Milliseconds 800
-        $after = [int64](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1024
-        $data = @{ freed = [int64][math]::Max(0, $after - $before) }
-      }
       'shuffle'    {
         $s = if ($mgr) { $mgr.GetCurrentSession() } else { $null }
         if (-not $s) { throw 'Nothing is playing on the laptop.' }

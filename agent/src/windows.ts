@@ -5,6 +5,8 @@ import type { ClipSource } from './clipboard.ts';
 import type { Controls } from './controls.ts';
 import type { MediaSource } from './mediaHub.ts';
 import type { NowPlaying } from './protocol.ts';
+import { execFile } from 'node:child_process';
+import { boostScript, parseBoost } from './boost.ts';
 import { createWorker } from './worker.ts';
 import { WORKER_PS1 } from './winScript.ts';
 
@@ -25,7 +27,12 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
       sleep: () => w.call('sleep').then(() => {}),
       shutdown: () => w.call('shutdown').then(() => {}),
       cancelShutdown: () => w.call('cancelShutdown').then(() => {}),
-      boost: async () => ({ freed: Number((await w.call('boost')).freed) || 0 }),
+      boost: () =>
+        new Promise((resolve, reject) =>
+          execFile('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', boostScript(process.pid)], { timeout: 30_000, windowsHide: true }, (err, out) => {
+            if (err && !out) return reject(new Error('Boost took too long or could not start.'));
+            try { resolve(parseBoost(out)); } catch (e) { reject(e); }
+          })),
     },
     clipboard: {
       seq: async () => Number(await w.call('clipSeq')),

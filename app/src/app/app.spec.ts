@@ -7,7 +7,7 @@ describe('App', () => {
   it('shows pairing screen when not paired', async () => {
     const f = TestBed.createComponent(App);
     await f.whenStable();
-    expect(f.nativeElement.querySelector('h1')?.textContent).toContain('Pair your laptop');
+    expect(f.nativeElement.querySelector('h1')?.textContent).toContain('Dashy');
   });
 
   it('rejects an invalid pairing code', async () => {

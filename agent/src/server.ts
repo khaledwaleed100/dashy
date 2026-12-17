@@ -6,12 +6,14 @@ import { createLyricsFetcher } from './lyrics.ts';
 import { createMediaHub, noMedia, type MediaSource } from './mediaHub.ts';
 import { parseClientMsg, type Cmd, type CmdArgs, type Lyrics, type NowPlaying, type ServerMsg, type Stats } from './protocol.ts';
 
-export type ServerOpts = { port: number; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown> };
+export type ServerOpts = { port: number; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; timeouts?: { normalMs?: number; slowMs?: number }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown> };
 
+const SLOW_COMMANDS = new Set(['pc.boost']); // trimming every app's memory takes many seconds on a real laptop
 const MAX_AUTHED_MESSAGE = 16_000_000; // clipboard pictures; before login only 4 KB is accepted
 
 export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void> }> {
   const { token, intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
+  const { normalMs = 5000, slowMs = 35_000 } = o.timeouts ?? {};
   return new Promise((resolve, reject) => {
     const wss = new WebSocketServer({ port: o.port, maxPayload: MAX_AUTHED_MESSAGE });
     const authed = new Set<WebSocket>();
@@ -60,7 +62,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
           try {
             const result = await Promise.race([
               dispatch(msg.cmd, msg.args),
-              new Promise<never>((_, rej) => setTimeout(() => rej(new Error('The laptop took too long to respond.')), 5000).unref()),
+              new Promise<never>((_, rej) => setTimeout(() => rej(new Error('The laptop took too long to respond.')), SLOW_COMMANDS.has(msg.cmd) ? slowMs : normalMs).unref()),
             ]);
             send(ws, { type: 'result', id: msg.id, ok: true, data: result });
           } catch (e) {

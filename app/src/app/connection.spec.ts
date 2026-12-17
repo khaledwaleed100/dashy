@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Connection } from './connection';
 
 class FakeSocket {
@@ -140,6 +140,58 @@ describe('Connection', () => {
       const { c, s } = online();
       s.recv({ type: 'clipList', items: 'nope' }); s.recv({ type: 'clipAdd' }); s.recv({ type: 'clipDel', id: 'x' });
       expect(c.clips()).toEqual([]);
+    });
+  });
+
+  describe('watchdog and retry', () => {
+    afterEach(() => vi.useRealTimers());
+    const online = (stale = 1000) => {
+      FakeSocket.all = [];
+      const c = new Connection((u) => new FakeSocket(u) as unknown as WebSocket, () => 0, 300, stale);
+      c.connect(P);
+      const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+      return { c, s };
+    };
+
+    it('a connection that goes silent is dropped and re-established', () => {
+      vi.useFakeTimers();
+      const { c, s } = online(1000);
+      vi.advanceTimersByTime(900); s.recv(stats);       // still talking: stays online
+      vi.advanceTimersByTime(900);
+      expect(c.state()).toBe('online');
+      vi.advanceTimersByTime(2500);                     // silence beyond the limit
+      expect(c.state()).toBe('reconnecting');
+      vi.advanceTimersByTime(50);
+      expect(FakeSocket.all.length).toBe(2);
+      c.disconnect();
+    });
+    it('retryNow reconnects immediately instead of waiting out the backoff', () => {
+      vi.useFakeTimers();
+      FakeSocket.all = [];
+      const c = new Connection((u) => new FakeSocket(u) as unknown as WebSocket, () => 60_000, 300, 1000);
+      c.connect(P);
+      FakeSocket.all[0].onclose!();                     // failed; next try is a minute away
+      expect(FakeSocket.all.length).toBe(1);
+      c.retryNow();
+      expect(FakeSocket.all.length).toBe(2);
+      c.disconnect();
+    });
+    it('offlineSince is set when the link is lost and moves on each loss', () => {
+      vi.useFakeTimers(); vi.setSystemTime(10_000);
+      const { c, s } = online(100_000);
+      vi.setSystemTime(25_000); s.onclose!();
+      expect(c.offlineSince()).toBe(25_000);
+      c.disconnect();
+    });
+    it('send can take a longer deadline for slow commands', async () => {
+      FakeSocket.all = [];
+      const c = new Connection((u) => new FakeSocket(u) as unknown as WebSocket, () => 0, 50);
+      c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+      const p = c.send('pc.boost', undefined, 2000);
+      await new Promise((r) => setTimeout(r, 150));     // well past the default 50 ms
+      s.recv({ type: 'result', id: JSON.parse(s.sent[1]).id, ok: true, data: { freed: 9 } });
+      expect(await p).toEqual({ freed: 9 });
+      c.disconnect();
     });
   });
 });

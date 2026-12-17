@@ -13,27 +13,31 @@ export class Connection {
   readonly lyrics = signal<LyricsState | null>(null);
   readonly clips = signal<ClipItem[]>([]); // newest first
   readonly history = signal<Stats[]>([]); // last 60 s, for sparklines
+  readonly offlineSince = signal(Date.now()); // when the link was last lost, for the "can't reach your laptop" notice
   private ws: WebSocket | null = null;
   private pairing: Pairing | null = null;
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private watchdog: ReturnType<typeof setInterval> | null = null;
+  private lastMsg = 0;
 
   constructor(
     private socketFactory: (url: string) => WebSocket = (u) => new WebSocket(u),
     private backoff: (attempt: number) => number = defaultBackoff,
     private timeoutMs = 6000,
+    private staleMs = 8000, // the laptop sends stats every second; this long without anything means the link is dead
   ) {}
 
   private nextId = 1;
   private pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }>();
 
   /** Run a command on the laptop. Rejects with a message fit to show the user. */
-  send(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+  send(cmd: string, args?: Record<string, unknown>, timeoutMs = this.timeoutMs): Promise<unknown> {
     const ws = this.ws;
     if (this.state() !== 'online' || !ws) return Promise.reject(new Error('Not connected to your laptop.'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('The laptop took too long to respond.')); }, this.timeoutMs);
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('The laptop took too long to respond.')); }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       ws.send(JSON.stringify({ type: 'cmd', id, cmd, args }));
     });
@@ -48,6 +52,23 @@ export class Connection {
     this.disconnect();
     this.pairing = p;
     this.state.set('connecting');
+    this.offlineSince.set(Date.now());
+    this.open();
+    // a dead Wi-Fi link often never closes the socket: notice the silence ourselves
+    this.watchdog = setInterval(() => {
+      if (this.state() === 'online' && this.ws && Date.now() - this.lastMsg > this.staleMs) this.lost(this.ws);
+    }, 1000);
+  }
+
+  /** Try again right now instead of waiting for the next scheduled attempt. */
+  retryNow(): void {
+    if (!this.pairing || this.state() === 'online') return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const old = this.ws;
+    this.ws = null; // its late close event must not schedule another attempt
+    old?.close();
+    this.state.set('connecting');
     this.open();
   }
 
@@ -55,6 +76,8 @@ export class Connection {
     this.pairing = null;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.watchdog) clearInterval(this.watchdog);
+    this.watchdog = null;
     const ws = this.ws;
     this.ws = null;
     this.failPending('Connection lost.');
@@ -70,8 +93,9 @@ export class Connection {
     ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token }));
     ws.onmessage = (e) => {
       let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines'] } & Partial<Stats>;
+      this.lastMsg = Date.now();
       try { m = JSON.parse(e.data as string); } catch { return; }
-      if (m?.type === 'ready') { this.attempt = 0; this.state.set('online'); }
+      if (m?.type === 'ready') { this.attempt = 0; this.lastMsg = Date.now(); this.state.set('online'); }
       else if (m?.type === 'result' && typeof m.id === 'number') {
         const p = this.pending.get(m.id);
         if (!p) return;
@@ -95,12 +119,18 @@ export class Connection {
         this.history.update((h) => [...h.slice(-59), m as Stats]);
       }
     };
-    ws.onclose = () => {
-      this.failPending('Connection lost.');
-      if (this.ws !== ws || !this.pairing) return;
-      this.state.set('reconnecting');
-      this.timer = setTimeout(() => this.open(), this.backoff(this.attempt++));
-    };
+    ws.onclose = () => this.lost(ws);
     ws.onerror = () => {}; // close always follows; retry is handled there
+  }
+
+  // The link is gone (closed by either side, or silent for too long): drop it and schedule a new attempt.
+  private lost(ws: WebSocket): void {
+    this.failPending('Connection lost.');
+    if (this.ws !== ws || !this.pairing) return;
+    this.ws = null; // ignore this socket's own late close event
+    ws.close();
+    if (this.state() === 'online') this.offlineSince.set(Date.now());
+    this.state.set('reconnecting');
+    this.timer = setTimeout(() => this.open(), this.backoff(this.attempt++));
   }
 }

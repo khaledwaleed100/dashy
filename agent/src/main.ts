@@ -15,6 +15,10 @@ import { connectChrome } from './chrome.ts';
 import { fakeYouTube } from './fakeYouTube.ts';
 import { createYouTube } from './youtube.ts';
 
+// One stray error must never take the whole agent down: log it in this window and keep serving.
+process.on('uncaughtException', (e) => console.error(`[${new Date().toLocaleTimeString()}] unexpected error:`, e));
+process.on('unhandledRejection', (e) => console.error(`[${new Date().toLocaleTimeString()}] unexpected error:`, e));
+
 const { token, port } = loadOrCreateConfig(dirname(fileURLToPath(import.meta.url)) + '/..');
 const ip = pickLanAddress(networkInterfaces());
 if (!ip) { console.error('No network connection found'); process.exit(1); }

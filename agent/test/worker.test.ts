@@ -32,3 +32,12 @@ test('worker dies -> pending call rejects, next call respawns it', async () => {
   assert.deepEqual(await w.call('volume', 5), { op: 'volume', level: 5 });
   w.close();
 });
+
+test('writing to a helper that closed its input does not crash the agent', async () => {
+  // child closes stdin but stays alive: the next write used to raise an unhandled EPIPE and kill the process
+  const w = createWorker(process.execPath, ['-e', 'require("fs").closeSync(0); setTimeout(() => {}, 1500)'], { timeoutMs: 300 });
+  await new Promise((r) => setTimeout(r, 300));
+  await assert.rejects(w.call('x'), /too long|stopped|helper/);
+  await new Promise((r) => setTimeout(r, 200)); // give a late EPIPE time to surface
+  w.close();
+});

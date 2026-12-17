@@ -1,4 +1,5 @@
 import { Component, computed, effect, signal } from '@angular/core';
+import { ClipboardTab } from './clipboard-tab';
 import { Connection } from './connection';
 import { Fader } from './fader';
 import { Player, type Transport } from './player';
@@ -15,11 +16,11 @@ import { statusOf } from './status';
 import { Trace } from './trace';
 
 const KEY = 'pairing';
-export type Tab = 'dash' | 'media' | 'controls' | 'youtube';
+export type Tab = 'dash' | 'media' | 'controls' | 'youtube' | 'clipboard';
 
 @Component({
   selector: 'app-root',
-  imports: [Rings, Trace, Fader, HoldButton, Player, YoutubeTab],
+  imports: [Rings, Trace, Fader, HoldButton, Player, YoutubeTab, ClipboardTab],
   styleUrl: './app.scss',
   templateUrl: './app.html',
 })
@@ -33,6 +34,7 @@ export class App {
     { id: 'media', label: 'Media', icon: 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z' },
     { id: 'controls', label: 'Controls', icon: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z' },
     { id: 'youtube', label: 'YouTube', icon: 'M8 5v14l11-7L8 5z' },
+    { id: 'clipboard', label: 'Clipboard', icon: 'M16 4h-1.18A3 3 0 0 0 12 2a3 3 0 0 0-2.82 2H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-4 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2z' },
   ];
   protected readonly canScan = canScan();
   protected readonly bytes = bytes;

@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import type { ArtState, LyricsState, NowPlaying, Pairing, Stats, TrackState } from './protocol';
+import type { ArtState, ClipItem, LyricsState, NowPlaying, Pairing, Stats, TrackState } from './protocol';
 
 export type ConnState = 'idle' | 'connecting' | 'online' | 'reconnecting';
 
@@ -11,6 +11,7 @@ export class Connection {
   readonly track = signal<TrackState | null>(null);
   readonly art = signal<ArtState | null>(null);
   readonly lyrics = signal<LyricsState | null>(null);
+  readonly clips = signal<ClipItem[]>([]); // newest first
   readonly history = signal<Stats[]>([]); // last 60 s, for sparklines
   private ws: WebSocket | null = null;
   private pairing: Pairing | null = null;
@@ -68,7 +69,7 @@ export class Connection {
     this.ws = ws;
     ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token }));
     ws.onmessage = (e) => {
-      let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; key?: string; synced?: boolean; lines?: LyricsState['lines'] } & Partial<Stats>;
+      let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines'] } & Partial<Stats>;
       try { m = JSON.parse(e.data as string); } catch { return; }
       if (m?.type === 'ready') { this.attempt = 0; this.state.set('online'); }
       else if (m?.type === 'result' && typeof m.id === 'number') {
@@ -82,6 +83,13 @@ export class Connection {
         this.art.set({ key: m.key, data: typeof m.data === 'string' ? m.data : null });
       } else if (m?.type === 'lyrics' && typeof m.key === 'string') {
         this.lyrics.set({ key: m.key, synced: !!m.synced, lines: Array.isArray(m.lines) ? m.lines : null });
+      } else if (m?.type === 'clipList' && Array.isArray(m.items)) {
+        this.clips.set(m.items as ClipItem[]);
+      } else if (m?.type === 'clipAdd' && m.item && typeof m.item.id === 'number') {
+        const it = m.item;
+        this.clips.update((l) => [it, ...l.filter((x) => x.id !== it.id)]);
+      } else if (m?.type === 'clipDel' && typeof m.id === 'number') {
+        this.clips.update((l) => l.filter((x) => x.id !== m.id));
       } else if (m?.type === 'stats') {
         this.stats.set(m as Stats);
         this.history.update((h) => [...h.slice(-59), m as Stats]);

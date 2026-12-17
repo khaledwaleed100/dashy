@@ -121,4 +121,25 @@ describe('Connection', () => {
       expect(c.track()).toBeNull();
     });
   });
+
+  describe('clipboard messages', () => {
+    const online = () => { const c = mk(); c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' }); return { c, s }; };
+    const item = (id: number, text = 't') => ({ id, at: id, from: 'laptop', kind: 'text', text });
+
+    it('clipList replaces, clipAdd puts newest first (no duplicates), clipDel removes', () => {
+      const { c, s } = online();
+      s.recv({ type: 'clipList', items: [item(2), item(1)] });
+      expect(c.clips().map((i) => i.id)).toEqual([2, 1]);
+      s.recv({ type: 'clipAdd', item: item(3) });
+      s.recv({ type: 'clipAdd', item: item(3) });
+      expect(c.clips().map((i) => i.id)).toEqual([3, 2, 1]);
+      s.recv({ type: 'clipDel', id: 2 });
+      expect(c.clips().map((i) => i.id)).toEqual([3, 1]);
+    });
+    it('malformed clipboard messages are ignored', () => {
+      const { c, s } = online();
+      s.recv({ type: 'clipList', items: 'nope' }); s.recv({ type: 'clipAdd' }); s.recv({ type: 'clipDel', id: 'x' });
+      expect(c.clips()).toEqual([]);
+    });
+  });
 });

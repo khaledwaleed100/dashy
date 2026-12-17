@@ -96,6 +96,9 @@
       @case ('youtube') {
         <app-youtube [conn]="conn" (say)="toast($event)" />
       }
+      @case ('clipboard') {
+        <app-clipboard [conn]="conn" (say)="toast($event)" />
+      }
     }
   </main>
 

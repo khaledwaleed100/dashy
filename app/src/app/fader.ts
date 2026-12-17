@@ -1,11 +1,11 @@
-import { Component, input, output } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 
 @Component({
   selector: 'app-fader',
   template: `
     <label>
-      <span class="head"><span>{{ label() }}</span><b>{{ disabled() ? '—' : value() + '%' }}</b></span>
-      <input type="range" min="0" max="100" step="1" [value]="value()" [disabled]="disabled()" [style.--pct]="value()"
+      <span class="head"><span>{{ label() }}</span><b>{{ disabled() ? '—' : (text() ?? value() + '%') }}</b></span>
+      <input type="range" min="0" [max]="max()" step="1" [value]="value()" [disabled]="disabled()" [style.--pct]="pct()"
         (input)="moved($event)" />
     </label>`,
   styles: `
@@ -28,6 +28,9 @@ export class Fader {
   label = input.required<string>();
   value = input.required<number>();
   disabled = input(false);
+  max = input(100);
+  text = input<string | null>(null); // replaces the "62%" readout, e.g. "1:23 / 4:10"
+  protected pct = computed(() => (this.max() > 0 ? Math.min(100, (this.value() / this.max()) * 100) : 0));
   changed = output<number>();
   protected moved(e: Event): void {
     const v = Number((e.target as HTMLInputElement).value);

@@ -27,7 +27,7 @@ export class Connection {
   private pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }>();
 
   /** Run a command on the laptop. Rejects with a message fit to show the user. */
-  send(cmd: string, args?: { level?: number }): Promise<unknown> {
+  send(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
     const ws = this.ws;
     if (this.state() !== 'online' || !ws) return Promise.reject(new Error('Not connected to your laptop.'));
     const id = this.nextId++;

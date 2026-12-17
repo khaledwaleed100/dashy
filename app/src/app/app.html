@@ -93,11 +93,8 @@
           }
         </div>
       }
-      @default {
-        <div class="soon">
-          <h2>YouTube</h2>
-          <p>This screen arrives in the next update.</p>
-        </div>
+      @case ('youtube') {
+        <app-youtube [conn]="conn" (say)="toast($event)" />
       }
     }
   </main>

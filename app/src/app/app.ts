@@ -2,6 +2,7 @@ import { Component, computed, effect, signal } from '@angular/core';
 import { Connection } from './connection';
 import { Fader } from './fader';
 import { Player, type Transport } from './player';
+import { YoutubeTab } from './youtube-tab';
 import { installRipple } from './ripple';
 import { THEMES, applyTheme, loadTheme, type ThemeId } from './themes';
 import { HoldButton } from './hold-button';
@@ -18,7 +19,7 @@ export type Tab = 'dash' | 'media' | 'controls' | 'youtube';
 
 @Component({
   selector: 'app-root',
-  imports: [Rings, Trace, Fader, HoldButton, Player],
+  imports: [Rings, Trace, Fader, HoldButton, Player, YoutubeTab],
   styleUrl: './app.scss',
   templateUrl: './app.html',
 })
@@ -109,6 +110,8 @@ export class App {
       return { ok: false };
     }
   }
+
+  protected toast(e: { text: string; bad: boolean }): void { this.say(e.text, e.bad); }
 
   private say(text: string, bad = false): void {
     this.notice.set({ text, bad });

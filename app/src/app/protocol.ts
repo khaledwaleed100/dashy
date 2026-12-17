@@ -15,3 +15,6 @@ export type TrackState = NowPlaying & { at: number }; // `at`: when the position
 export type LyricLine = { t: number; text: string };
 export type LyricsState = { key: string; synced: boolean; lines: LyricLine[] | null };
 export type ArtState = { key: string; data: string | null };
+
+export type YtResult = { id: string; title: string; channel: string; duration: string; thumb: string };
+export type YtState = { title: string; playing: boolean; position: number; duration: number; volume: number; muted: boolean; ad: boolean; url: string };

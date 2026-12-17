@@ -28,8 +28,7 @@ h2 { margin: var(--s6) 0 var(--s2); font: 600 15px/1 Barlow, sans-serif; color: 
     &::before, u { content: ''; position: absolute; left: 0; bottom: var(--s2); height: 4px; border-radius: 4px; }
     &::before { right: 0; background: var(--track); }
     u { width: calc(var(--w, 0) * 1%); background: linear-gradient(90deg, var(--mint), var(--sky)); box-shadow: 0 0 8px var(--mint-glow); transition: width .8s var(--ease); } } }
-.wait, .soon p { color: var(--dim); text-align: center; margin-top: var(--s6); }
-.soon { text-align: center; padding-top: 20vh; h2 { color: var(--text); font: 700 32px 'Barlow Condensed', sans-serif; margin: 0; } }
+.wait { color: var(--dim); text-align: center; margin-top: var(--s6); }
 .unpair { margin-top: var(--s6); }
 
 /* Bottom tab bar */

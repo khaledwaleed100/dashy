@@ -10,6 +10,10 @@ on:
       tag:
         description: 'Version tag to publish, e.g. v0.1.0'
         required: true
+      publish:
+        description: 'Publish a GitHub Release (untick for a dry run that only builds and checks the signature)'
+        type: boolean
+        default: true
 permissions:
   contents: write
 jobs:
@@ -29,16 +33,39 @@ jobs:
         run: npm ci && npm test
       - name: Build the Android app
         working-directory: app
+        env:
+          KS_B64: ${{ secrets.DASHY_KEYSTORE_BASE64 }}
+          DASHY_KEYSTORE_PASSWORD: ${{ secrets.DASHY_KEYSTORE_PASSWORD }}
+          DASHY_KEY_ALIAS: ${{ secrets.DASHY_KEY_ALIAS }}
+          DASHY_KEY_PASSWORD: ${{ secrets.DASHY_KEY_PASSWORD }}
         run: |
           npm ci
           npx ng test --watch=false
           npx ng build
           npx cap sync android
-          (cd android && ./gradlew assembleDebug)
-          cp android/app/build/outputs/apk/debug/app-debug.apk ../dashy.apk
+          export DASHY_KEYSTORE="$RUNNER_TEMP/dashy.keystore"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$DASHY_KEYSTORE"
+          else
+            echo "::warning::No signing key in the repository secrets. Signing with a THROWAWAY key, so this APK cannot update over a previous install."
+            export DASHY_KEYSTORE_PASSWORD="$(openssl rand -hex 16)" DASHY_KEY_ALIAS=throwaway
+            export DASHY_KEY_PASSWORD="$DASHY_KEYSTORE_PASSWORD"
+            keytool -genkeypair -keystore "$DASHY_KEYSTORE" -storetype PKCS12 -alias throwaway -keyalg RSA -keysize 2048 -validity 3650 \
+              -storepass "$DASHY_KEYSTORE_PASSWORD" -keypass "$DASHY_KEY_PASSWORD" -dname "CN=Dashy throwaway"
+          fi
+          export DASHY_VERSION_CODE="$GITHUB_RUN_NUMBER" DASHY_VERSION_NAME="${TAG#v}"
+          (cd android && ./gradlew assembleRelease)
+          cp android/app/build/outputs/apk/release/app-release.apk ../dashy.apk
+      - name: Show which key signed the APK
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$APKSIGNER" verify --print-certs dashy.apk | tee signer.txt
+          grep -q "SHA-256 digest" signer.txt
+          { echo "### APK signing certificate"; echo '```'; grep "SHA-256 digest" signer.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Build the Windows download
         run: ./scripts/make-windows-zip.sh dashy-windows.zip
       - name: Publish the release
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
         run: |
           gh release create "$TAG" dashy.apk dashy-windows.zip --target "$GITHUB_SHA" --title "Dashy $TAG" --notes "$(cat <<'NOTES'
           **Install in 3 steps**

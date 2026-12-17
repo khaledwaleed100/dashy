@@ -76,11 +76,12 @@ test('server: clients receive nowPlaying, art and lyrics; a late joiner gets the
     media: { read: async () => track, art: async () => 'data:img' },
     lyrics: async () => ({ synced: true, lines: [{ t: 1, text: 'Hi' }] }),
   });
+  try {
   const first = await join(s.port);
-  assert.ok(first.some((m) => m.type === 'nowPlaying' && m.track.title === 'b'));
+  assert.ok(first.some((m) => m.type === 'nowPlaying' && m.track?.title === 'b'));
   assert.ok(first.some((m) => m.type === 'art' && m.data === 'data:img'));
   assert.ok(first.some((m) => m.type === 'lyrics' && m.lines.length === 1));
   const late = await join(s.port); // song already known: art + lyrics arrive in the snapshot right after ready
   assert.deepEqual(late.slice(0, 4).map((m) => m.type), ['ready', 'nowPlaying', 'art', 'lyrics']);
-  await s.close();
+  } finally { await s.close(); }
 });

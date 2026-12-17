@@ -1,76 +1,82 @@
 @if (!paired()) {
   <main class="pair">
-    <div class="logo">⚡</div>
+    <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" /></svg>
     <h1>Pair your laptop</h1>
-    <p>Run the agent on your laptop, then scan its QR code or paste the pairing code.</p>
+    <p class="lead">Start the agent on your laptop, then scan its QR code or paste the pairing code.</p>
     <textarea #code rows="4" aria-label="Pairing code" placeholder='{"url":"ws://…","token":"…"}'></textarea>
     @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
-    <div class="row">
-      @if (canScan) { <button class="btn" (click)="scan()">Scan QR</button> }
-      <button class="btn" (click)="submit(code.value)">Connect</button>
+    <div class="stack">
+      @if (canScan) { <button class="btn" (click)="scan()">Scan QR code</button> }
+      <button class="btn" [class.ghost]="canScan" (click)="submit(code.value)">Connect</button>
     </div>
   </main>
 } @else {
-  <main class="dash">
-    <header>
-      <h1>LAPTOP<span>.live</span></h1>
-      <div class="right">
-        @if (conn.stats()?.battery; as b) { <span class="bat">{{ b.charging ? '⚡' : '🔋' }} {{ b.percent }}%</span> }
-        <span class="state" [class]="conn.state()">{{ conn.state() }}</span>
-      </div>
-    </header>
+  <header class="top">
+    <h1>Laptop</h1>
+    <div class="meta">
+      @if (conn.stats()?.battery; as b) { <span class="bat">{{ b.charging ? 'Charging' : 'Battery' }} {{ b.percent }}%</span> }
+      <span class="pill" [class]="conn.state()"><i></i>{{ conn.state() === 'online' ? 'Online' : conn.state() === 'idle' ? 'Idle' : 'Connecting' }}</span>
+    </div>
+  </header>
 
-    @if (conn.stats(); as s) {
-      <div class="grid2">
-        <section class="card">
-          <app-gauge [value]="s.cpu.load" label="CPU" />
-          <div class="kv"><span>{{ s.cpu.temp === null ? '—' : s.cpu.temp + '°C' }}</span><span>{{ s.cpu.power === null ? '' : s.cpu.power + ' W' }}</span></div>
-          <app-spark [values]="cpuHist()" />
-        </section>
-        @if (s.gpu; as g) {
-          <section class="card">
-            <app-gauge [value]="g.load" label="GPU" />
-            <div class="kv"><span>{{ g.temp }}°C</span><span>{{ g.power === null ? '' : g.power + ' W' }}</span></div>
-            <app-spark [values]="gpuHist()" />
-          </section>
-        } @else {
-          <section class="card empty">No NVIDIA GPU found</section>
+  <main class="page">
+    @switch (tab()) {
+      @case ('dash') {
+        @if (offline()) {
+          <div class="notice" role="status">
+            <b>Can't reach your laptop</b>
+            <span>Make sure it's awake and on the same Wi‑Fi. Trying again automatically.</span>
+          </div>
         }
-      </div>
+        @if (conn.stats(); as s) {
+          @if (status(); as st) { <app-rings [cpu]="s.cpu.load" [gpu]="s.gpu?.load ?? null" [word]="st.word" [note]="st.note" /> }
+          <div class="legend">
+            <span class="cpu"><i></i>CPU {{ s.cpu.load }}%</span>
+            @if (s.gpu) { <span class="gpu"><i></i>GPU {{ s.gpu.load }}%</span> }
+          </div>
+          <app-trace [cpu]="cpuHist()" [gpu]="gpuHist()" />
 
-      <section class="card">
-        <h2>Memory <b>{{ bytes(s.ram.used) }} / {{ bytes(s.ram.total) }}</b></h2>
-        <div class="bar"><i [style.width.%]="pct(s.ram.used, s.ram.total)"></i></div>
-        @if (s.gpu; as g) {
-          <h2>VRAM <b>{{ bytes(g.vramUsed) }} / {{ bytes(g.vramTotal) }}</b></h2>
-          <div class="bar"><i [style.width.%]="pct(g.vramUsed, g.vramTotal)"></i></div>
-          @if (g.fan !== null) { <h2>GPU fan <b>{{ g.fan }}%</b></h2> }
-        }
-        @if (s.disk; as d) {
-          <h2>Disk <b>{{ bytes(d.used) }} / {{ bytes(d.total) }}</b></h2>
-          <div class="bar"><i [style.width.%]="pct(d.used, d.total)"></i></div>
-        }
-      </section>
-
-      <section class="card">
-        <h2>Network</h2>
-        <div class="kv big"><span>↓ {{ rate(s.net.rx) }}</span><span>↑ {{ rate(s.net.tx) }}</span></div>
-        <app-spark [values]="rxHist()" [max]="maxRx(rxHist())" />
-      </section>
-
-      @if (s.procs.length) {
-        <section class="card">
-          <h2>Top processes</h2>
-          <ul>
-            @for (p of s.procs; track p.name) {
-              <li><span>{{ p.name }}</span><span>{{ p.cpu }}% · {{ bytes(p.mem) }}</span></li>
+          <ul class="rows">
+            <li><span>CPU temperature</span><b>{{ s.cpu.temp === null ? '—' : s.cpu.temp + '°C' }}</b></li>
+            @if (s.gpu; as g) {
+              <li><span>GPU temperature</span><b>{{ g.temp }}°C</b></li>
+              <li class="bar"><span>VRAM</span><b>{{ bytes(g.vramUsed) }} of {{ bytes(g.vramTotal) }}</b><u [style.--w]="pct(g.vramUsed, g.vramTotal)"></u></li>
+            } @else {
+              <li><span>NVIDIA GPU</span><b>Not found</b></li>
             }
+            <li class="bar"><span>Memory</span><b>{{ bytes(s.ram.used) }} of {{ bytes(s.ram.total) }}</b><u [style.--w]="pct(s.ram.used, s.ram.total)"></u></li>
+            @if (s.disk; as d) {
+              <li class="bar"><span>Disk</span><b>{{ bytes(d.used) }} of {{ bytes(d.total) }}</b><u [style.--w]="pct(d.used, d.total)"></u></li>
+            }
+            <li><span>Network</span><b>↓ {{ rate(s.net.rx) }}  ↑ {{ rate(s.net.tx) }}</b></li>
           </ul>
-        </section>
+
+          @if (s.procs.length) {
+            <h2>Top apps</h2>
+            <ul class="rows">
+              @for (p of s.procs; track p.name) { <li><span>{{ p.name }}</span><b>{{ p.cpu }}% · {{ bytes(p.mem) }}</b></li> }
+            </ul>
+          }
+        } @else {
+          <p class="wait">Connecting to your laptop…</p>
+        }
+        <button class="btn ghost unpair" (click)="unpair()">Unpair this laptop</button>
       }
-    } @else {
-      <p class="wait">Waiting for data…</p>
+      @default {
+        <div class="soon">
+          <h2>{{ tab() === 'media' ? 'Media' : tab() === 'controls' ? 'Controls' : 'YouTube' }}</h2>
+          <p>This screen arrives in the next update.</p>
+        </div>
+      }
     }
-    <button class="link" (click)="unpair()">Unpair this laptop</button>
   </main>
+
+  <nav class="tabs" aria-label="Sections">
+    @for (t of tabs; track t.id) {
+      <button [class.on]="tab() === t.id" [attr.aria-current]="tab() === t.id ? 'page' : null" (click)="tab.set(t.id)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="t.icon" /></svg>
+        <span>{{ t.label }}</span>
+      </button>
+    }
+  </nav>
 }

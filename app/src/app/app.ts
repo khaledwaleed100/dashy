@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { Connection } from './connection';
 import { parsePairing } from './pairing';
+import { canScan, scanPairing } from './scan';
 
 const KEY = 'pairing';
 
@@ -23,6 +24,15 @@ export class App {
   protected submit(text: string): void {
     const p = parsePairing(text.trim());
     if (!p) { this.error.set('That is not a valid pairing code.'); return; }
+    localStorage.setItem(KEY, JSON.stringify(p));
+    this.start(p);
+  }
+
+  protected readonly canScan = canScan();
+
+  protected async scan(): Promise<void> {
+    const p = await scanPairing();
+    if (!p) { this.error.set('Could not read a pairing QR code.'); return; }
     localStorage.setItem(KEY, JSON.stringify(p));
     this.start(p);
   }

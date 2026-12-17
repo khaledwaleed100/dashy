@@ -4,6 +4,7 @@
     <p>Run the agent on your laptop, then paste the pairing code it prints.</p>
     <textarea #code rows="4" placeholder='{"url":"ws://…","token":"…"}'></textarea>
     @if (error()) { <p class="err">{{ error() }}</p> }
+    @if (canScan) { <button (click)="scan()">Scan QR</button> }
     <button (click)="submit(code.value)">Connect</button>
   </main>
 } @else {

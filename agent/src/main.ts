@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import { loadOrCreateConfig } from './config.ts';
 import { pairingPayload, pickLanAddress } from './network.ts';
 import { startServer } from './server.ts';
+import { openBrowser, startPairingPage } from './pairingPage.ts';
 import { createCollector } from './collect.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
 import { createFakeMedia, fakeLyrics } from './fakeMedia.ts';
@@ -40,3 +41,8 @@ await startServer({
 const payload = pairingPayload(ip, port, token);
 console.log(await QRCode.toString(payload, { type: 'terminal', small: true }));
 console.log('Pairing code (scan the QR or paste this in the app):\n' + payload);
+const page = await startPairingPage(payload);
+if (page) {
+  console.log(`\nA bigger QR code is at ${page.url}`);
+  if (!process.env.NO_BROWSER) openBrowser(page.url);
+}

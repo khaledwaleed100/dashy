@@ -2,7 +2,7 @@
   <main class="pair">
     <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" /></svg>
     <h1>Pair your laptop</h1>
-    <p class="lead">Start the agent on your laptop, then scan its QR code or paste the pairing code.</p>
+    <p class="lead">On your laptop, double-click Start Dashy. A QR code opens in your browser: scan it here, or paste the code below.</p>
     <textarea #code rows="4" aria-label="Pairing code" placeholder='{"url":"ws://…","token":"…"}'></textarea>
     @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
     <div class="stack">

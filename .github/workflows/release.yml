@@ -1,0 +1,51 @@
+name: Release
+# Publishes dashy.apk and dashy-windows.zip under fixed names, so
+# https://github.com/OWNER/REPO/releases/latest/download/dashy.apk always points at the newest version.
+# Run it by pushing a tag (git tag v0.1.0 && git push origin v0.1.0) or from the Actions tab.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag to publish, e.g. v0.1.0'
+        required: true
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }   # must be >= 22.18: the Windows zip runs the TypeScript directly
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Agent tests
+        working-directory: agent
+        run: npm ci && npm test
+      - name: Build the Android app
+        working-directory: app
+        run: |
+          npm ci
+          npx ng test --watch=false
+          npx ng build
+          npx cap sync android
+          (cd android && ./gradlew assembleDebug)
+          cp android/app/build/outputs/apk/debug/app-debug.apk ../dashy.apk
+      - name: Build the Windows download
+        run: ./scripts/make-windows-zip.sh dashy-windows.zip
+      - name: Publish the release
+        run: |
+          gh release create "$TAG" dashy.apk dashy-windows.zip --target "$GITHUB_SHA" --title "Dashy $TAG" --notes "$(cat <<'NOTES'
+          **Install in 3 steps**
+          1. Phone: download `dashy.apk` and install it (allow "Install unknown apps" if asked).
+          2. Laptop: download `dashy-windows.zip`, unzip it, double-click **Start Dashy.bat**.
+          3. Scan the QR code that opens in your browser with the app. Both devices on the same Wi-Fi.
+
+          See the README for troubleshooting.
+          NOTES
+          )"

@@ -16,17 +16,18 @@ export interface YouTube {
   account(): Promise<{ signedIn: boolean }>;
 }
 
+const notRunning = <T>(v: T) => (e: Error) => { if (e.message === 'NOT_RUNNING') return v; throw e; };
 const NOTHING = 'Nothing is playing on the laptop.';
 
-export function createYouTube(connect: () => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number } = {}): YouTube {
+export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number } = {}): YouTube {
   const { pollMs = 400, searchTimeoutMs = 8000 } = opts;
   let cdp: Cdp | null = null;
 
   // Chrome can be closed by the user at any time: reconnect (relaunching if needed) once, then give up.
-  async function use<T>(fn: (c: Cdp) => Promise<T>): Promise<T> {
+  async function use<T>(fn: (c: Cdp) => Promise<T>, launch = true): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       try {
-        if (!cdp) { const c = await connect(); c.onClose(() => { if (cdp === c) cdp = null; }); cdp = c; }
+        if (!cdp) { const c = await connect(launch); c.onClose(() => { if (cdp === c) cdp = null; }); cdp = c; }
         return await fn(cdp);
       } catch (e) {
         if ((e as Error).message === 'CDP_CLOSED' && attempt === 0) { cdp = null; continue; }
@@ -50,14 +51,15 @@ export function createYouTube(connect: () => Promise<Cdp>, opts: { pollMs?: numb
       }
       throw new Error('YouTube search timed out. Is the laptop online?');
     },
-    state: () => use((c) => c.evaluate<YtState | null>(STATE_JS)),
+    // polled by the app: must not start Chrome if the user closed it
+    state: () => use((c) => c.evaluate<YtState | null>(STATE_JS), false).catch(notRunning(null)),
     playPause: () => ok(PLAY_PAUSE_JS, NOTHING),
     seek: (a) => ok(seekJs(a), NOTHING),
     volume: (l) => ok(volumeJs(l), NOTHING),
     fullscreen: () => ok(FULLSCREEN_JS, NOTHING, true),
     next: () => ok(clickJs('.ytp-next-button'), "There's no next video here."),
     signIn: () => use((c) => c.navigate(SIGNIN_URL)),
-    account: async () => ({ signedIn: (await use((c) => c.evaluate<boolean | undefined>(ACCOUNT_JS))) === true }),
+    account: async () => ({ signedIn: (await use((c) => c.evaluate<boolean | undefined>(ACCOUNT_JS), false).catch(notRunning(false))) === true }),
     prev: () => ok(clickJs('.ytp-prev-button'), "There's no previous video here."),
   };
 }

@@ -26,7 +26,7 @@ await startServer({
   port, token,
   getStats: process.env.FAKE ? undefined : createCollector(),
   dispatch: createDispatcher(win ? win.controls : fakeControls(fake.control), {
-    youtube: win ? createYouTube(() => connectChrome(dirname(fileURLToPath(import.meta.url)) + '/../chrome-profile')) : fakeYouTube(),
+    youtube: win ? createYouTube((launch) => connectChrome(dirname(fileURLToPath(import.meta.url)) + '/../chrome-profile', launch)) : fakeYouTube(),
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async () => fakeLyrics(),

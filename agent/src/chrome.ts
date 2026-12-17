@@ -25,8 +25,9 @@ async function pageSocket(port: number): Promise<string | null> {
   }
 }
 
-export async function connectChrome(profileDir: string, port = 9222): Promise<Cdp> {
+export async function connectChrome(profileDir: string, launch = true, port = 9222): Promise<Cdp> {
   let ws = await pageSocket(port);
+  if (!ws && !launch) throw new Error('NOT_RUNNING');
   if (!ws) {
     const exe = findBrowser();
     if (!exe) throw new Error("Couldn't find Chrome or Edge on this laptop.");

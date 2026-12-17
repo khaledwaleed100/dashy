@@ -147,3 +147,13 @@ test('dispatcher: yt.signin and yt.account are routed', async () => {
   assert.deepEqual(await d('yt.account'), { signedIn: false });
   assert.deepEqual(calls, ['signin']);
 });
+
+test('state() and account() never launch Chrome; if it is not running they say nothing is playing / signed out', async () => {
+  const launches: boolean[] = [];
+  const yt = createYouTube(async (launch) => { launches.push(launch); throw new Error('NOT_RUNNING'); });
+  assert.equal(await yt.state(), null);
+  assert.deepEqual(await yt.account(), { signedIn: false });
+  assert.deepEqual(launches, [false, false]);
+  await assert.rejects(yt.playPause(), /NOT_RUNNING|Chrome/); // real commands do launch (launch=true)
+  assert.equal(launches[2], true);
+});

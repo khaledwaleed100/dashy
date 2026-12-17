@@ -39,7 +39,7 @@ Camera not working? In the browser tab, open **Can't scan? Paste this code inste
 | Windows says "Windows protected your PC" | Click **More info**, then **Run anyway**. |
 | Firewall prompt was dismissed | Windows Settings → Firewall → Allow an app → tick **Private** for `node.exe`. |
 | Android refuses the APK | Allow **Install unknown apps** for the app you downloaded it with. |
-| Updating the app fails | Uninstall the old Dashy first (builds are not yet signed with a permanent key), then install the new one. |
+| "App not installed" when updating | Versions up to v0.1.1 used temporary keys: uninstall the old Dashy once, then install. Later versions install over the old one and keep your pairing. |
 
 ## For developers
 
@@ -51,6 +51,13 @@ docs/    design notes and plans
 ```
 - Run the agent from source: `cd agent && npm install && npm start` (`FAKE=1 npm start` simulates stats, music and YouTube).
 - Release: push a tag (`git tag v0.1.0 && git push origin v0.1.0`) or run the **Release** workflow from the Actions tab. It builds `dashy.apk` and `dashy-windows.zip` and attaches them to a GitHub Release under fixed names.
+
+### Release signing (maintainers)
+Android only updates an app in place if every version is signed with the same key. The release workflow signs with a key stored in **encrypted repository secrets**, never in the code:
+`DASHY_KEYSTORE_BASE64`, `DASHY_KEYSTORE_PASSWORD`, `DASHY_KEY_ALIAS`, `DASHY_KEY_PASSWORD`. Without them it signs with a throwaway key and prints a warning.
+- **Back up the keystore and its password** (a password manager is fine). GitHub secrets cannot be read back; if the key is lost, a new one forces everyone to uninstall once.
+- Never commit `*.keystore` or `*.jks` (they are git-ignored).
+- Dry run: Actions → Release → Run workflow → untick **Publish**. It builds, signs and prints the certificate fingerprint without publishing.
 
 **Status:** phases 0–4 are built. The Windows-side features (volume, brightness, media keys, now playing, graphics reset, YouTube control) have not yet been tested on real hardware.
 

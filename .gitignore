@@ -5,3 +5,9 @@ app/android/app/build
 .superpowers
 agent/chrome-profile
 build/
+
+# signing keys must never be committed
+.signing/
+*.keystore
+*.jks
+keystore.properties

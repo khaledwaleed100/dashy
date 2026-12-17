@@ -7,8 +7,9 @@ android {
         applicationId "dev.laptopdashboard.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // CI sets these so every release has a higher versionCode (Android needs that to update in place)
+        versionCode Integer.parseInt(System.getenv('DASHY_VERSION_CODE') ?: '1')
+        versionName System.getenv('DASHY_VERSION_NAME') ?: '1.0'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +17,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            // Supplied by the release workflow from encrypted secrets. Never put a key or password in this repository.
+            def keystore = System.getenv('DASHY_KEYSTORE')
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('DASHY_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('DASHY_KEY_ALIAS')
+                keyPassword System.getenv('DASHY_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv('DASHY_KEYSTORE')) { signingConfig signingConfigs.release }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

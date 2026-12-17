@@ -2,7 +2,7 @@
 
 Android app that shows your Windows laptop's live performance and (in later phases) remote-controls it, over your home Wi‑Fi.
 
-**Status: Phase 0 — fake stats, real pairing and connection.**
+**Status:** phases 0–4 are built (live stats, remote controls, now playing with lyrics, YouTube remote, themes). The Windows-side features and the Android APK build have not yet been tested on real hardware.
 
 ## Run the agent (laptop)
 ```

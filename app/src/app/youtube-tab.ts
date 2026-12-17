@@ -11,14 +11,14 @@ import { ytInput } from './ytinput';
   imports: [Fader],
   template: `
     <form class="search" (submit)="$event.preventDefault(); go(q.value)">
-      <input #q type="search" enterkeyhint="search" autocomplete="off" aria-label="Search YouTube or paste a link" placeholder="Search YouTube or paste a link" />
+      <input #q dir="auto" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search YouTube or paste a link" placeholder="Search YouTube or paste a link" />
       <button class="btn" type="submit" [disabled]="searching()">{{ searching() ? 'Searching…' : 'Search' }}</button>
     </form>
 
     @if (state(); as y) {
       <section class="remote">
         <p class="label">Playing on your laptop @if (y.ad) { <span class="ad">Ad</span> }</p>
-        <h2>{{ y.title }}</h2>
+        <h2 dir="auto">{{ y.title }}</h2>
         <app-fader label="Position" [value]="Math.round(y.position)" [max]="Math.max(1, Math.round(y.duration))" [text]="fmt(y.position) + ' / ' + fmt(y.duration)" (changed)="seek($event)" />
         <div class="transport">
           <button class="btn ghost round" aria-label="Back 10 seconds" (click)="cmd('yt.seek', { delta: -10 })"><svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z" /></svg><small>10</small></button>
@@ -41,7 +41,7 @@ import { ytInput } from './ytinput';
         @for (r of results(); track r.id) {
           <li><button class="rip row" (click)="play(r)">
             <span class="thumb"><img [src]="r.thumb" alt="" loading="lazy" />@if (r.duration) { <b>{{ r.duration }}</b> }</span>
-            <span class="txt"><strong>{{ r.title }}</strong><small>{{ r.channel }}</small></span>
+            <span class="txt"><strong dir="auto">{{ r.title }}</strong><small dir="auto">{{ r.channel }}</small></span>
           </button></li>
         }
       </ul>

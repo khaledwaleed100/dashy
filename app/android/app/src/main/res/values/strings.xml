@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Laptop Dashboard</string>
-    <string name="title_activity_main">Laptop Dashboard</string>
+    <string name="app_name">Dashy</string>
+    <string name="title_activity_main">Dashy</string>
     <string name="package_name">dev.laptopdashboard.app</string>
     <string name="custom_url_scheme">dev.laptopdashboard.app</string>
 </resources>

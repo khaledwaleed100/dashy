@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'dev.laptopdashboard.app',
-  appName: 'Laptop Dashboard',
+  appName: 'Dashy',
   webDir: 'dist/app/browser',
   server: { cleartext: true, androidScheme: 'http' },
 };

@@ -42,7 +42,7 @@ function coverAccent(src: string): Promise<string | null> {
           </div>
         }
         @for (k of [t.key]; track k) {
-          <div class="meta"><h2>{{ t.title }}</h2><p>{{ t.artist }}</p></div>
+          <div class="meta"><h2 dir="auto">{{ t.title }}</h2><p dir="auto">{{ t.artist }}</p></div>
         }
       </div>
 
@@ -73,20 +73,20 @@ function coverAccent(src: string): Promise<string | null> {
         @if (lines(); as l) {
           @if (l.lines; as ls) {
             <div class="scroll" #panel (pointerdown)="hold()" (wheel)="hold()" (touchstart)="hold()" [class.plain]="!l.synced">
-              @for (line of ls; track $index) { <p [class.on]="$index === active()" [class.past]="l.synced && $index < active()">{{ line.text }}</p> }
+              @for (line of ls; track $index) { <p dir="auto" [class.on]="$index === active()" [class.past]="l.synced && $index < active()">{{ line.text }}</p> }
             </div>
           } @else { <p class="note">No lyrics found for this song.</p> }
         } @else { <p class="note">Looking for lyrics…</p> }
       </section>
     }`,
   styles: `
-    :host { display: flex; flex-direction: column; position: relative; --acc: var(--accent, var(--mint));
+    :host { display: flex; flex-direction: column; position: relative; min-width: 0; max-width: 100%; overflow-x: clip; --acc: var(--accent, var(--mint));
       /* fill the screen between header and tab bar so lyrics get all leftover space */
       height: calc(100dvh - 176px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 440px; }
     .ambient { position: fixed; inset: -10% -20% auto; height: 70vh; width: 140%; object-fit: cover; filter: blur(70px) saturate(1.5); opacity: .38; z-index: -1; pointer-events: none;
       mask-image: linear-gradient(#000 40%, transparent); animation: ambient 1s var(--ease) both; }
     @keyframes ambient { from { opacity: 0; } }
-    .stage { display: grid; justify-items: center; gap: var(--s4); padding-top: var(--s1); }
+    .stage { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--s4); padding-top: var(--s1); }
     .art { position: relative; width: min(74vw, 320px, 30dvh); aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: linear-gradient(135deg, var(--track), var(--panel));
       box-shadow: 0 24px 60px -12px color-mix(in srgb, var(--acc) 55%, transparent), 0 0 0 1px #ffffff14;
       transition: transform .6s var(--ease), box-shadow .6s var(--ease); animation: artIn .7s var(--ease) both; display: grid; place-items: center; }
@@ -98,8 +98,8 @@ function coverAccent(src: string): Promise<string | null> {
     .eq i { width: 3px; height: 100%; border-radius: 2px; background: var(--acc); transform-origin: bottom; animation: eq 900ms ease-in-out infinite alternate; }
     .eq i:nth-child(2) { animation-delay: -300ms; animation-duration: 700ms; } .eq i:nth-child(3) { animation-delay: -600ms; animation-duration: 1100ms; } .eq i:nth-child(4) { animation-delay: -150ms; animation-duration: 800ms; }
     @keyframes eq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
-    .meta { text-align: center; width: 100%; animation: metaIn .6s var(--ease) both; }
-    .meta h2 { margin: 0; font: 700 30px/1.1 'Barlow Condensed', sans-serif; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meta { text-align: center; width: 100%; min-width: 0; animation: metaIn .6s var(--ease) both; }
+    .meta h2 { margin: 0; font: 700 28px/1.15 'Barlow Condensed', sans-serif; color: var(--text); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
     .meta p { margin: var(--s1) 0 0; color: var(--dim); }
     @keyframes metaIn { from { opacity: 0; transform: translateY(10px); } }
     .prog { margin-top: var(--s4); }
@@ -119,7 +119,7 @@ function coverAccent(src: string): Promise<string | null> {
     .scroll { position: relative; height: 100%; overflow-y: auto; padding: var(--s6) 0; scroll-behavior: smooth; overscroll-behavior: contain; scrollbar-width: none;
       mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
     .scroll::-webkit-scrollbar { display: none; }
-    .scroll p { margin: 0; padding: var(--s2) 0; font: 600 24px/1.25 Barlow, sans-serif; color: var(--text); opacity: .32; transform-origin: left center; transform: scale(.88);
+    .scroll p { margin: 0; padding: var(--s2) 0; font: 600 24px/1.25 Barlow, sans-serif; color: var(--text); opacity: .32; transform-origin: center; transform: scale(.9); text-align: start; overflow-wrap: anywhere;
       transition: opacity .35s var(--ease), transform .35s var(--ease), color .35s var(--ease); }
     .scroll p.on { opacity: 1; transform: scale(1); color: var(--acc); text-shadow: 0 0 18px color-mix(in srgb, var(--acc) 45%, transparent); }
     .scroll p.past { opacity: .5; }

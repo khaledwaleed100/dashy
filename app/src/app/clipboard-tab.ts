@@ -9,7 +9,7 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
   selector: 'app-clipboard',
   template: `
     <section class="send">
-      <textarea #box rows="3" aria-label="Text to send to your laptop" placeholder="Type or paste text to send to your laptop"></textarea>
+      <textarea #box dir="auto" rows="3" aria-label="Text to send to your laptop" placeholder="Type or paste text to send to your laptop"></textarea>
       <div class="actions">
         <button class="btn" [disabled]="busy()" (click)="sendText(box)">Send text</button>
         <button class="btn ghost" [disabled]="busy()" (click)="pasteFromPhone(box)">Paste from phone</button>
@@ -27,7 +27,7 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
           <span class="when">{{ ago(it) }}</span>
           <button class="x rip" aria-label="Remove from history" (click)="remove(it)">✕</button>
         </header>
-        @if (it.kind === 'text') { <p class="txt">{{ it.text }}</p> } @else { <img [src]="it.image" alt="Copied picture" /> }
+        @if (it.kind === 'text') { <p class="txt" dir="auto">{{ it.text }}</p> } @else { <img [src]="it.image" alt="Copied picture" /> }
         <footer>
           <button class="btn ghost small" (click)="copyToPhone(it)">Copy to phone</button>
           <button class="btn ghost small" (click)="putOnLaptop(it)">Put on laptop</button>

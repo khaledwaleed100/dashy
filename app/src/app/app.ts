@@ -48,6 +48,9 @@ export class App {
   protected readonly themeIds = Object.keys(THEMES) as ThemeId[];
   protected readonly themes = THEMES;
   protected readonly theme = signal<ThemeId>(loadTheme());
+  protected readonly boosting = signal(false);
+  protected readonly shutdownPending = signal(false);
+  private shutdownTimer: ReturnType<typeof setTimeout> | null = null;
   protected readonly volume = signal(50);
   protected readonly muted = signal(false);
   protected readonly brightness = signal<number | null>(null);
@@ -92,6 +95,30 @@ export class App {
     void this.run(cmd);
   }
 
+  protected async boost(): Promise<void> {
+    this.boosting.set(true);
+    const r = await this.run('pc.boost');
+    this.boosting.set(false);
+    if (!r.ok) return;
+    const freed = (r.data as { freed?: number } | null)?.freed ?? 0;
+    this.say(freed >= 50 * 1024 ** 2 ? `Freed ${bytes(freed)} of memory` : 'Memory is already lean. Nothing much to free.');
+  }
+
+  // 10 s countdown on the laptop; the Cancel button covers exactly that window
+  protected async shutdown(): Promise<void> {
+    if (!(await this.run('pc.shutdown')).ok) return;
+    this.say('Shutting down in 10 seconds');
+    this.shutdownPending.set(true);
+    if (this.shutdownTimer) clearTimeout(this.shutdownTimer);
+    this.shutdownTimer = setTimeout(() => this.shutdownPending.set(false), 10_000);
+  }
+
+  protected async cancelShutdown(): Promise<void> {
+    if (!(await this.run('pc.cancelShutdown')).ok) return;
+    this.shutdownPending.set(false);
+    this.say('Shutdown cancelled');
+  }
+
   protected async confirmed(cmd: 'gpu.reset' | 'pc.sleep' | 'pc.lock', done: string): Promise<void> {
     if ((await this.run(cmd)).ok) this.say(done);
   }
@@ -118,7 +145,7 @@ export class App {
   private say(text: string, bad = false): void {
     this.notice.set({ text, bad });
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
-    this.noticeTimer = setTimeout(() => this.notice.set(null), 2800);
+    this.noticeTimer = setTimeout(() => this.notice.set(null), bad ? 6000 : 2800); // errors stay long enough to read
   }
 
   protected unpair(): void {

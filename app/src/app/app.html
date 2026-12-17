@@ -12,7 +12,7 @@
   </main>
 } @else {
   <header class="top">
-    <h1>Laptop</h1>
+    <h1>Dashy</h1>
     <div class="meta">
       @if (conn.stats()?.battery; as b) { <span class="bat">{{ b.charging ? 'Charging' : 'Battery' }} {{ b.percent }}%</span> }
       <span class="pill" [class]="conn.state()"><i></i>{{ conn.state() === 'online' ? 'Online' : conn.state() === 'idle' ? 'Idle' : 'Connecting' }}</span>
@@ -52,6 +52,9 @@
             <li><span>Network</span><b>↓ {{ rate(s.net.rx) }}  ↑ {{ rate(s.net.tx) }}</b></li>
           </ul>
 
+          <button class="btn boost" [disabled]="boosting()" (click)="boost()">{{ boosting() ? 'Boosting…' : 'Boost: free up memory' }}</button>
+          <p class="hint">Asks Windows to release memory held by background apps. It's temporary: Windows hands memory back as apps need it.</p>
+
           @if (s.procs.length) {
             <h2>Top apps</h2>
             <ul class="rows">
@@ -68,18 +71,21 @@
       }
       @case ('controls') {
         <section class="group">
-          <app-fader label="Volume" [value]="volume()" (changed)="setVolume($event)" />
-          <button class="btn ghost small" [attr.aria-pressed]="muted()" (click)="toggleMute()">{{ muted() ? 'Unmute' : 'Mute' }}</button>
+          <app-fader label="Laptop volume" [value]="volume()" (changed)="setVolume($event)" />
+          <button class="btn ghost small" [attr.aria-pressed]="muted()" (click)="toggleMute()">{{ muted() ? 'Unmute laptop' : 'Mute laptop' }}</button>
         </section>
         <section class="group">
-          <app-fader label="Screen brightness" [value]="brightness() ?? 0" [disabled]="brightness() === null" (changed)="setBrightness($event)" />
-          @if (brightness() === null) { <p class="hint">Brightness can't be changed on this screen.</p> }
+          <app-fader label="Built-in screen brightness" [value]="brightness() ?? 0" [disabled]="brightness() === null" (changed)="setBrightness($event)" />
+          <p class="hint">{{ brightness() === null ? "This laptop's screen doesn't allow brightness changes." : "Changes the laptop's own screen. External monitors can't be controlled from here." }}</p>
         </section>
         <h2>Power</h2>
-        <div class="pair2">
+        <div class="pair3">
           <button class="btn ghost" (click)="confirmed('pc.lock', 'Laptop locked')">Lock</button>
           <app-hold-button class="ghostlike" label="Sleep" (confirmed)="confirmed('pc.sleep', 'Going to sleep')" />
+          <app-hold-button class="ghostlike" label="Shut down" (confirmed)="shutdown()" />
         </div>
+        @if (shutdownPending()) { <button class="btn cancel" (click)="cancelShutdown()">Cancel shutdown</button> }
+        <p class="hint">Hold Sleep or Shut down for one second. Shut down waits 10 seconds, so you can still cancel.</p>
         <h2>Graphics</h2>
         <app-hold-button label="Reset graphics driver" (confirmed)="confirmed('gpu.reset', 'Graphics driver reset sent')" />
         <p class="hint">Hold for one second. The screen flickers briefly while the driver restarts.</p>

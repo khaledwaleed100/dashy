@@ -82,3 +82,13 @@ Contrast at least 4.5:1 for all text; touch targets at least 48 dp; visible yell
 2. Hero rings component with status word (`statusOf(stats)`: unit-tested thresholds) and shared two-series trace.
 3. Ruled-row list, offline/empty states, bottom tab bar.
 4. Faders and hold-to-confirm button, built alongside the Phase 2 controls.
+
+## More theme options (same layout, only tokens change): `docs/palettes-more.png`
+| Theme | Ink | CPU | GPU | Action | Hot / alert |
+|---|---|---|---|---|---|
+| D Mint Matrix | `#04100C` | `#2DFFB2` | `#4DB8FF` | `#1D3BFF` | `#FF8A3D` / `#FF4466` |
+| E Ultraviolet | `#0A0612` | `#B388FF` | `#3DF2E0` | `#2B4DFF` | `#FF9A3D` / `#FF4D7A` |
+| F Ice and Rose | `#060A12` | `#7CE7FF` | `#FF6FA5` | `#2D4BFF` | `#FFB020` / `#FF4455` |
+| G Daylight (light) | `#F4F6FA` | `#E08A00` | `#0891A6` | `#2340FF` | `#E5540B` / `#D61F45` |
+
+Implementation note: colors live in CSS variables, so the app can ship several themes and add a theme picker later with no layout change. Daylight drops the glows and uses darker accents for contrast on white.

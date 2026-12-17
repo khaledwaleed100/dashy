@@ -18,7 +18,7 @@ class FakeSocket {
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const mk = () => {
   FakeSocket.all = [];
-  return new Connection((u) => new FakeSocket(u) as unknown as WebSocket, () => 0, 50);
+  return new Connection((u) => new FakeSocket(u) as unknown as WebSocket, () => 0, 300);
 };
 const P = { url: 'ws://h:1', token: 't' };
 const stats = { type: 'stats', ts: 1, cpu: { load: 5 }, ram: { used: 1, total: 2 }, gpu: { load: 1, temp: 2 } };

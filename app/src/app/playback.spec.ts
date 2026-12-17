@@ -28,3 +28,10 @@ describe('vivid', () => {
     expect(vivid(90, 90, 90)).toBe('hsl(0, 80%, 60%)'); // grey has no hue; falls back to 0
   });
 });
+
+describe('vivid on a light page', () => {
+  it('uses a darker lightness so the cover colour stays readable as text', () => {
+    expect(vivid(255, 0, 0, true)).toBe('hsl(0, 75%, 38%)');
+    expect(vivid(0, 0, 255, true)).toBe('hsl(240, 75%, 38%)');
+  });
+});

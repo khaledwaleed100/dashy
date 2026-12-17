@@ -94,6 +94,8 @@ export class App {
 
   protected setTheme(id: ThemeId): void { this.theme.set(id); applyTheme(id); }
 
+  protected pickSource(app: string): void { void this.run('media.pick', { app }); }
+
   protected media(cmd: Transport): void {
     navigator.vibrate?.(8);
     void this.run(cmd);
@@ -135,7 +137,7 @@ export class App {
   }
 
   // Failures become a plain on-screen message; callers only see ok / data.
-  private async run(cmd: string, args?: { level?: number }, timeoutMs?: number): Promise<{ ok: boolean; data?: unknown }> {
+  private async run(cmd: string, args?: Record<string, unknown>, timeoutMs?: number): Promise<{ ok: boolean; data?: unknown }> {
     try {
       return { ok: true, data: await this.conn.send(cmd, args, timeoutMs) };
     } catch (e) {

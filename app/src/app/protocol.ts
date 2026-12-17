@@ -11,7 +11,8 @@ export type Stats = {
 export type Pairing = { url: string; token: string };
 
 export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number;
-  shuffle?: boolean | null; repeat?: 'off' | 'track' | 'list' | null }; // null / missing = this player can't do it
+  shuffle?: boolean | null; repeat?: 'off' | 'track' | 'list' | null; // null / missing = this player can't do it
+  app?: string; sessions?: { app: string; playing: boolean }[] };
 export type TrackState = NowPlaying & { at: number }; // `at`: when the position was received (ms)
 export type LyricLine = { t: number; text: string };
 export type LyricsState = { key: string; synced: boolean; lines: LyricLine[] | null };

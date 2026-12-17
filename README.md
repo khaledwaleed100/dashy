@@ -38,6 +38,8 @@ Camera not working? In the browser tab, open **Can't scan? Paste this code inste
 | It worked before and now doesn't connect | The laptop's address may have changed. Start Dashy again and scan the new QR code. |
 | Windows says "Windows protected your PC" | Click **More info**, then **Run anyway**. |
 | Firewall prompt was dismissed | Windows Settings → Firewall → Allow an app → tick **Private** for `node.exe`. |
+| Music isn't shown, or the wrong player is shown | The **Media** tab reads Windows' media controls, so it works with any app or browser that uses them (Anghami, Spotify, Firefox, Chrome…). If several are open, tap the source chips above the controls. Still wrong? Double-click **Diagnose.bat** (in the Dashy folder) while a song plays and send me the text it saves in `agent/dashy-diagnostics.txt`. |
+| Music isn't shown, or the wrong player is shown | The **Media** tab reads Windows' media controls, so it works with any app or browser that uses them (Anghami, Spotify, Firefox, Chrome…). If several are open, tap the source chips above the controls. Still wrong? Double-click **Diagnose.bat** (in the Dashy folder) while a song plays and send me the text it saves in `agent/dashy-diagnostics.txt`. |
 | Android refuses the APK | Allow **Install unknown apps** for the app you downloaded it with. |
 | "App not installed" when updating | Versions up to v0.1.1 used temporary keys: uninstall the old Dashy once, then install. Later versions install over the old one and keep your pairing. |
 
@@ -62,7 +64,7 @@ Android only updates an app in place if every version is signed with the same ke
 **Status:** phases 0–4 are built. The Windows-side features (volume, brightness, media keys, now playing, graphics reset, YouTube control) have not yet been tested on real hardware.
 
 ### YouTube remote
-Search or paste a link in the YouTube tab; it opens in Chrome (or Edge) on the laptop and the app becomes its remote.
+Search or paste a link in the YouTube tab; it opens in Chrome (or Edge, which must be installed) on the laptop and the app becomes its remote.
 - The agent uses its own browser profile (`agent/chrome-profile`), because Chrome blocks remote control of your everyday profile.
 - **Sign in with Google** opens Google's sign-in page in that browser. You type your password on the laptop only, and the choice is remembered, so Premium, history and recommendations work.
 - Only YouTube links are ever opened. Search results are read from the YouTube page, so a YouTube redesign can break search until the agent is updated.

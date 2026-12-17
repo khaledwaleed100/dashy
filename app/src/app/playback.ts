@@ -20,7 +20,7 @@ export function fmtTime(s: number): string {
 }
 
 /** Brighten the average colour of a cover so it works as a glow / progress accent. */
-export function vivid(r: number, g: number, b: number): string {
+export function vivid(r: number, g: number, b: number, light = false): string {
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
   let h = 0;
   if (d > 12) {
@@ -29,5 +29,5 @@ export function vivid(r: number, g: number, b: number): string {
     else h = (r - g) / d + 4;
     h = Math.round((h * 60 + 360) % 360);
   }
-  return `hsl(${h}, 80%, 60%)`;
+  return light ? `hsl(${h}, 75%, 38%)` : `hsl(${h}, 80%, 60%)`; // darker on a light page so it reads as text
 }

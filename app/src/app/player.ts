@@ -1,4 +1,5 @@
 import { Component, DestroyRef, computed, effect, inject, input, output, signal, viewChild, type ElementRef } from '@angular/core';
+import { appName } from './appname';
 import { activeLine, fmtTime, positionAt, vivid } from './playback';
 import type { ArtState, LyricsState, TrackState } from './protocol';
 
@@ -17,7 +18,7 @@ function coverAccent(src: string): Promise<string | null> {
         let r = 0, g = 0, b = 0;
         for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
         const n = d.length / 4;
-        resolve(vivid(r / n, g / n, b / n));
+        resolve(vivid(r / n, g / n, b / n, document.documentElement.style.getPropertyValue('color-scheme') === 'light'));
       } catch { resolve(null); }
     };
     img.onerror = () => resolve(null);
@@ -42,7 +43,14 @@ function coverAccent(src: string): Promise<string | null> {
           </div>
         }
         @for (k of [t.key]; track k) {
-          <div class="meta"><h2 dir="auto">{{ t.title }}</h2><p dir="auto">{{ t.artist }}</p></div>
+          <div class="meta"><h2 dir="auto">{{ t.title || 'Unknown title' }}</h2><p dir="auto">{{ t.artist }}</p></div>
+          @if (t.sessions && t.sessions.length > 1) {
+            <div class="sources" role="radiogroup" aria-label="Music source">
+              @for (s of t.sessions; track s.app) {
+                <button class="rip chip" role="radio" [attr.aria-checked]="s.app === t.app" [class.on]="s.app === t.app" (click)="pick.emit(s.app)">{{ appName(s.app) }}@if (s.playing) { <i></i> }</button>
+              }
+            </div>
+          } @else if (t.app) { <p class="from">Playing from {{ appName(t.app) }}</p> }
         }
       </div>
 
@@ -111,13 +119,18 @@ function coverAccent(src: string): Promise<string | null> {
     .meta h2 { margin: 0; font: 700 28px/1.15 'Barlow Condensed', sans-serif; color: var(--text); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
     .meta p { margin: var(--s1) 0 0; color: var(--dim); }
     @keyframes metaIn { from { opacity: 0; transform: translateY(10px); } }
+    .sources { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2); }
+    .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 var(--s3); border-radius: 99px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--dim); font: 600 13px Barlow, sans-serif; cursor: pointer; }
+    .chip.on { color: var(--text); background: var(--glass-strong); border-color: color-mix(in srgb, var(--mint) 60%, transparent); }
+    .chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); }
+    .from { margin: 0; font-size: 13px; color: var(--dim); text-align: center; }
     .prog { margin-top: var(--s4); }
     .bar { height: 6px; border-radius: 6px; background: var(--track); overflow: hidden; }
     .bar i { display: block; height: 100%; border-radius: 6px; background: var(--acc); box-shadow: 0 0 10px color-mix(in srgb, var(--acc) 70%, transparent); transition: width .26s linear; }
     .times { display: flex; justify-content: space-between; margin-top: var(--s2); font-size: 13px; color: var(--dim); }
     .idle { flex: 1; align-content: center; text-align: center; padding: var(--s5) 0; display: grid; justify-items: center; gap: var(--s2);
       svg { width: 64px; fill: var(--dim); opacity: .5; } h2 { margin: var(--s2) 0 0; font: 700 28px 'Barlow Condensed', sans-serif; } p { margin: 0; color: var(--dim); } }
-    .transport { display: flex; justify-content: center; align-items: center; gap: var(--s3); margin: var(--s3) auto; width: fit-content; max-width: 100%; padding: var(--s2) var(--s3); border-radius: 44px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px rgba(0, 0, 0, .25), inset 0 1px 0 rgba(255, 255, 255, .10); }
+    .transport { display: flex; justify-content: center; align-items: center; gap: var(--s3); margin: var(--s3) auto; width: fit-content; max-width: 100%; padding: var(--s2) var(--s3); border-radius: 44px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); }
     .side { width: 44px; min-height: 44px; height: 44px; flex: none; }
     .round.side svg { width: 22px; height: 22px; }
     .round.side.on { color: var(--acc); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 35%, transparent); }
@@ -144,6 +157,8 @@ export class Player {
   art = input<ArtState | null>(null);
   lyrics = input<LyricsState | null>(null);
   press = output<Transport>();
+  pick = output<string>(); // a media source (program) chosen from the chips
+  protected readonly appName = appName;
 
   protected readonly Math = Math;
   protected readonly fmt = fmtTime;

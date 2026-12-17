@@ -1,5 +1,6 @@
 import type { YtResult, YtState } from './protocol.ts';
 import type { YouTube } from './youtube.ts';
+import { createQueue } from './ytQueue.ts';
 
 const thumb = (h: number) => `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="hsl(${h},70%,35%)"/><path d="M65 30v30l28-15z" fill="#fff" fill-opacity=".8"/></svg>`).toString('base64')}`;
 const RESULTS = (q: string): YtResult[] => [
@@ -23,6 +24,7 @@ export function fakeYouTube(): YouTube {
   let cur: { title: string; duration: number } | null = null;
   let playing = false, pos = 0, last = Date.now(), volume = 80, signedIn = false;
   let queue: number | null = null; // index in QUEUE when a playlist is playing
+  const mine = createQueue(); // the person's own up-next list
   const tick = () => { const n = Date.now(); if (playing && cur) pos = Math.min(cur.duration, pos + (n - last) / 1000); last = n; };
   const need = () => { if (!cur) throw new Error('Nothing is playing on the laptop.'); tick(); return cur; };
   const start = (title: string) => { cur = { title, duration: 240 }; playing = true; pos = 0; last = Date.now(); };
@@ -34,14 +36,22 @@ export function fakeYouTube(): YouTube {
     },
     search: async (q) => RESULTS(q),
     state: async (): Promise<YtState | null> => (cur ? (tick(), {
-      title: cur.title, playing, position: Math.round(pos * 10) / 10, duration: cur.duration, volume, muted: false, ad: false, url: 'https://www.youtube.com/watch?v=fake',
+      title: cur.title, playing, ended: false, position: Math.round(pos * 10) / 10, duration: cur.duration, volume, muted: false, ad: false, url: 'https://www.youtube.com/watch?v=fake',
       playlist: queue === null ? null : { title: 'Study mix', items: QUEUE.map((q, i) => ({ ...q, current: i === queue })) },
     }) : null),
     playPause: async () => { need(); playing = !playing; },
     seek: async (a) => { const c = need(); pos = Math.max(0, Math.min(c.duration, a.to ?? pos + (a.delta ?? 0))); },
     volume: async (l) => { need(); volume = l; },
     fullscreen: async () => { need(); },
-    next: async () => { need(); if (queue !== null) { if (queue + 1 >= QUEUE.length) throw new Error("There's no next video here."); play(queue + 1); } else start('Next video'); },
+    next: async () => {
+      const n = mine.shift();
+      if (n) { queue = null; start(n.title); return; }
+      need(); if (queue !== null) { if (queue + 1 >= QUEUE.length) throw new Error("There's no next video here."); play(queue + 1); } else start('Next video');
+    },
+    queue: async () => mine.list(),
+    queueAdd: async (item, next) => { mine.add({ ...item, thumb: thumb(item.id.charCodeAt(0) * 7 % 360) }, !!next); },
+    queueRemove: async (id) => { mine.remove(id); },
+    queueClear: async () => { mine.clear(); },
     prev: async () => { need(); if (queue === null || queue === 0) throw new Error("There's no previous video here."); play(queue - 1); },
     jump: async (id) => { const i = QUEUE.findIndex((q) => q.id === id); if (i < 0) throw new Error("Couldn't jump to that video."); play(i); },
     signIn: async () => { signedIn = true; },

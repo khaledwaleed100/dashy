@@ -31,6 +31,10 @@ export function fakeControls(onMedia?: (k: 'playPause' | 'next' | 'prev' | 'shuf
   };
 }
 
+const videoId = (a?: CmdArgs): string => {
+  if (typeof a?.videoId !== 'string' || !/^[\w-]{11}$/.test(a.videoId)) throw new Error("That isn't a valid video.");
+  return a.videoId;
+};
 const level = (a?: CmdArgs) => {
   if (!Number.isInteger(a?.level) || a!.level! < 0 || a!.level! > 100) throw new Error('Level must be a whole number between 0 and 100.');
   return a!.level!;
@@ -90,10 +94,13 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'yt.fullscreen': return yt().fullscreen();
       case 'yt.next': return yt().next();
       case 'yt.prev': return yt().prev();
-      case 'yt.jump': {
-        const id = args?.videoId;
-        if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) throw new Error("That isn't a valid video.");
-        return yt().jump(id);
+      case 'yt.jump': return yt().jump(videoId(args));
+      case 'yt.queue': return yt().queue();
+      case 'yt.queueClear': return yt().queueClear();
+      case 'yt.queueRemove': return yt().queueRemove(videoId(args));
+      case 'yt.queueAdd': {
+        const t = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : ''); // whatever the phone sends is trimmed, never trusted
+        return yt().queueAdd({ id: videoId(args), title: t(args?.title, 200), channel: t(args?.channel, 120), duration: t(args?.duration, 12) }, !!args?.next);
       }
       case 'yt.signin': return yt().signIn();
       case 'yt.account': return yt().account();

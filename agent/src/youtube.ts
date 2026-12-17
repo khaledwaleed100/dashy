@@ -1,5 +1,6 @@
 import type { Cdp } from './cdp.ts';
 import type { YtResult, YtState } from './protocol.ts';
+import { createQueue, type QueueItem } from './ytQueue.ts';
 import { ACCOUNT_JS, SIGNIN_URL, clickJs, jumpJs, FULLSCREEN_JS, PLAY_PAUSE_JS, searchJs, searchUrl, seekJs, STATE_JS, volumeJs, watchUrl } from './youtubeScripts.ts';
 
 export interface YouTube {
@@ -13,6 +14,10 @@ export interface YouTube {
   next(): Promise<void>;
   prev(): Promise<void>;
   jump(videoId: string): Promise<void>;
+  queue(): Promise<QueueItem[]>;
+  queueAdd(item: { id: string; title: string; channel: string; duration: string }, next?: boolean): Promise<void>;
+  queueRemove(videoId: string): Promise<void>;
+  queueClear(): Promise<void>;
   signIn(): Promise<void>;
   account(): Promise<{ signedIn: boolean }>;
 }
@@ -20,8 +25,30 @@ export interface YouTube {
 const notRunning = <T>(v: T) => (e: Error) => { if (e.message === 'NOT_RUNNING') return v; throw e; };
 const NOTHING = 'Nothing is playing on the laptop.';
 
-export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number } = {}): YouTube {
-  const { pollMs = 400, searchTimeoutMs = 8000 } = opts;
+export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number; watchMs?: number } = {}): YouTube {
+  const { pollMs = 400, searchTimeoutMs = 8000, watchMs = 700 } = opts;
+  const q = createQueue();
+  let watcher: ReturnType<typeof setInterval> | null = null;
+  let advancedFrom = ''; // the video we already moved on from, so one ending never advances twice
+
+  // While something is queued, move on when the playing video is about to end (a moment before YouTube's own autoplay would).
+  const watch = () => {
+    if (watcher) return;
+    watcher = setInterval(async () => {
+      if (!q.list().length) { clearInterval(watcher!); watcher = null; return; }
+      try {
+        const s = await use((c) => c.evaluate<YtState | null>(STATE_JS), false).catch(() => null);
+        if (!s || s.ad) return;
+        const id = new URL(s.url).searchParams.get('v') ?? '';
+        const ending = s.ended || (s.playing && s.duration > 0 && s.duration - s.position <= 1.2);
+        if (!ending || id === advancedFrom) return;
+        advancedFrom = id;
+        const n = q.shift();
+        if (n) await use((c) => c.navigate(watchUrl(n.id)));
+      } catch { /* try again on the next tick */ }
+    }, watchMs);
+    watcher.unref?.();
+  };
   let cdp: Cdp | null = null;
 
   // Chrome can be closed by the user at any time: reconnect (relaunching if needed) once, then give up.
@@ -58,7 +85,19 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
     seek: (a) => ok(seekJs(a), NOTHING),
     volume: (l) => ok(volumeJs(l), NOTHING),
     fullscreen: () => ok(FULLSCREEN_JS, NOTHING, true),
-    next: () => ok(clickJs('.ytp-next-button'), "There's no next video here."),
+    // your queue first; with nothing queued, the page's own Next (playlist or suggestion)
+    next: async () => {
+      const n = q.shift();
+      if (n) { await use((c) => c.navigate(watchUrl(n.id))); return; }
+      await ok(clickJs('.ytp-next-button'), "There's no next video here.");
+    },
+    queue: async () => q.list(),
+    queueAdd: async (item, next = false) => {
+      if (!q.add({ ...item, thumb: `https://i.ytimg.com/vi/${item.id}/mqdefault.jpg` }, next)) throw new Error('Your queue is full (50 videos).');
+      watch();
+    },
+    queueRemove: async (id) => { q.remove(id); },
+    queueClear: async () => { q.clear(); },
     jump: (id) => ok(jumpJs(id), "Couldn't jump to that video."),
     signIn: () => use((c) => c.navigate(SIGNIN_URL)),
     account: async () => ({ signedIn: (await use((c) => c.evaluate<boolean | undefined>(ACCOUNT_JS), false).catch(notRunning(false))) === true }),

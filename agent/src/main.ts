@@ -5,13 +5,14 @@ import QRCode from 'qrcode';
 import { loadOrCreateConfig } from './config.ts';
 import { pairingPayload, pickLanAddress } from './network.ts';
 import { startServer } from './server.ts';
+import { createCollector } from './collect.ts';
 
 const { token, port } = loadOrCreateConfig(dirname(fileURLToPath(import.meta.url)) + '/..');
 const ip = pickLanAddress(networkInterfaces());
 if (!ip) { console.error('No network connection found'); process.exit(1); }
 
 try {
-  await startServer({ port, token });
+  await startServer({ port, token, getStats: process.env.FAKE ? undefined : createCollector() });
 } catch (e) {
   console.error((e as Error).message === 'PORT_IN_USE'
     ? `Port ${port} is already in use — is the agent already running?`

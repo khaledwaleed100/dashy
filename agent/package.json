@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "tsx --test test/*.test.ts",
+    "test": "tsx --test --test-timeout=30000 --test-force-exit test/*.test.ts",
     "start": "tsx src/main.ts",
     "build": "tsc"
   },

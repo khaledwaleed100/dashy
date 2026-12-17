@@ -18,6 +18,8 @@ export function createWorker(cmd: string, args: string[], opts: { timeoutMs?: nu
 
   const start = () => {
     const c = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    // writing to a helper that just died raises EPIPE here; without a handler Node would kill the whole agent
+    c.stdin!.on('error', () => {});
     createInterface({ input: c.stdout! }).on('line', (line) => {
       let r: { id: number; ok: boolean; data?: unknown; error?: string };
       try { r = JSON.parse(line); } catch { return; } // stray output (warnings) is ignored

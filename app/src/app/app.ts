@@ -43,11 +43,14 @@ export class App {
   protected readonly status = computed(() => { const s = this.conn.stats(); return s ? statusOf(s) : null; });
   protected readonly cpuHist = computed(() => this.conn.history().map((s) => s.cpu.load));
   protected readonly gpuHist = computed(() => (this.conn.stats()?.gpu ? this.conn.history().map((s) => s.gpu?.load ?? 0) : null));
-  protected readonly offline = computed(() => this.conn.state() === 'reconnecting');
 
   protected readonly themeIds = Object.keys(THEMES) as ThemeId[];
   protected readonly themes = THEMES;
   protected readonly theme = signal<ThemeId>(loadTheme());
+  protected readonly manual = signal(false);
+  private readonly clock = signal(Date.now());
+  // shown on every tab once the laptop has been unreachable for a few seconds
+  protected readonly offline = computed(() => (this.conn.state() === 'reconnecting' || this.conn.state() === 'connecting') && this.clock() - this.conn.offlineSince() > 4000);
   protected readonly boosting = signal(false);
   protected readonly shutdownPending = signal(false);
   private shutdownTimer: ReturnType<typeof setTimeout> | null = null;
@@ -61,6 +64,7 @@ export class App {
 
   constructor() {
     applyTheme(this.theme());
+    setInterval(() => this.clock.set(Date.now()), 1000);
     installRipple(document);
     // Read the real volume/brightness whenever we (re)connect or open the controls tab.
     effect(() => { if (this.conn.state() === 'online' && this.tab() === 'controls') void this.refresh(); });
@@ -97,7 +101,7 @@ export class App {
 
   protected async boost(): Promise<void> {
     this.boosting.set(true);
-    const r = await this.run('pc.boost');
+    const r = await this.run('pc.boost', undefined, 45_000); // trimming every app's memory can take many seconds
     this.boosting.set(false);
     if (!r.ok) return;
     const freed = (r.data as { freed?: number } | null)?.freed ?? 0;
@@ -131,9 +135,9 @@ export class App {
   }
 
   // Failures become a plain on-screen message; callers only see ok / data.
-  private async run(cmd: string, args?: { level?: number }): Promise<{ ok: boolean; data?: unknown }> {
+  private async run(cmd: string, args?: { level?: number }, timeoutMs?: number): Promise<{ ok: boolean; data?: unknown }> {
     try {
-      return { ok: true, data: await this.conn.send(cmd, args) };
+      return { ok: true, data: await this.conn.send(cmd, args, timeoutMs) };
     } catch (e) {
       this.say((e as Error).message, true);
       return { ok: false };

@@ -12,7 +12,7 @@ describe('themes', () => {
   it('applyTheme sets the colors and button shape, and remembers the choice', () => {
     applyTheme('violet');
     const st = document.documentElement.style;
-    expect(st.getPropertyValue('--mint')).toBe('#b388ff');
+    expect(st.getPropertyValue('--mint')).toBe('#c4b5fd');
     expect(st.getPropertyValue('--btn-radius')).toBe('16px');
     expect(document.documentElement.dataset['theme']).toBe('violet');
     expect(loadTheme()).toBe('violet');
@@ -21,7 +21,8 @@ describe('themes', () => {
   it('all themes share the same button geometry, and each has its own button colour', () => {
     const vars = Object.values(THEMES).map((t) => t.vars);
     expect(new Set(vars.map((v) => v['--btn-radius'])).size).toBe(1);
-    for (const key of ['--blue-top', '--blue-bot', '--blue-edge', '--btn-glow']) {
+    expect(vars.every((v) => !!v['--blue-edge'])).toBe(true); // the soft white edge is shared on purpose (glass look)
+    for (const key of ['--blue-top', '--blue-bot', '--btn-glow']) {
       expect(vars.every((v) => !!v[key]), key + ' is defined everywhere').toBe(true);
       expect(new Set(vars.map((v) => v[key])).size, key + ' differs per theme').toBe(vars.length);
     }

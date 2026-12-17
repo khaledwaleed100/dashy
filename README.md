@@ -34,7 +34,7 @@ Camera not working? In the browser tab, open **Can't scan? Paste this code inste
 
 | What you see | Try this |
 |---|---|
-| App says it can't reach your laptop | Laptop awake, Dashy window open, both on the same Wi‑Fi (not a guest network). |
+| App says "Can't reach your laptop" | Laptop awake, Dashy window open, both on the same Wi‑Fi (not a guest network). Tap **Try now**. If the laptop's address changed (the QR code contains it), tap **Scan QR again**. |
 | It worked before and now doesn't connect | The laptop's address may have changed. Start Dashy again and scan the new QR code. |
 | Windows says "Windows protected your PC" | Click **More info**, then **Run anyway**. |
 | Firewall prompt was dismissed | Windows Settings → Firewall → Allow an app → tick **Private** for `node.exe`. |

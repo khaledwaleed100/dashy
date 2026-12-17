@@ -117,7 +117,7 @@ function coverAccent(src: string): Promise<string | null> {
     .times { display: flex; justify-content: space-between; margin-top: var(--s2); font-size: 13px; color: var(--dim); }
     .idle { flex: 1; align-content: center; text-align: center; padding: var(--s5) 0; display: grid; justify-items: center; gap: var(--s2);
       svg { width: 64px; fill: var(--dim); opacity: .5; } h2 { margin: var(--s2) 0 0; font: 700 28px 'Barlow Condensed', sans-serif; } p { margin: 0; color: var(--dim); } }
-    .transport { display: flex; justify-content: center; align-items: center; gap: var(--s4); margin: var(--s3) 0; }
+    .transport { display: flex; justify-content: center; align-items: center; gap: var(--s3); margin: var(--s3) auto; width: fit-content; max-width: 100%; padding: var(--s2) var(--s3); border-radius: 44px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px rgba(0, 0, 0, .25), inset 0 1px 0 rgba(255, 255, 255, .10); }
     .side { width: 44px; min-height: 44px; height: 44px; flex: none; }
     .round.side svg { width: 22px; height: 22px; }
     .round.side.on { color: var(--acc); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 35%, transparent); }

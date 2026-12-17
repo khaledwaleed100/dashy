@@ -1,0 +1,23 @@
+@if (!paired()) {
+  <main class="pair">
+    <h1>Pair your laptop</h1>
+    <p>Run the agent on your laptop, then paste the pairing code it prints.</p>
+    <textarea #code rows="4" placeholder='{"url":"ws://…","token":"…"}'></textarea>
+    @if (error()) { <p class="err">{{ error() }}</p> }
+    <button (click)="submit(code.value)">Connect</button>
+  </main>
+} @else {
+  <main class="dash">
+    <header>
+      <span class="state" [class]="conn.state()">{{ conn.state() }}</span>
+      <button class="link" (click)="unpair()">Unpair</button>
+    </header>
+    @if (conn.stats(); as s) {
+      <section class="card"><h2>CPU</h2><b>{{ s.cpu.load }}%</b></section>
+      <section class="card"><h2>RAM</h2><b>{{ gb(s.ram.used) }} / {{ gb(s.ram.total) }} GB</b></section>
+      <section class="card"><h2>GPU</h2><b>{{ s.gpu.load }}%</b><small>{{ s.gpu.temp }}°C</small></section>
+    } @else {
+      <p class="wait">Waiting for data…</p>
+    }
+  </main>
+}

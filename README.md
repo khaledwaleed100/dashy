@@ -1,4 +1,4 @@
-# Laptop Dashboard
+# dashy — Laptop Dashboard
 
 Android app that shows your Windows laptop's live performance and (in later phases) remote-controls it, over your home Wi‑Fi.
 

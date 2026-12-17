@@ -1,4 +1,4 @@
-import { Component, effect, input, output, signal } from '@angular/core';
+import { Component, effect, input, output, signal, viewChild, type ElementRef } from '@angular/core';
 import type { Connection } from './connection';
 import { Fader } from './fader';
 import { fmtTime } from './playback';
@@ -33,6 +33,18 @@ import { ytInput } from './ytinput';
           <button class="btn ghost" (click)="cmd('yt.fullscreen')">Fullscreen</button>
         </div>
         <app-fader label="Video volume" [value]="y.volume" (changed)="volume($event)" />
+        @if (y.playlist; as pl) {
+          <div class="queue">
+            <h3 dir="auto">{{ pl.title || 'Playlist' }} <small>{{ pl.items.length }} videos</small></h3>
+            <ol #queue aria-label="Playlist">
+              @for (it of pl.items; track it.id) {
+                <li><button class="rip q" [class.on]="it.current" [attr.aria-current]="it.current ? 'true' : null" (click)="jump(it.id)">
+                  <i aria-hidden="true"></i><span class="t" dir="auto">{{ it.title }}</span><span class="d">{{ it.duration }}</span>
+                </button></li>
+              }
+            </ol>
+          </div>
+        }
       </section>
     }
 
@@ -41,7 +53,7 @@ import { ytInput } from './ytinput';
         @for (r of results(); track r.id) {
           <li><button class="rip row" (click)="play(r)">
             <span class="thumb"><img [src]="r.thumb" alt="" loading="lazy" />@if (r.duration) { <b>{{ r.duration }}</b> }</span>
-            <span class="txt"><strong dir="auto">{{ r.title }}</strong><small dir="auto">{{ r.channel }}</small></span>
+            <span class="txt"><strong dir="auto">{{ r.title }}</strong><small dir="auto">{{ r.channel }}</small>@if (r.kind === 'playlist') { <em>Playlist</em> }</span>
           </button></li>
         }
       </ul>
@@ -86,6 +98,18 @@ import { ytInput } from './ytinput';
     .txt { display: grid; align-content: center; gap: var(--s1); min-width: 0; }
     .txt strong { font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .txt small { color: var(--dim); font-size: 14px; }
+    .queue h3 { margin: 0 0 var(--s2); font: 600 15px/1.2 Barlow, sans-serif; color: var(--dim); display: flex; gap: var(--s2); align-items: baseline; }
+    .queue h3 small { font-weight: 400; font-size: 13px; }
+    ol { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; position: relative; border-block: 1px solid var(--line); overscroll-behavior: contain; }
+    .q { display: grid; grid-template-columns: 12px 1fr auto; gap: var(--s3); align-items: center; width: 100%; min-height: 52px; padding: var(--s2) var(--s3); background: none; border: 0; border-radius: 12px; color: var(--text); text-align: start; font: inherit; cursor: pointer; }
+    .q i { width: 8px; height: 8px; border-radius: 50%; background: transparent; }
+    .q .t { line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .q .d { font-size: 13px; color: var(--dim); }
+    .q.on { color: var(--mint); background: color-mix(in srgb, var(--mint) 9%, transparent); }
+    .q.on i { background: var(--mint); box-shadow: 0 0 8px var(--mint-glow); }
+    .q:focus-visible { outline: 2px solid var(--mint); outline-offset: -2px; }
+    @media (hover: hover) { .q:hover { background: var(--panel); } }
+    em { font-style: normal; font-size: 12px; color: var(--mint); border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; justify-self: start; }
     .hint { margin: var(--s4) 0 0; font-size: 14px; color: var(--dim); }
     .account { margin-top: var(--s6); padding-top: var(--s4); border-top: 1px solid var(--line); display: grid; gap: var(--s3); justify-items: start; }
     .account p { margin: 0; display: flex; align-items: center; gap: var(--s2); }
@@ -102,11 +126,18 @@ export class YoutubeTab {
   protected readonly signedIn = signal<boolean | null>(null);
   protected readonly results = signal<YtResult[]>([]);
   protected readonly searching = signal(false);
+  private readonly queue = viewChild<ElementRef<HTMLElement>>('queue');
   private holdUntil = 0; // while dragging the seek bar, don't let polling move it under the finger
   private readonly sendSeek = throttle((s: number) => void this.cmd('yt.seek', { to: s }), 250);
   private readonly sendVolume = throttle((l: number) => void this.cmd('yt.volume', { level: l }), 150);
 
   constructor() {
+    // keep the playing video centred in the playlist list
+    effect(() => {
+      const cur = this.state()?.playlist?.items.find((i) => i.current)?.id, list = this.queue()?.nativeElement;
+      const el = cur && (list?.querySelector('.on')?.parentElement as HTMLElement | null | undefined);
+      if (list && el) list.scrollTo({ top: el.offsetTop - list.clientHeight / 2 + el.clientHeight / 2 });
+    });
     // Poll the laptop's player once a second while this tab is on screen (the agent never launches Chrome for this).
     effect((onCleanup) => {
       const c = this.conn();
@@ -139,8 +170,11 @@ export class YoutubeTab {
   }
 
   protected play(r: YtResult): void {
-    void this.cmd('yt.open', { url: `https://www.youtube.com/watch?v=${r.id}` }, 'Opening on your laptop');
+    const url = r.kind === 'playlist' ? `https://www.youtube.com/watch?list=${r.id}` : `https://www.youtube.com/watch?v=${r.id}`;
+    void this.cmd('yt.open', { url }, r.kind === 'playlist' ? 'Playing the playlist on your laptop' : 'Opening on your laptop');
   }
+
+  protected jump(videoId: string): void { void this.cmd('yt.jump', { videoId }); }
 
   protected seek(seconds: number): void {
     this.holdUntil = Date.now() + 1500;

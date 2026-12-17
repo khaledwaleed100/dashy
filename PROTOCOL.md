@@ -22,3 +22,16 @@ After `ready`, the client may send `{"type":"cmd","id":<int>,"cmd":"<name>","arg
 | `pc.lock` | | |
 
 Each command times out after 5 s with an error reply.
+
+## Later additions
+| cmd | args | data |
+|---|---|---|
+| `pc.sleep`, `pc.shutdown` | | 5 s cooldown. Shutdown waits 10 s so it can be cancelled |
+| `pc.cancelShutdown` | | |
+| `pc.boost` | | `{freed: bytes}` (asks Windows to trim background apps' memory) |
+| `media.shuffle`, `media.repeat` | | toggles shuffle; cycles repeat off → all → one. Only for players that support it (`nowPlaying.shuffle` / `.repeat` are `null` when they don't) |
+| `yt.state`, `yt.open`, `yt.search`, `yt.playPause`, `yt.seek`, `yt.volume`, `yt.fullscreen`, `yt.next`, `yt.prev`, `yt.signin`, `yt.account` | see agent/src/controls.ts | YouTube remote |
+| `yt.jump` | `videoId` | plays that video from the current playlist (`yt.state.playlist` lists the queue) |
+| `clip.send`, `clip.use`, `clip.delete` | `kind`+`text`/`image`, `id` | shared clipboard; server pushes `clipList` / `clipAdd` / `clipDel` |
+
+Before login only 4 KB messages are accepted; after login up to 16 MB (clipboard pictures).

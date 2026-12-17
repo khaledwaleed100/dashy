@@ -10,13 +10,15 @@ export type Stats = {
 };
 export type Pairing = { url: string; token: string };
 
-export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number };
+export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number;
+  shuffle?: boolean | null; repeat?: 'off' | 'track' | 'list' | null }; // null / missing = this player can't do it
 export type TrackState = NowPlaying & { at: number }; // `at`: when the position was received (ms)
 export type LyricLine = { t: number; text: string };
 export type LyricsState = { key: string; synced: boolean; lines: LyricLine[] | null };
 export type ArtState = { key: string; data: string | null };
 
-export type YtResult = { id: string; title: string; channel: string; duration: string; thumb: string };
-export type YtState = { title: string; playing: boolean; position: number; duration: number; volume: number; muted: boolean; ad: boolean; url: string };
+export type YtResult = { kind: 'video' | 'playlist'; id: string; title: string; channel: string; duration: string; thumb: string };
+export type YtState = { title: string; playing: boolean; position: number; duration: number; volume: number; muted: boolean; ad: boolean; url: string;
+  playlist: { title: string; items: { id: string; title: string; duration: string; current: boolean }[] } | null };
 
 export type ClipItem = { id: number; at: number; from: 'laptop' | 'phone' } & ({ kind: 'text'; text: string } | { kind: 'image'; image: string });

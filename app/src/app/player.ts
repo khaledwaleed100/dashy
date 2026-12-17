@@ -2,7 +2,7 @@ import { Component, DestroyRef, computed, effect, inject, input, output, signal,
 import { activeLine, fmtTime, positionAt, vivid } from './playback';
 import type { ArtState, LyricsState, TrackState } from './protocol';
 
-export type Transport = 'media.prev' | 'media.playPause' | 'media.next';
+export type Transport = 'media.prev' | 'media.playPause' | 'media.next' | 'media.shuffle' | 'media.repeat';
 
 function coverAccent(src: string): Promise<string | null> {
   return new Promise((resolve) => {
@@ -59,6 +59,9 @@ function coverAccent(src: string): Promise<string | null> {
     }
 
     <div class="transport">
+      @if (track()?.shuffle != null) {
+        <button class="btn ghost round side" [class.on]="track()!.shuffle" [attr.aria-pressed]="track()!.shuffle" [attr.aria-label]="track()!.shuffle ? 'Shuffle on' : 'Shuffle off'" (click)="press.emit('media.shuffle')"><svg viewBox="0 0 24 24"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z" /></svg></button>
+      } @else { <span class="side"></span> }
       <button class="btn ghost round" aria-label="Previous track" (click)="press.emit('media.prev')"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg></button>
       @for (k of [track()?.playing]; track k) {
         <button class="btn round main" [class.pulse]="track() !== null" [attr.aria-label]="track()?.playing ? 'Pause' : 'Play'" (click)="press.emit('media.playPause')">
@@ -66,6 +69,12 @@ function coverAccent(src: string): Promise<string | null> {
         </button>
       }
       <button class="btn ghost round" aria-label="Next track" (click)="press.emit('media.next')"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg></button>
+      @if (track()?.repeat != null) {
+        <button class="btn ghost round side" [class.on]="track()!.repeat !== 'off'" [attr.aria-label]="'Repeat: ' + (track()!.repeat === 'track' ? 'one song' : track()!.repeat === 'list' ? 'all' : 'off')" (click)="press.emit('media.repeat')">
+          @if (track()!.repeat === 'track') { <svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z" /></svg> }
+          @else { <svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z" /></svg> }
+        </button>
+      } @else { <span class="side"></span> }
     </div>
 
     @if (track()) {
@@ -108,7 +117,10 @@ function coverAccent(src: string): Promise<string | null> {
     .times { display: flex; justify-content: space-between; margin-top: var(--s2); font-size: 13px; color: var(--dim); }
     .idle { flex: 1; align-content: center; text-align: center; padding: var(--s5) 0; display: grid; justify-items: center; gap: var(--s2);
       svg { width: 64px; fill: var(--dim); opacity: .5; } h2 { margin: var(--s2) 0 0; font: 700 28px 'Barlow Condensed', sans-serif; } p { margin: 0; color: var(--dim); } }
-    .transport { display: flex; justify-content: center; align-items: center; gap: var(--s5); margin: var(--s3) 0; }
+    .transport { display: flex; justify-content: center; align-items: center; gap: var(--s4); margin: var(--s3) 0; }
+    .side { width: 44px; min-height: 44px; height: 44px; flex: none; }
+    .round.side svg { width: 22px; height: 22px; }
+    .round.side.on { color: var(--acc); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 35%, transparent); }
     .round { width: 56px; min-height: 56px; height: 56px; padding: 0; border-radius: 50%; }
     .round svg { width: 26px; height: 26px; fill: currentColor; }
     .round.main { width: 72px; height: 72px; min-height: 72px; svg { width: 34px; height: 34px; } animation: swap .35s var(--ease) both; position: relative; }

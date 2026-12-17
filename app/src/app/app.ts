@@ -1,6 +1,9 @@
 import { Component, computed, effect, signal } from '@angular/core';
 import { Connection } from './connection';
 import { Fader } from './fader';
+import { Player, type Transport } from './player';
+import { installRipple } from './ripple';
+import { THEMES, applyTheme, loadTheme, type ThemeId } from './themes';
 import { HoldButton } from './hold-button';
 import { throttle } from './throttle';
 import { bytes, pct, rate } from './format';
@@ -15,7 +18,7 @@ export type Tab = 'dash' | 'media' | 'controls' | 'youtube';
 
 @Component({
   selector: 'app-root',
-  imports: [Rings, Trace, Fader, HoldButton],
+  imports: [Rings, Trace, Fader, HoldButton, Player],
   styleUrl: './app.scss',
   templateUrl: './app.html',
 })
@@ -39,6 +42,9 @@ export class App {
   protected readonly gpuHist = computed(() => (this.conn.stats()?.gpu ? this.conn.history().map((s) => s.gpu?.load ?? 0) : null));
   protected readonly offline = computed(() => this.conn.state() === 'reconnecting');
 
+  protected readonly themeIds = Object.keys(THEMES) as ThemeId[];
+  protected readonly themes = THEMES;
+  protected readonly theme = signal<ThemeId>(loadTheme());
   protected readonly volume = signal(50);
   protected readonly muted = signal(false);
   protected readonly brightness = signal<number | null>(null);
@@ -48,6 +54,8 @@ export class App {
   private readonly sendBrightness = throttle((n: number) => this.run('brightness.set', { level: n }), 100);
 
   constructor() {
+    applyTheme(this.theme());
+    installRipple(document);
     // Read the real volume/brightness whenever we (re)connect or open the controls tab.
     effect(() => { if (this.conn.state() === 'online' && this.tab() === 'controls') void this.refresh(); });
     const saved = parsePairing(localStorage.getItem(KEY) ?? '');
@@ -74,7 +82,9 @@ export class App {
     if (r.ok && typeof r.data === 'boolean') { this.muted.set(r.data); this.say(r.data ? 'Muted' : 'Sound on'); }
   }
 
-  protected media(cmd: 'media.playPause' | 'media.next' | 'media.prev'): void {
+  protected setTheme(id: ThemeId): void { this.theme.set(id); applyTheme(id); }
+
+  protected media(cmd: Transport): void {
     navigator.vibrate?.(8);
     void this.run(cmd);
   }

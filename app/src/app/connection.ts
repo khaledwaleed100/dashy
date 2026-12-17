@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import type { Pairing, Stats } from './protocol';
+import type { ArtState, LyricsState, NowPlaying, Pairing, Stats, TrackState } from './protocol';
 
 export type ConnState = 'idle' | 'connecting' | 'online' | 'reconnecting';
 
@@ -8,6 +8,9 @@ const defaultBackoff = (attempt: number) => Math.min(1000 * 2 ** attempt, 10000)
 export class Connection {
   readonly state = signal<ConnState>('idle');
   readonly stats = signal<Stats | null>(null);
+  readonly track = signal<TrackState | null>(null);
+  readonly art = signal<ArtState | null>(null);
+  readonly lyrics = signal<LyricsState | null>(null);
   readonly history = signal<Stats[]>([]); // last 60 s, for sparklines
   private ws: WebSocket | null = null;
   private pairing: Pairing | null = null;
@@ -65,7 +68,7 @@ export class Connection {
     this.ws = ws;
     ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token }));
     ws.onmessage = (e) => {
-      let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string } & Partial<Stats>;
+      let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; key?: string; synced?: boolean; lines?: LyricsState['lines'] } & Partial<Stats>;
       try { m = JSON.parse(e.data as string); } catch { return; }
       if (m?.type === 'ready') { this.attempt = 0; this.state.set('online'); }
       else if (m?.type === 'result' && typeof m.id === 'number') {
@@ -73,6 +76,12 @@ export class Connection {
         if (!p) return;
         this.pending.delete(m.id); clearTimeout(p.timer);
         m.ok ? p.resolve(m.data) : p.reject(new Error(m.error || 'That did not work.'));
+      } else if (m?.type === 'nowPlaying') {
+        this.track.set(m.track ? { ...m.track, at: Date.now() } : null);
+      } else if (m?.type === 'art' && typeof m.key === 'string') {
+        this.art.set({ key: m.key, data: typeof m.data === 'string' ? m.data : null });
+      } else if (m?.type === 'lyrics' && typeof m.key === 'string') {
+        this.lyrics.set({ key: m.key, synced: !!m.synced, lines: Array.isArray(m.lines) ? m.lines : null });
       } else if (m?.type === 'stats') {
         this.stats.set(m as Stats);
         this.history.update((h) => [...h.slice(-59), m as Stats]);

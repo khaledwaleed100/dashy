@@ -35,11 +35,11 @@ h2 { margin: var(--s6) 0 var(--s2); font: 600 15px/1 Barlow, sans-serif; color: 
 /* Bottom tab bar */
 .tabs { position: fixed; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s1);
   padding: var(--s2) var(--s3) calc(var(--s2) + env(safe-area-inset-bottom));
-  background: #04100ce6; backdrop-filter: blur(16px); border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 90%, transparent); backdrop-filter: blur(16px); border-top: 1px solid var(--line);
   button { display: grid; justify-items: center; gap: var(--s1); padding: var(--s2) 0 var(--s1); min-height: 56px; background: none; border: 0; border-radius: 14px; color: var(--dim); font: 600 12px/1 Barlow, sans-serif; cursor: pointer; position: relative;
     transition: color .2s var(--ease), background .2s var(--ease);
     svg { width: 24px; height: 24px; fill: currentColor; transition: transform .25s var(--ease), filter .25s var(--ease); }
-    &.on { color: var(--mint); background: #2dffb214;
+    &.on { color: var(--mint); background: color-mix(in srgb, var(--mint) 8%, transparent);
       svg { transform: translateY(-1px); filter: drop-shadow(0 0 6px var(--mint-glow)); }
       &::before { content: ''; position: absolute; top: 0; width: 24px; height: 3px; border-radius: 0 0 3px 3px; background: var(--mint); box-shadow: 0 0 10px var(--mint-glow); } }
     &:active { background: var(--track); }
@@ -50,7 +50,7 @@ h2 { margin: var(--s6) 0 var(--s2); font: 600 15px/1 Barlow, sans-serif; color: 
   h1 { font-size: 34px; margin-bottom: var(--s3); }
   .lead { color: var(--dim); margin: 0 0 var(--s5); }
   textarea { width: 100%; padding: var(--s4); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; font: 400 14px/1.4 ui-monospace, monospace; resize: none;
-    &:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px #2dffb226; } }
+    &:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 15%, transparent); } }
   .stack { display: grid; gap: var(--s3); margin-top: var(--s4); } }
 .err { color: var(--alert); margin: var(--s3) 0 0; }
 @media (prefers-reduced-motion: reduce) { .tabs button, .tabs svg, .rows u { transition: none; } }
@@ -61,12 +61,18 @@ h2.first { margin-top: var(--s2); }
 .pair2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
 .pair2 .ghostlike { --blue-top: var(--ink); --blue-bot: var(--ink); --blue-edge: var(--line); --btn-glow: transparent; }
 .hint { margin: var(--s3) 0 0; font-size: 14px; color: var(--dim); }
-.transport { display: grid; grid-template-columns: 72px 1fr 72px; gap: var(--s3); margin-top: var(--s4);
-  .btn { min-height: 72px; padding: 0; svg { width: 28px; height: 28px; fill: currentColor; } }
-  .big svg { width: 30px; height: 30px; } }
 .toast { position: fixed; z-index: 2; inset: calc(var(--s4) + env(safe-area-inset-top)) var(--s5) auto; max-width: 520px; margin-inline: auto; text-align: center;
-  padding: var(--s3) var(--s4); border-radius: 14px; background: #0b2a1f; border: 1px solid var(--mint); color: var(--mint); font-weight: 600;
+  padding: var(--s3) var(--s4); border-radius: 14px; background: color-mix(in srgb, var(--mint) 14%, var(--ink)); border: 1px solid var(--mint); color: var(--mint); font-weight: 600;
   box-shadow: 0 8px 24px #000a; animation: toast .35s var(--ease);
   &.bad { background: #2a0f16; border-color: var(--alert); color: #ff8da1; } }
 @keyframes toast { from { opacity: 0; transform: translateY(-8px); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+
+.themes { display: grid; gap: var(--s3); margin-top: var(--s2);
+  .chip { display: flex; align-items: center; gap: var(--s2); min-height: 52px; padding: 0 var(--s4); border-radius: 16px; background: var(--panel); border: 1px solid var(--line); color: var(--text); font: 600 16px Barlow, sans-serif; cursor: pointer;
+    transition: border-color .2s var(--ease), transform .18s var(--ease), background .2s var(--ease);
+    i { width: 14px; height: 14px; border-radius: 50%; } span { margin-left: var(--s2); }
+    &:active { transform: scale(.98); }
+    &.on { border-color: var(--mint); background: color-mix(in srgb, var(--mint) 8%, var(--panel)); }
+    &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } } }
+@media (hover: hover) { .themes .chip:hover { border-color: var(--dim); } }

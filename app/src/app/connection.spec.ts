@@ -99,4 +99,26 @@ describe('Connection', () => {
       await expect(p).rejects.toThrow(/Connection lost/);
     });
   });
+
+  describe('player messages', () => {
+    const online = () => { const c = mk(); c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' }); return { c, s }; };
+    const track = { key: 'a|b|c', title: 'b', artist: 'a', album: 'c', playing: true, position: 3, duration: 200 };
+
+    it('stores the song with its arrival time, then art and lyrics', () => {
+      const { c, s } = online();
+      s.recv({ type: 'nowPlaying', track });
+      expect(c.track()?.title).toBe('b');
+      expect(typeof c.track()?.at).toBe('number');
+      s.recv({ type: 'art', key: 'a|b|c', data: 'data:img' });
+      s.recv({ type: 'lyrics', key: 'a|b|c', synced: true, lines: [{ t: 1, text: 'Hi' }] });
+      expect(c.art()).toEqual({ key: 'a|b|c', data: 'data:img' });
+      expect(c.lyrics()?.lines?.length).toBe(1);
+    });
+    it('nothing playing clears the song', () => {
+      const { c, s } = online();
+      s.recv({ type: 'nowPlaying', track });
+      s.recv({ type: 'nowPlaying', track: null });
+      expect(c.track()).toBeNull();
+    });
+  });
 });

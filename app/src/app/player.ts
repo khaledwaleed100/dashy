@@ -1,0 +1,168 @@
+import { Component, DestroyRef, computed, effect, inject, input, output, signal, viewChild, type ElementRef } from '@angular/core';
+import { activeLine, fmtTime, positionAt, vivid } from './playback';
+import type { ArtState, LyricsState, TrackState } from './protocol';
+
+export type Transport = 'media.prev' | 'media.playPause' | 'media.next';
+
+function coverAccent(src: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas'); c.width = c.height = 8;
+        const x = c.getContext('2d');
+        if (!x) return resolve(null);
+        x.drawImage(img, 0, 0, 8, 8);
+        const d = x.getImageData(0, 0, 8, 8).data;
+        let r = 0, g = 0, b = 0;
+        for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+        const n = d.length / 4;
+        resolve(vivid(r / n, g / n, b / n));
+      } catch { resolve(null); }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+@Component({
+  selector: 'app-player',
+  host: { '[style.--accent]': 'accent()' },
+  template: `
+    @if (track(); as t) {
+      @if (artSrc(); as src) {
+        @for (k of [t.key]; track k) { <img class="ambient" [src]="src" alt="" aria-hidden="true" /> }
+      }
+      <div class="stage">
+        @for (k of [t.key]; track k) {
+          <div class="art" [class.paused]="!t.playing">
+            @if (artSrc(); as src) { <img [src]="src" [alt]="'Cover of ' + t.album" /> }
+            @else { <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z" /></svg> }
+            @if (t.playing) { <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span> }
+          </div>
+        }
+        @for (k of [t.key]; track k) {
+          <div class="meta"><h2>{{ t.title }}</h2><p>{{ t.artist }}</p></div>
+        }
+      </div>
+
+      <div class="prog" role="progressbar" aria-label="Song progress" [attr.aria-valuenow]="Math.round(pos())" [attr.aria-valuemax]="Math.round(t.duration)">
+        <div class="bar"><i [style.width.%]="pct()"></i></div>
+        <div class="times"><span>{{ fmt(pos()) }}</span><span>{{ fmt(t.duration) }}</span></div>
+      </div>
+    } @else {
+      <div class="idle">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z" /></svg>
+        <h2>Nothing is playing</h2>
+        <p>Start a song on your laptop and it shows up here.</p>
+      </div>
+    }
+
+    <div class="transport">
+      <button class="btn ghost round" aria-label="Previous track" (click)="press.emit('media.prev')"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg></button>
+      @for (k of [track()?.playing]; track k) {
+        <button class="btn round main" [class.pulse]="track() !== null" [attr.aria-label]="track()?.playing ? 'Pause' : 'Play'" (click)="press.emit('media.playPause')">
+          @if (track()?.playing) { <svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z" /></svg> } @else { <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg> }
+        </button>
+      }
+      <button class="btn ghost round" aria-label="Next track" (click)="press.emit('media.next')"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg></button>
+    </div>
+
+    @if (track()) {
+      <section class="lyrics" aria-label="Lyrics">
+        @if (lines(); as l) {
+          @if (l.lines; as ls) {
+            <div class="scroll" #panel (pointerdown)="hold()" (wheel)="hold()" (touchstart)="hold()" [class.plain]="!l.synced">
+              @for (line of ls; track $index) { <p [class.on]="$index === active()" [class.past]="l.synced && $index < active()">{{ line.text }}</p> }
+            </div>
+          } @else { <p class="note">No lyrics found for this song.</p> }
+        } @else { <p class="note">Looking for lyrics…</p> }
+      </section>
+    }`,
+  styles: `
+    :host { display: flex; flex-direction: column; position: relative; --acc: var(--accent, var(--mint));
+      /* fill the screen between header and tab bar so lyrics get all leftover space */
+      height: calc(100dvh - 176px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 440px; }
+    .ambient { position: fixed; inset: -10% -20% auto; height: 70vh; width: 140%; object-fit: cover; filter: blur(70px) saturate(1.5); opacity: .38; z-index: -1; pointer-events: none;
+      mask-image: linear-gradient(#000 40%, transparent); animation: ambient 1s var(--ease) both; }
+    @keyframes ambient { from { opacity: 0; } }
+    .stage { display: grid; justify-items: center; gap: var(--s4); padding-top: var(--s1); }
+    .art { position: relative; width: min(74vw, 320px, 30dvh); aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: linear-gradient(135deg, var(--track), var(--panel));
+      box-shadow: 0 24px 60px -12px color-mix(in srgb, var(--acc) 55%, transparent), 0 0 0 1px #ffffff14;
+      transition: transform .6s var(--ease), box-shadow .6s var(--ease); animation: artIn .7s var(--ease) both; display: grid; place-items: center; }
+    .art.paused { transform: scale(.92); box-shadow: 0 12px 30px -12px color-mix(in srgb, var(--acc) 35%, transparent), 0 0 0 1px #ffffff14; }
+    .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .art > svg { width: 38%; fill: var(--dim); opacity: .6; }
+    @keyframes artIn { from { opacity: 0; transform: scale(.88) translateY(8px); } }
+    .eq { position: absolute; left: var(--s4); bottom: var(--s4); display: flex; align-items: flex-end; gap: 3px; height: 20px; padding: 6px 8px; border-radius: 10px; background: #000a; backdrop-filter: blur(6px); box-sizing: content-box; }
+    .eq i { width: 3px; height: 100%; border-radius: 2px; background: var(--acc); transform-origin: bottom; animation: eq 900ms ease-in-out infinite alternate; }
+    .eq i:nth-child(2) { animation-delay: -300ms; animation-duration: 700ms; } .eq i:nth-child(3) { animation-delay: -600ms; animation-duration: 1100ms; } .eq i:nth-child(4) { animation-delay: -150ms; animation-duration: 800ms; }
+    @keyframes eq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+    .meta { text-align: center; width: 100%; animation: metaIn .6s var(--ease) both; }
+    .meta h2 { margin: 0; font: 700 30px/1.1 'Barlow Condensed', sans-serif; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meta p { margin: var(--s1) 0 0; color: var(--dim); }
+    @keyframes metaIn { from { opacity: 0; transform: translateY(10px); } }
+    .prog { margin-top: var(--s4); }
+    .bar { height: 6px; border-radius: 6px; background: var(--track); overflow: hidden; }
+    .bar i { display: block; height: 100%; border-radius: 6px; background: var(--acc); box-shadow: 0 0 10px color-mix(in srgb, var(--acc) 70%, transparent); transition: width .26s linear; }
+    .times { display: flex; justify-content: space-between; margin-top: var(--s2); font-size: 13px; color: var(--dim); }
+    .idle { flex: 1; align-content: center; text-align: center; padding: var(--s5) 0; display: grid; justify-items: center; gap: var(--s2);
+      svg { width: 64px; fill: var(--dim); opacity: .5; } h2 { margin: var(--s2) 0 0; font: 700 28px 'Barlow Condensed', sans-serif; } p { margin: 0; color: var(--dim); } }
+    .transport { display: flex; justify-content: center; align-items: center; gap: var(--s5); margin: var(--s3) 0; }
+    .round { width: 56px; min-height: 56px; height: 56px; padding: 0; border-radius: 50%; }
+    .round svg { width: 26px; height: 26px; fill: currentColor; }
+    .round.main { width: 72px; height: 72px; min-height: 72px; svg { width: 34px; height: 34px; } animation: swap .35s var(--ease) both; position: relative; }
+    .round.main.pulse::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--blue-edge); animation: ring .8s var(--ease) both; pointer-events: none; }
+    @keyframes swap { from { transform: scale(.85); } }
+    @keyframes ring { from { transform: scale(1); opacity: .9; } to { transform: scale(1.7); opacity: 0; } }
+    .lyrics { flex: 1; min-height: 0; }
+    .scroll { position: relative; height: 100%; overflow-y: auto; padding: var(--s6) 0; scroll-behavior: smooth; overscroll-behavior: contain; scrollbar-width: none;
+      mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
+    .scroll::-webkit-scrollbar { display: none; }
+    .scroll p { margin: 0; padding: var(--s2) 0; font: 600 24px/1.25 Barlow, sans-serif; color: var(--text); opacity: .32; transform-origin: left center; transform: scale(.88);
+      transition: opacity .35s var(--ease), transform .35s var(--ease), color .35s var(--ease); }
+    .scroll p.on { opacity: 1; transform: scale(1); color: var(--acc); text-shadow: 0 0 18px color-mix(in srgb, var(--acc) 45%, transparent); }
+    .scroll p.past { opacity: .5; }
+    .scroll.plain p { opacity: .85; transform: none; font-size: 18px; font-weight: 400; }
+    .note { text-align: center; color: var(--dim); margin: var(--s5) 0; }
+    @media (prefers-reduced-motion: reduce) { .art, .meta, .ambient, .round.main, .eq i, .round.main.pulse::after { animation: none; } .scroll { scroll-behavior: auto; } .art, .scroll p, .bar i { transition: none; } }`,
+})
+export class Player {
+  track = input<TrackState | null>(null);
+  art = input<ArtState | null>(null);
+  lyrics = input<LyricsState | null>(null);
+  press = output<Transport>();
+
+  protected readonly Math = Math;
+  protected readonly fmt = fmtTime;
+  protected readonly now = signal(Date.now());
+  protected readonly accent = signal<string | null>(null);
+  protected readonly pos = computed(() => { const t = this.track(); return t ? positionAt(t, this.now()) : 0; });
+  protected readonly pct = computed(() => { const t = this.track(); return t && t.duration > 0 ? Math.min(100, (this.pos() / t.duration) * 100) : 0; });
+  protected readonly artSrc = computed(() => { const a = this.art(), t = this.track(); return a && t && a.key === t.key ? a.data : null; });
+  // undefined = lyrics for this song haven't arrived yet
+  protected readonly lines = computed(() => { const l = this.lyrics(), t = this.track(); return l && t && l.key === t.key ? l : undefined; });
+  protected readonly active = computed(() => { const l = this.lines(); return l?.synced && l.lines ? activeLine(l.lines, this.pos() + 0.25) : -1; });
+  private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
+  private holdUntil = 0;
+
+  constructor() {
+    const id = setInterval(() => this.now.set(Date.now()), 250);
+    inject(DestroyRef).onDestroy(() => clearInterval(id));
+
+    effect(() => { // cover colours drive the glow and progress colour
+      const src = this.artSrc();
+      if (!src) { this.accent.set(null); return; }
+      void coverAccent(src).then((c) => this.accent.set(c));
+    });
+
+    effect(() => { // keep the sung line centred, unless the user is scrolling the lyrics themselves
+      const i = this.active(), p = this.panel()?.nativeElement;
+      if (i < 0 || !p || Date.now() < this.holdUntil) return;
+      const el = p.children[i] as HTMLElement | undefined;
+      if (el) p.scrollTo({ top: el.offsetTop - p.clientHeight / 2 + el.clientHeight / 2 });
+    });
+  }
+
+  protected hold(): void { this.holdUntil = Date.now() + 4000; }
+}

@@ -9,3 +9,9 @@ export type Stats = {
   procs: { name: string; cpu: number; mem: number }[];
 };
 export type Pairing = { url: string; token: string };
+
+export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number };
+export type TrackState = NowPlaying & { at: number }; // `at`: when the position was received (ms)
+export type LyricLine = { t: number; text: string };
+export type LyricsState = { key: string; synced: boolean; lines: LyricLine[] | null };
+export type ArtState = { key: string; data: string | null };

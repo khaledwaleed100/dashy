@@ -20,6 +20,7 @@
   </header>
 
   <main class="page">
+    @if (notice(); as n) { <div class="toast" [class.bad]="n.bad" role="status">{{ n.text }}</div> }
     @switch (tab()) {
       @case ('dash') {
         @if (offline()) {
@@ -62,9 +63,36 @@
         }
         <button class="btn ghost unpair" (click)="unpair()">Unpair this laptop</button>
       }
+      @case ('media') {
+        <h2 class="first">Playback</h2>
+        <div class="transport">
+          <button class="btn ghost" aria-label="Previous track" (click)="media('media.prev')"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg></button>
+          <button class="btn big" aria-label="Play or pause" (click)="media('media.playPause')"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg><span>Play / pause</span></button>
+          <button class="btn ghost" aria-label="Next track" (click)="media('media.next')"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg></button>
+        </div>
+        <p class="hint">Works with Spotify, YouTube and most players. Track names and artwork arrive in the next update.</p>
+      }
+      @case ('controls') {
+        <section class="group">
+          <app-fader label="Volume" [value]="volume()" (changed)="setVolume($event)" />
+          <button class="btn ghost small" [attr.aria-pressed]="muted()" (click)="toggleMute()">{{ muted() ? 'Unmute' : 'Mute' }}</button>
+        </section>
+        <section class="group">
+          <app-fader label="Screen brightness" [value]="brightness() ?? 0" [disabled]="brightness() === null" (changed)="setBrightness($event)" />
+          @if (brightness() === null) { <p class="hint">Brightness can't be changed on this screen.</p> }
+        </section>
+        <h2>Power</h2>
+        <div class="pair2">
+          <button class="btn ghost" (click)="confirmed('pc.lock', 'Laptop locked')">Lock</button>
+          <app-hold-button class="ghostlike" label="Sleep" (confirmed)="confirmed('pc.sleep', 'Going to sleep')" />
+        </div>
+        <h2>Graphics</h2>
+        <app-hold-button label="Reset graphics driver" (confirmed)="confirmed('gpu.reset', 'Graphics driver reset sent')" />
+        <p class="hint">Hold for one second. The screen flickers briefly while the driver restarts.</p>
+      }
       @default {
         <div class="soon">
-          <h2>{{ tab() === 'media' ? 'Media' : tab() === 'controls' ? 'Controls' : 'YouTube' }}</h2>
+          <h2>YouTube</h2>
           <p>This screen arrives in the next update.</p>
         </div>
       }

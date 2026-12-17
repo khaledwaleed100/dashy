@@ -54,3 +54,19 @@ h2 { margin: var(--s6) 0 var(--s2); font: 600 15px/1 Barlow, sans-serif; color: 
   .stack { display: grid; gap: var(--s3); margin-top: var(--s4); } }
 .err { color: var(--alert); margin: var(--s3) 0 0; }
 @media (prefers-reduced-motion: reduce) { .tabs button, .tabs svg, .rows u { transition: none; } }
+
+h2.first { margin-top: var(--s2); }
+.group { padding: var(--s5) 0 var(--s4); border-bottom: 1px solid var(--line); display: grid; gap: var(--s2); }
+.group .small { min-height: 44px; width: auto; justify-self: start; padding: 0 var(--s5); }
+.pair2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+.pair2 .ghostlike { --blue-top: var(--ink); --blue-bot: var(--ink); --blue-edge: var(--line); --btn-glow: transparent; }
+.hint { margin: var(--s3) 0 0; font-size: 14px; color: var(--dim); }
+.transport { display: grid; grid-template-columns: 72px 1fr 72px; gap: var(--s3); margin-top: var(--s4);
+  .btn { min-height: 72px; padding: 0; svg { width: 28px; height: 28px; fill: currentColor; } }
+  .big svg { width: 30px; height: 30px; } }
+.toast { position: fixed; z-index: 2; inset: calc(var(--s4) + env(safe-area-inset-top)) var(--s5) auto; max-width: 520px; margin-inline: auto; text-align: center;
+  padding: var(--s3) var(--s4); border-radius: 14px; background: #0b2a1f; border: 1px solid var(--mint); color: var(--mint); font-weight: 600;
+  box-shadow: 0 8px 24px #000a; animation: toast .35s var(--ease);
+  &.bad { background: #2a0f16; border-color: var(--alert); color: #ff8da1; } }
+@keyframes toast { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

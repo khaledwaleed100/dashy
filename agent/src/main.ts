@@ -6,13 +6,21 @@ import { loadOrCreateConfig } from './config.ts';
 import { pairingPayload, pickLanAddress } from './network.ts';
 import { startServer } from './server.ts';
 import { createCollector } from './collect.ts';
+import { createDispatcher, fakeControls } from './controls.ts';
+import { windowsControls } from './windows.ts';
 
 const { token, port } = loadOrCreateConfig(dirname(fileURLToPath(import.meta.url)) + '/..');
 const ip = pickLanAddress(networkInterfaces());
 if (!ip) { console.error('No network connection found'); process.exit(1); }
 
 try {
-  await startServer({ port, token, getStats: process.env.FAKE ? undefined : createCollector() });
+  const real = process.platform === 'win32' && !process.env.FAKE;
+if (!real) console.warn('Controls are simulated on this machine (not Windows, or FAKE=1).');
+await startServer({
+  port, token,
+  getStats: process.env.FAKE ? undefined : createCollector(),
+  dispatch: createDispatcher(real ? windowsControls() : fakeControls()),
+});
 } catch (e) {
   console.error((e as Error).message === 'PORT_IN_USE'
     ? `Port ${port} is already in use — is the agent already running?`

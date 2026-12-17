@@ -1,11 +1,12 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { fakeStats } from './fakeStats.ts';
-import { parseClientMsg, type ServerMsg, type Stats } from './protocol.ts';
+import { createDispatcher, fakeControls } from './controls.ts';
+import { parseClientMsg, type Cmd, type CmdArgs, type ServerMsg, type Stats } from './protocol.ts';
 
-export type ServerOpts = { port: number; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats };
+export type ServerOpts = { port: number; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown> };
 
 export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void> }> {
-  const { token, intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats } = o;
+  const { token, intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, dispatch = createDispatcher(fakeControls()) } = o;
   return new Promise((resolve, reject) => {
     const wss = new WebSocketServer({ port: o.port, maxPayload: 4096 });
     const authed = new Set<WebSocket>();
@@ -30,10 +31,22 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
       const timer = setTimeout(() => ws.close(1008, 'hello timeout'), helloTimeoutMs);
       ws.on('error', () => ws.terminate());
       ws.on('close', () => { clearTimeout(timer); authed.delete(ws); });
-      ws.on('message', (data, isBinary) => {
-        if (authed.has(ws)) return; // no commands until Phase 2
+      ws.on('message', async (data, isBinary) => {
         const msg = isBinary ? null : parseClientMsg(data.toString());
-        if (!msg || msg.token !== token) return ws.close(1008, 'unauthorized');
+        if (authed.has(ws)) {
+          if (msg?.type !== 'cmd') return;
+          try {
+            const result = await Promise.race([
+              dispatch(msg.cmd, msg.args),
+              new Promise<never>((_, rej) => setTimeout(() => rej(new Error('The laptop took too long to respond.')), 5000).unref()),
+            ]);
+            send(ws, { type: 'result', id: msg.id, ok: true, data: result });
+          } catch (e) {
+            send(ws, { type: 'result', id: msg.id, ok: false, error: (e as Error).message });
+          }
+          return;
+        }
+        if (msg?.type !== 'hello' || msg.token !== token) return ws.close(1008, 'unauthorized');
         clearTimeout(timer);
         authed.add(ws);
         send(ws, { type: 'ready' });

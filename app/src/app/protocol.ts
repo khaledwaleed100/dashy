@@ -19,7 +19,8 @@ export type LyricsState = { key: string; synced: boolean; lines: LyricLine[] | n
 export type ArtState = { key: string; data: string | null };
 
 export type YtResult = { kind: 'video' | 'playlist'; id: string; title: string; channel: string; duration: string; thumb: string };
-export type YtState = { title: string; playing: boolean; position: number; duration: number; volume: number; muted: boolean; ad: boolean; url: string;
+export type QueueItem = { id: string; title: string; channel: string; duration: string; thumb: string };
+export type YtState = { title: string; playing: boolean; ended: boolean; position: number; duration: number; volume: number; muted: boolean; ad: boolean; url: string;
   playlist: { title: string; items: { id: string; title: string; duration: string; current: boolean }[] } | null };
 
 export type ClipItem = { id: number; at: number; from: 'laptop' | 'phone' } & ({ kind: 'text'; text: string } | { kind: 'image'; image: string });

@@ -40,6 +40,13 @@ describe('Connection', () => {
     s.recv(stats);
     expect(c.stats()?.cpu.load).toBe(5);
   });
+  it('keeps only the last 60 stats as history', () => {
+    const c = mk(); c.connect(P);
+    const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+    for (let i = 0; i < 70; i++) s.recv({ ...stats, ts: i });
+    expect(c.history().length).toBe(60);
+    expect(c.history()[0].ts).toBe(10);
+  });
   it('reconnects after close and goes online again', async () => {
     const c = mk(); c.connect(P);
     const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });

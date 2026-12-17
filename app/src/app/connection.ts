@@ -8,6 +8,7 @@ const defaultBackoff = (attempt: number) => Math.min(1000 * 2 ** attempt, 10000)
 export class Connection {
   readonly state = signal<ConnState>('idle');
   readonly stats = signal<Stats | null>(null);
+  readonly history = signal<Stats[]>([]); // last 60 s, for sparklines
   private ws: WebSocket | null = null;
   private pairing: Pairing | null = null;
   private attempt = 0;
@@ -45,7 +46,10 @@ export class Connection {
       let m: { type?: string } & Partial<Stats>;
       try { m = JSON.parse(e.data as string); } catch { return; }
       if (m?.type === 'ready') { this.attempt = 0; this.state.set('online'); }
-      else if (m?.type === 'stats') this.stats.set(m as Stats);
+      else if (m?.type === 'stats') {
+        this.stats.set(m as Stats);
+        this.history.update((h) => [...h.slice(-59), m as Stats]);
+      }
     };
     ws.onclose = () => {
       if (this.ws !== ws || !this.pairing) return;

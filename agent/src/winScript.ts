@@ -93,6 +93,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'prev'       { [Keys]::Tap(0xB1) }
       'gpuReset'   { [Keys]::Tap(0x5B, 0x11, 0x10, 0x42) }
       'lock'       { Start-Process rundll32.exe -ArgumentList 'user32.dll,LockWorkStation' }
+      'sleep'      { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',"Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend',` + "`" + String.raw`$false,` + "`" + String.raw`$false)" }
       'shutdown'   { Start-Process shutdown.exe -ArgumentList '/s','/t','10' -WindowStyle Hidden }
       'cancelShutdown' { Start-Process shutdown.exe -ArgumentList '/a' -WindowStyle Hidden }
       'boost'      {

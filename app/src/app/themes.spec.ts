@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { applyTheme, loadTheme } from './themes';
+import { THEMES, applyTheme, loadTheme } from './themes';
 
 describe('themes', () => {
   beforeEach(() => { localStorage.clear(); document.documentElement.removeAttribute('style'); });
@@ -13,8 +13,17 @@ describe('themes', () => {
     applyTheme('violet');
     const st = document.documentElement.style;
     expect(st.getPropertyValue('--mint')).toBe('#b388ff');
-    expect(st.getPropertyValue('--btn-radius')).toBe('999px');
+    expect(st.getPropertyValue('--btn-radius')).toBe('16px');
     expect(document.documentElement.dataset['theme']).toBe('violet');
     expect(loadTheme()).toBe('violet');
+  });
+
+  it('all themes share the same button geometry, and each has its own button colour', () => {
+    const vars = Object.values(THEMES).map((t) => t.vars);
+    expect(new Set(vars.map((v) => v['--btn-radius'])).size).toBe(1);
+    for (const key of ['--blue-top', '--blue-bot', '--blue-edge', '--btn-glow']) {
+      expect(vars.every((v) => !!v[key]), key + ' is defined everywhere').toBe(true);
+      expect(new Set(vars.map((v) => v[key])).size, key + ' differs per theme').toBe(vars.length);
+    }
   });
 });

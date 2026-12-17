@@ -22,6 +22,7 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
       media: (k) => w.call(k).then(() => {}),
       gpuReset: () => w.call('gpuReset').then(() => {}),
       lock: () => w.call('lock').then(() => {}),
+      sleep: () => w.call('sleep').then(() => {}),
       shutdown: () => w.call('shutdown').then(() => {}),
       cancelShutdown: () => w.call('cancelShutdown').then(() => {}),
       boost: async () => ({ freed: Number((await w.call('boost')).freed) || 0 }),

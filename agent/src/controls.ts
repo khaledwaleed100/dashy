@@ -11,6 +11,7 @@ export interface Controls {
   media(key: 'playPause' | 'next' | 'prev'): Promise<void>;
   gpuReset(): Promise<void>;
   lock(): Promise<void>;
+  sleep(): Promise<void>;
   shutdown(): Promise<void>; // 10 s countdown, so it can be cancelled
   cancelShutdown(): Promise<void>;
   boost(): Promise<{ freed: number }>; // bytes of RAM released
@@ -24,7 +25,7 @@ export function fakeControls(onMedia?: (k: 'playPause' | 'next' | 'prev') => voi
     setVolume: async (l) => { st.volume = l; },
     toggleMute: async () => (st.muted = !st.muted),
     setBrightness: async (l) => { st.brightness = l; },
-    media: async (k) => onMedia?.(k), gpuReset: async () => {}, lock: async () => {}, shutdown: async () => {}, cancelShutdown: async () => {},
+    media: async (k) => onMedia?.(k), gpuReset: async () => {}, lock: async () => {}, sleep: async () => {}, shutdown: async () => {}, cancelShutdown: async () => {},
     boost: async () => ({ freed: 1_288_490_188 }),
   };
 }
@@ -56,6 +57,7 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'media.next': return c.media('next');
       case 'media.prev': return c.media('prev');
       case 'gpu.reset': return guarded('gpu', () => c.gpuReset());
+      case 'pc.sleep': return guarded('sleep', () => c.sleep());
       case 'pc.shutdown': return guarded('shutdown', () => c.shutdown());
       case 'pc.cancelShutdown': return c.cancelShutdown();
       case 'pc.boost': return c.boost();

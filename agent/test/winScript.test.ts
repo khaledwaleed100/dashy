@@ -13,7 +13,6 @@ test('worker script forces UTF-8 on stdin and stdout, before reading any command
   assert.match(WORKER_PS1, /UTF8Encoding\s*\(?\$false\)?/, 'UTF-8 without a BOM');
 });
 
-test('worker script knows shutdown, cancel and boost, and no longer sleeps', () => {
-  for (const op of ["'shutdown'", "'cancelShutdown'", "'boost'"]) assert.ok(WORKER_PS1.includes(op), op);
-  assert.ok(!WORKER_PS1.includes("'sleep'"));
+test('worker script knows sleep, shutdown, cancel and boost', () => {
+  for (const op of ["'sleep'", "'shutdown'", "'cancelShutdown'", "'boost'"]) assert.ok(WORKER_PS1.includes(op), op);
 });

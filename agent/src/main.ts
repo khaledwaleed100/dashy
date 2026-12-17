@@ -7,7 +7,8 @@ import { pairingPayload, pickLanAddress } from './network.ts';
 import { startServer } from './server.ts';
 import { createCollector } from './collect.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
-import { windowsControls } from './windows.ts';
+import { createFakeMedia, fakeLyrics } from './fakeMedia.ts';
+import { windowsBackend } from './windows.ts';
 
 const { token, port } = loadOrCreateConfig(dirname(fileURLToPath(import.meta.url)) + '/..');
 const ip = pickLanAddress(networkInterfaces());
@@ -16,10 +17,14 @@ if (!ip) { console.error('No network connection found'); process.exit(1); }
 try {
   const real = process.platform === 'win32' && !process.env.FAKE;
 if (!real) console.warn('Controls are simulated on this machine (not Windows, or FAKE=1).');
+const win = real ? windowsBackend() : null;
+const fake = createFakeMedia();
 await startServer({
   port, token,
   getStats: process.env.FAKE ? undefined : createCollector(),
-  dispatch: createDispatcher(real ? windowsControls() : fakeControls()),
+  dispatch: createDispatcher(win ? win.controls : fakeControls(fake.control)),
+  media: win ? win.media : fake.source,
+  lyrics: win ? undefined : async () => fakeLyrics(),
 });
 } catch (e) {
   console.error((e as Error).message === 'PORT_IN_USE'

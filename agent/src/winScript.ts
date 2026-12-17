@@ -45,6 +45,17 @@ public static class Keys {
 }
 "@
 
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation*' })[0]
+function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
+$mgr = $null
+try {
+  [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime] | Out-Null
+  [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
+  $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+} catch { $mgr = $null }
+function Get-Props($s) { Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) }
+
 function Get-Bright {
   try { (Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness } catch { $null }
 }
@@ -72,6 +83,28 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'gpuReset'   { [Keys]::Tap(0x5B, 0x11, 0x10, 0x42) }
       'lock'       { Start-Process rundll32.exe -ArgumentList 'user32.dll,LockWorkStation' }
       'sleep'      { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',"Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend',` + "`" + String.raw`$false,` + "`" + String.raw`$false)" }
+      'now'        {
+        $s = if ($mgr) { $mgr.GetCurrentSession() } else { $null }
+        if ($s) {
+          $p = Get-Props $s; $tl = $s.GetTimelineProperties(); $playing = ($s.GetPlaybackInfo().PlaybackStatus -eq 'Playing')
+          $pos = $tl.Position.TotalSeconds - $tl.StartTime.TotalSeconds
+          if ($playing) { $pos += ([DateTimeOffset]::UtcNow - $tl.LastUpdatedTime).TotalSeconds }
+          $dur = $tl.EndTime.TotalSeconds - $tl.StartTime.TotalSeconds
+          if ($p.Title) { $data = @{ title = $p.Title; artist = $p.Artist; album = $p.AlbumTitle; playing = $playing; position = [math]::Round([math]::Min($pos, $dur), 1); duration = [math]::Round($dur, 1) } }
+        }
+      }
+      'art'        {
+        $s = if ($mgr) { $mgr.GetCurrentSession() } else { $null }
+        if ($s) {
+          $p = Get-Props $s
+          if ($p.Thumbnail) {
+            $st = Await ($p.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+            $ms = New-Object System.IO.MemoryStream
+            [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st).CopyTo($ms)
+            $data = 'data:' + $st.ContentType + ';base64,' + [Convert]::ToBase64String($ms.ToArray())
+          }
+        }
+      }
       default      { throw "Unknown operation." }
     }
     [Console]::Out.WriteLine((@{ id = $id; ok = $true; data = $data } | ConvertTo-Json -Compress -Depth 4))

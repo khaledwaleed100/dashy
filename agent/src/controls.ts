@@ -12,14 +12,14 @@ export interface Controls {
 }
 
 // In-memory stand-in used for development and on non-Windows machines.
-export function fakeControls(): Controls {
+export function fakeControls(onMedia?: (k: 'playPause' | 'next' | 'prev') => void): Controls {
   const st: ControlsState = { volume: 50, muted: false, brightness: 60 };
   return {
     get: async () => ({ ...st }),
     setVolume: async (l) => { st.volume = l; },
     toggleMute: async () => (st.muted = !st.muted),
     setBrightness: async (l) => { st.brightness = l; },
-    media: async () => {}, gpuReset: async () => {}, lock: async () => {}, sleep: async () => {},
+    media: async (k) => onMedia?.(k), gpuReset: async () => {}, lock: async () => {}, sleep: async () => {},
   };
 }
 

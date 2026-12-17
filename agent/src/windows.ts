@@ -2,21 +2,33 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Controls } from './controls.ts';
+import type { MediaSource } from './mediaHub.ts';
+import type { NowPlaying } from './protocol.ts';
 import { createWorker } from './worker.ts';
 import { WORKER_PS1 } from './winScript.ts';
 
-export function windowsControls(): Controls {
+// One PowerShell helper serves both the remote controls and the now-playing reader.
+export function windowsBackend(): { controls: Controls; media: MediaSource } {
   const file = join(tmpdir(), 'laptop-dashboard-worker.ps1');
   writeFileSync(file, '\uFEFF' + WORKER_PS1, 'utf8'); // BOM so Windows PowerShell reads it as UTF-8
   const w = createWorker('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file]);
   return {
-    get: () => w.call('get'),
-    setVolume: (l) => w.call('volume', l).then(() => {}),
-    toggleMute: () => w.call('mute'),
-    setBrightness: (l) => w.call('brightness', l).then(() => {}),
-    media: (k) => w.call(k).then(() => {}),
-    gpuReset: () => w.call('gpuReset').then(() => {}),
-    lock: () => w.call('lock').then(() => {}),
-    sleep: () => w.call('sleep').then(() => {}),
+    controls: {
+      get: () => w.call('get'),
+      setVolume: (l) => w.call('volume', l).then(() => {}),
+      toggleMute: () => w.call('mute'),
+      setBrightness: (l) => w.call('brightness', l).then(() => {}),
+      media: (k) => w.call(k).then(() => {}),
+      gpuReset: () => w.call('gpuReset').then(() => {}),
+      lock: () => w.call('lock').then(() => {}),
+      sleep: () => w.call('sleep').then(() => {}),
+    },
+    media: {
+      read: async (): Promise<NowPlaying | null> => {
+        const r = await w.call('now');
+        return r ? { ...r, key: `${r.artist}|${r.title}|${r.album}` } : null;
+      },
+      art: async () => (await w.call('art')) ?? null,
+    },
   };
 }

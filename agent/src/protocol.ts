@@ -19,9 +19,16 @@ export type ControlsState = { volume: number; muted: boolean; brightness: number
 export type ClientMsg =
   | { type: 'hello'; token: string }
   | { type: 'cmd'; id: number; cmd: Cmd; args?: CmdArgs };
+export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number }; // seconds
+export type LyricLine = { t: number; text: string };
+export type Lyrics = { synced: boolean; lines: LyricLine[] };
+
 export type ServerMsg =
   | { type: 'ready' }
   | ({ type: 'stats' } & Stats)
+  | { type: 'nowPlaying'; track: NowPlaying | null }
+  | { type: 'art'; key: string; data: string | null }
+  | ({ type: 'lyrics'; key: string } & { synced: boolean; lines: LyricLine[] | null })
   | { type: 'result'; id: number; ok: boolean; data?: unknown; error?: string };
 
 export function parseClientMsg(raw: string): ClientMsg | null {

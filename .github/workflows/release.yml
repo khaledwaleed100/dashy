@@ -19,6 +19,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # a stuck runner must fail, not hang for hours
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -29,6 +30,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - name: Agent tests
+        timeout-minutes: 3
         working-directory: agent
         run: npm ci && npm test
       - name: Build the Android app

@@ -63,6 +63,7 @@ $mgr = $null
 try {
   [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime] | Out-Null
   [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
+  [Windows.Media.MediaPlaybackAutoRepeatMode, Windows.Media, ContentType = WindowsRuntime] | Out-Null
   $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 } catch { $mgr = $null }
 function Get-Props($s) { Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) }
@@ -104,6 +105,18 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         $after = [int64](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1024
         $data = @{ freed = [int64][math]::Max(0, $after - $before) }
       }
+      'shuffle'    {
+        $s = if ($mgr) { $mgr.GetCurrentSession() } else { $null }
+        if (-not $s) { throw 'Nothing is playing on the laptop.' }
+        $on = -not [bool]$s.GetPlaybackInfo().IsShuffleActive
+        if (-not (Await ($s.TryChangeShuffleActiveAsync($on)) ([bool]))) { throw "This player doesn't support shuffle." }
+      }
+      'repeat'     {
+        $s = if ($mgr) { $mgr.GetCurrentSession() } else { $null }
+        if (-not $s) { throw 'Nothing is playing on the laptop.' }
+        $next = switch ([int]$s.GetPlaybackInfo().AutoRepeatMode) { 0 { 2 } 2 { 1 } default { 0 } }  # off -> all -> one -> off
+        if (-not (Await ($s.TryChangeAutoRepeatModeAsync([Windows.Media.MediaPlaybackAutoRepeatMode]$next)) ([bool]))) { throw "This player doesn't support repeat." }
+      }
       'clipSeq'    { $data = [int64][Keys]::GetClipboardSequenceNumber() }
       'clipGet'    {
         # items a password manager marks as sensitive are never read
@@ -126,10 +139,14 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         $s = if ($mgr) { $mgr.GetCurrentSession() } else { $null }
         if ($s) {
           $p = Get-Props $s; $tl = $s.GetTimelineProperties(); $playing = ($s.GetPlaybackInfo().PlaybackStatus -eq 'Playing')
+          # null when the player can't do it, so the app hides the button
+          $ctl = $s.GetPlaybackInfo().Controls
+          $shuf = if ($ctl.IsShuffleEnabled) { [bool]$s.GetPlaybackInfo().IsShuffleActive } else { $null }
+          $rep = if ($ctl.IsRepeatEnabled) { switch ([int]$s.GetPlaybackInfo().AutoRepeatMode) { 1 { 'track' } 2 { 'list' } default { 'off' } } } else { $null }
           $pos = $tl.Position.TotalSeconds - $tl.StartTime.TotalSeconds
           if ($playing) { $pos += ([DateTimeOffset]::UtcNow - $tl.LastUpdatedTime).TotalSeconds }
           $dur = $tl.EndTime.TotalSeconds - $tl.StartTime.TotalSeconds
-          if ($p.Title) { $data = @{ title = $p.Title; artist = $p.Artist; album = $p.AlbumTitle; playing = $playing; position = [math]::Round([math]::Min($pos, $dur), 1); duration = [math]::Round($dur, 1) } }
+          if ($p.Title) { $data = @{ title = $p.Title; artist = $p.Artist; album = $p.AlbumTitle; playing = $playing; shuffle = $shuf; repeat = $rep; position = [math]::Round([math]::Min($pos, $dur), 1); duration = [math]::Round($dur, 1) } }
         }
       }
       'art'        {

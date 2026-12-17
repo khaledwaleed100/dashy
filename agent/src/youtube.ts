@@ -1,6 +1,6 @@
 import type { Cdp } from './cdp.ts';
 import type { YtResult, YtState } from './protocol.ts';
-import { ACCOUNT_JS, SIGNIN_URL, clickJs, FULLSCREEN_JS, PLAY_PAUSE_JS, searchJs, searchUrl, seekJs, STATE_JS, volumeJs, watchUrl } from './youtubeScripts.ts';
+import { ACCOUNT_JS, SIGNIN_URL, clickJs, jumpJs, FULLSCREEN_JS, PLAY_PAUSE_JS, searchJs, searchUrl, seekJs, STATE_JS, volumeJs, watchUrl } from './youtubeScripts.ts';
 
 export interface YouTube {
   open(url: string): Promise<void>;
@@ -12,6 +12,7 @@ export interface YouTube {
   fullscreen(): Promise<void>;
   next(): Promise<void>;
   prev(): Promise<void>;
+  jump(videoId: string): Promise<void>;
   signIn(): Promise<void>;
   account(): Promise<{ signedIn: boolean }>;
 }
@@ -45,8 +46,8 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
       await use((c) => c.navigate(searchUrl(query)));
       const deadline = Date.now() + searchTimeoutMs;
       while (Date.now() < deadline) {
-        const r = await use((c) => c.evaluate<Omit<YtResult, 'thumb'>[] | null>(searchJs(query)));
-        if (Array.isArray(r)) return r.map((v) => ({ ...v, thumb: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg` }));
+        const r = await use((c) => c.evaluate<(Omit<YtResult, 'thumb'> & { thumb?: string })[] | null>(searchJs(query)));
+        if (Array.isArray(r)) return r.map((v) => ({ ...v, thumb: v.thumb || (v.kind === 'video' ? `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg` : '') }));
         await new Promise((res) => setTimeout(res, pollMs));
       }
       throw new Error('YouTube search timed out. Is the laptop online?');
@@ -58,6 +59,7 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
     volume: (l) => ok(volumeJs(l), NOTHING),
     fullscreen: () => ok(FULLSCREEN_JS, NOTHING, true),
     next: () => ok(clickJs('.ytp-next-button'), "There's no next video here."),
+    jump: (id) => ok(jumpJs(id), "Couldn't jump to that video."),
     signIn: () => use((c) => c.navigate(SIGNIN_URL)),
     account: async () => ({ signedIn: (await use((c) => c.evaluate<boolean | undefined>(ACCOUNT_JS), false).catch(notRunning(false))) === true }),
     prev: () => ok(clickJs('.ytp-prev-button'), "There's no previous video here."),

@@ -10,22 +10,23 @@ export type Stats = {
 };
 export const CMDS = [
   'controls.get', 'volume.set', 'mute.toggle', 'brightness.set',
-  'media.playPause', 'media.next', 'media.prev', 'gpu.reset', 'pc.lock', 'pc.sleep', 'pc.shutdown', 'pc.cancelShutdown', 'pc.boost',
-  'yt.open', 'yt.search', 'yt.state', 'yt.playPause', 'yt.seek', 'yt.volume', 'yt.fullscreen', 'yt.next', 'yt.prev', 'yt.signin', 'yt.account',
+  'media.playPause', 'media.next', 'media.prev', 'media.shuffle', 'media.repeat', 'gpu.reset', 'pc.lock', 'pc.sleep', 'pc.shutdown', 'pc.cancelShutdown', 'pc.boost',
+  'yt.open', 'yt.search', 'yt.state', 'yt.playPause', 'yt.seek', 'yt.volume', 'yt.fullscreen', 'yt.next', 'yt.prev', 'yt.signin', 'yt.account', 'yt.jump',
   'clip.send', 'clip.use', 'clip.delete',
 ] as const;
 export type Cmd = (typeof CMDS)[number];
-export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number };
+export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number; videoId?: string };
 export type ClipContent = { kind: 'text'; text: string } | { kind: 'image'; image: string }; // image = data URL
 export type ClipItem = { id: number; at: number; from: 'laptop' | 'phone' } & ({ kind: 'text'; text: string } | { kind: 'image'; image: string });
-export type YtResult = { id: string; title: string; channel: string; duration: string; thumb: string };
-export type YtState = { title: string; playing: boolean; position: number; duration: number; volume: number; muted: boolean; ad: boolean; url: string };
+export type YtResult = { kind: 'video' | 'playlist'; id: string; title: string; channel: string; duration: string; thumb: string };
+export type YtState = { title: string; playing: boolean; position: number; duration: number; volume: number; muted: boolean; ad: boolean; url: string; playlist: { title: string; items: { id: string; title: string; duration: string; current: boolean }[] } | null };
 export type ControlsState = { volume: number; muted: boolean; brightness: number | null };
 
 export type ClientMsg =
   | { type: 'hello'; token: string }
   | { type: 'cmd'; id: number; cmd: Cmd; args?: CmdArgs };
-export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number }; // seconds
+export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number;
+  shuffle?: boolean | null; repeat?: 'off' | 'track' | 'list' | null }; // null = this player can't do it // seconds
 export type LyricLine = { t: number; text: string };
 export type Lyrics = { synced: boolean; lines: LyricLine[] };
 

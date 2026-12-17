@@ -8,7 +8,7 @@ export interface Controls {
   setVolume(level: number): Promise<void>;
   toggleMute(): Promise<boolean>; // returns the new muted state
   setBrightness(level: number): Promise<void>;
-  media(key: 'playPause' | 'next' | 'prev'): Promise<void>;
+  media(key: 'playPause' | 'next' | 'prev' | 'shuffle' | 'repeat'): Promise<void>;
   gpuReset(): Promise<void>;
   lock(): Promise<void>;
   sleep(): Promise<void>;
@@ -18,7 +18,7 @@ export interface Controls {
 }
 
 // In-memory stand-in used for development and on non-Windows machines.
-export function fakeControls(onMedia?: (k: 'playPause' | 'next' | 'prev') => void): Controls {
+export function fakeControls(onMedia?: (k: 'playPause' | 'next' | 'prev' | 'shuffle' | 'repeat') => void): Controls {
   const st: ControlsState = { volume: 50, muted: false, brightness: 60 };
   return {
     get: async () => ({ ...st }),
@@ -56,6 +56,8 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'media.playPause': return c.media('playPause');
       case 'media.next': return c.media('next');
       case 'media.prev': return c.media('prev');
+      case 'media.shuffle': return c.media('shuffle');
+      case 'media.repeat': return c.media('repeat');
       case 'gpu.reset': return guarded('gpu', () => c.gpuReset());
       case 'pc.sleep': return guarded('sleep', () => c.sleep());
       case 'pc.shutdown': return guarded('shutdown', () => c.shutdown());
@@ -82,6 +84,11 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'yt.fullscreen': return yt().fullscreen();
       case 'yt.next': return yt().next();
       case 'yt.prev': return yt().prev();
+      case 'yt.jump': {
+        const id = args?.videoId;
+        if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) throw new Error("That isn't a valid video.");
+        return yt().jump(id);
+      }
       case 'yt.signin': return yt().signIn();
       case 'yt.account': return yt().account();
       case 'yt.volume': return yt().volume(level(args));

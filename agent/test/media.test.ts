@@ -85,3 +85,24 @@ test('server: clients receive nowPlaying, art and lyrics; a late joiner gets the
   assert.deepEqual(late.slice(0, 4).map((m) => m.type), ['ready', 'nowPlaying', 'art', 'lyrics']);
   } finally { await s.close(); }
 });
+
+
+import { createFakeMedia } from '../src/fakeMedia.ts';
+import { createDispatcher, fakeControls } from '../src/controls.ts';
+
+test('fake player: shuffle toggles, repeat cycles off -> all -> one -> off, and the state is reported', async () => {
+  const { source, control } = createFakeMedia();
+  const st = async () => { const t = await source.read(); return [t?.shuffle, t?.repeat]; };
+  assert.deepEqual(await st(), [false, 'off']);
+  control('shuffle'); assert.deepEqual(await st(), [true, 'off']);
+  control('repeat'); assert.deepEqual(await st(), [true, 'list']);
+  control('repeat'); assert.deepEqual(await st(), [true, 'track']);
+  control('repeat'); control('shuffle'); assert.deepEqual(await st(), [false, 'off']);
+});
+
+test('dispatcher routes media.shuffle and media.repeat to the player controls', async () => {
+  const keys: string[] = [];
+  const d = createDispatcher({ ...fakeControls(), media: async (k) => { keys.push(k); } });
+  await d('media.shuffle'); await d('media.repeat');
+  assert.deepEqual(keys, ['shuffle', 'repeat']);
+});

@@ -5,12 +5,15 @@ import { WebSocketServer } from 'ws';
 import { connectCdp, type Cdp } from '../src/cdp.ts';
 import { createDispatcher, fakeControls } from '../src/controls.ts';
 import { createYouTube } from '../src/youtube.ts';
-import { parseYoutubeUrl, searchJs, STATE_JS } from '../src/youtubeScripts.ts';
+import { jumpJs, parseYoutubeUrl, searchJs, STATE_JS } from '../src/youtubeScripts.ts';
 
 test('parseYoutubeUrl: only https YouTube hosts; youtu.be is normalised; everything else is null', () => {
   assert.equal(parseYoutubeUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   assert.equal(parseYoutubeUrl(' https://youtu.be/dQw4w9WgXcQ '), 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   assert.equal(parseYoutubeUrl('https://music.youtube.com/watch?v=abc'), 'https://music.youtube.com/watch?v=abc');
+  assert.equal(parseYoutubeUrl('https://www.youtube.com/playlist?list=PLabcdefghij123'), 'https://www.youtube.com/watch?list=PLabcdefghij123');
+  assert.equal(parseYoutubeUrl('https://www.youtube.com/playlist'), null);
+  assert.equal(parseYoutubeUrl('https://www.youtube.com/playlist?list=a b<script>'), null);
   for (const bad of ['http://www.youtube.com/watch?v=x', 'https://evil.com/youtube.com', 'https://youtube.com.evil.com/', 'javascript:alert(1)', 'file:///etc/passwd', 'not a url', 'https://youtu.be/short']) {
     assert.equal(parseYoutubeUrl(bad), null, bad);
   }
@@ -23,7 +26,7 @@ test('STATE_JS reads title, position, volume from the video element; null when t
   const v: any = document.querySelector('video');
   Object.assign(v, { paused: false, ended: false, currentTime: 12.5, duration: 200, volume: 0.42, muted: false });
   const s = run(STATE_JS, document, window, { href: 'https://www.youtube.com/watch?v=x' });
-  assert.deepEqual(s, { title: 'My song', playing: true, position: 12.5, duration: 200, volume: 42, muted: false, ad: false, url: 'https://www.youtube.com/watch?v=x' });
+  assert.deepEqual(s, { title: 'My song', playing: true, position: 12.5, duration: 200, volume: 42, muted: false, ad: false, url: 'https://www.youtube.com/watch?v=x', playlist: null });
   const empty = parseHTML('<html><body></body></html>');
   assert.equal(run(STATE_JS, empty.document, empty.window, { href: 'https://www.youtube.com/watch?v=x' }), null);
   // the home page and search results play muted preview videos: that is not "playing on your laptop"
@@ -37,13 +40,18 @@ const initialData = { contents: { twoColumnSearchResultsRenderer: { primaryConte
     { videoRenderer: { videoId: 'AAAAAAAAAAA', title: { runs: [{ text: 'First ' }, { text: 'video' }] }, ownerText: { runs: [{ text: 'Chan' }] }, lengthText: { simpleText: '3:45' } } },
     { adSlotRenderer: {} },
     { videoRenderer: { videoId: 'BBBBBBBBBBB', title: { runs: [{ text: 'Second' }] } } },
+    { playlistRenderer: { playlistId: 'PLxxxxxxxxxxxx', title: { simpleText: 'Study mix' }, videoCount: '24', shortBylineText: { runs: [{ text: 'DJ Calm' }] }, thumbnails: [{ thumbnails: [{ url: 'https://i.ytimg.com/vi/ZZZ/small.jpg' }, { url: 'https://i.ytimg.com/vi/ZZZ/big.jpg' }] }] } },
   ] } },
 ] } } } } };
 
 test('searchJs: extracts videos, skips non-videos, null until this query\'s page has loaded', () => {
   const { document } = parseHTML('<html></html>');
   const ok = run(searchJs('lofi beats'), document, { ytInitialData: initialData }, { href: 'https://www.youtube.com/results?search_query=lofi+beats' });
-  assert.deepEqual(ok, [{ id: 'AAAAAAAAAAA', title: 'First video', channel: 'Chan', duration: '3:45' }, { id: 'BBBBBBBBBBB', title: 'Second', channel: '', duration: '' }]);
+  assert.deepEqual(ok, [
+    { kind: 'video', id: 'AAAAAAAAAAA', title: 'First video', channel: 'Chan', duration: '3:45' },
+    { kind: 'video', id: 'BBBBBBBBBBB', title: 'Second', channel: '', duration: '' },
+    { kind: 'playlist', id: 'PLxxxxxxxxxxxx', title: 'Study mix', channel: 'DJ Calm', duration: '24 videos', thumb: 'https://i.ytimg.com/vi/ZZZ/big.jpg' },
+  ]);
   // old page still showing (different query) or data not there yet -> null (caller keeps waiting)
   assert.equal(run(searchJs('lofi beats'), document, { ytInitialData: initialData }, { href: 'https://www.youtube.com/results?search_query=other' }), null);
   assert.equal(run(searchJs('lofi beats'), document, {}, { href: 'https://www.youtube.com/results?search_query=lofi+beats' }), null);
@@ -78,11 +86,14 @@ const fakeCdp = (answers: (expr: string) => unknown): Cdp & { log: string[] } =>
 
 test('createYouTube: search navigates, waits for this query\'s results, adds thumbnails', async () => {
   let polls = 0;
-  const cdp = fakeCdp((e) => (e.includes('ytInitialData') ? (++polls < 3 ? null : [{ id: 'AAAAAAAAAAA', title: 't', channel: 'c', duration: '1:00' }]) : null));
+  const cdp = fakeCdp((e) => (e.includes('ytInitialData') ? (++polls < 3 ? null : [{ kind: 'video', id: 'AAAAAAAAAAA', title: 't', channel: 'c', duration: '1:00' }, { kind: 'playlist', id: 'PLxxxxxxxxxxxx', title: 'p', channel: 'c', duration: '3 videos', thumb: 'https://i.ytimg.com/vi/P/x.jpg' }]) : null));
   const yt = createYouTube(async () => cdp, { pollMs: 5 });
   const r = await yt.search('lofi beats');
   assert.equal(cdp.log[0], 'nav https://www.youtube.com/results?search_query=lofi%20beats');
-  assert.deepEqual(r, [{ id: 'AAAAAAAAAAA', title: 't', channel: 'c', duration: '1:00', thumb: 'https://i.ytimg.com/vi/AAAAAAAAAAA/mqdefault.jpg' }]);
+  assert.deepEqual(r, [
+    { kind: 'video', id: 'AAAAAAAAAAA', title: 't', channel: 'c', duration: '1:00', thumb: 'https://i.ytimg.com/vi/AAAAAAAAAAA/mqdefault.jpg' },
+    { kind: 'playlist', id: 'PLxxxxxxxxxxxx', title: 'p', channel: 'c', duration: '3 videos', thumb: 'https://i.ytimg.com/vi/P/x.jpg' },
+  ]);
 });
 
 test('createYouTube: no video -> friendly errors; seek builds the right script', async () => {
@@ -160,4 +171,44 @@ test('state() and account() never launch Chrome; if it is not running they say n
   assert.deepEqual(launches, [false, false]);
   await assert.rejects(yt.playPause(), /NOT_RUNNING|Chrome/); // real commands do launch (launch=true)
   assert.equal(launches[2], true);
+});
+
+
+const PLAYLIST_HTML = `<html><head><title>Song 2 - YouTube</title></head><body><video></video>
+<ytd-playlist-panel-renderer><h3 class="title"><yt-formatted-string>Study mix</yt-formatted-string></h3><div id="items">
+ <ytd-playlist-panel-video-renderer><a id="wc-endpoint" href="/watch?v=AAAAAAAAAAA&list=PL1&index=1"><span id="video-title" title="Song 1">Song 1</span></a><ytd-thumbnail-overlay-time-status-renderer><span id="text">3:45</span></ytd-thumbnail-overlay-time-status-renderer></ytd-playlist-panel-video-renderer>
+ <ytd-playlist-panel-video-renderer selected><a id="wc-endpoint" href="/watch?v=BBBBBBBBBBB&list=PL1&index=2"><span id="video-title" title="Song 2">  Song 2 </span></a><ytd-thumbnail-overlay-time-status-renderer><span id="text">4:10</span></ytd-thumbnail-overlay-time-status-renderer></ytd-playlist-panel-video-renderer>
+</div></ytd-playlist-panel-renderer></body></html>`;
+
+test('STATE_JS reports the playlist panel: title, items in order, which one is playing', () => {
+  const { document, window } = parseHTML(PLAYLIST_HTML);
+  Object.assign(document.querySelector('video') as any, { paused: false, ended: false, currentTime: 1, duration: 250, volume: 1, muted: false });
+  const s = run(STATE_JS, document, window, { href: 'https://www.youtube.com/watch?v=BBBBBBBBBBB&list=PL1' });
+  assert.deepEqual(s.playlist, { title: 'Study mix', items: [
+    { id: 'AAAAAAAAAAA', title: 'Song 1', duration: '3:45', current: false },
+    { id: 'BBBBBBBBBBB', title: 'Song 2', duration: '4:10', current: true },
+  ] });
+});
+
+test('jumpJs: clicks the playlist entry; otherwise loads that video inside the same playlist; false if neither is possible', () => {
+  const { document } = parseHTML(PLAYLIST_HTML);
+  let clicked = '';
+  document.querySelectorAll('ytd-playlist-panel-video-renderer a').forEach((a: any) => { a.click = () => { clicked = a.getAttribute('href'); }; });
+  assert.equal(run(jumpJs('AAAAAAAAAAA'), document, {}, { href: 'https://www.youtube.com/watch?v=BBBBBBBBBBB&list=PL1' }), true);
+  assert.match(clicked, /v=AAAAAAAAAAA/);
+  const loc: any = { href: 'https://www.youtube.com/watch?v=BBBBBBBBBBB&list=PL1' };
+  assert.equal(run(jumpJs('CCCCCCCCCCC'), document, {}, loc), true);
+  assert.equal(loc.href, '/watch?v=CCCCCCCCCCC&list=PL1');
+  assert.equal(run(jumpJs('CCCCCCCCCCC'), document, {}, { href: 'https://www.youtube.com/watch?v=BBBBBBBBBBB' }), false);
+});
+
+test('createYouTube.jump sends the script; dispatcher validates the video id', async () => {
+  const cdp = fakeCdp(() => true);
+  await createYouTube(async () => cdp).jump('AAAAAAAAAAA');
+  assert.match(cdp.log[0], /AAAAAAAAAAA/);
+  const calls: string[] = [];
+  const d = createDispatcher(fakeControls(), { youtube: { jump: async (id: string) => { calls.push(id); } } as any });
+  await d('yt.jump', { videoId: 'AAAAAAAAAAA' });
+  assert.deepEqual(calls, ['AAAAAAAAAAA']);
+  for (const bad of [undefined, '', 'short', 'has space!!', "x'; alert(1);//"]) await assert.rejects(d('yt.jump', { videoId: bad as any }), /valid video/);
 });

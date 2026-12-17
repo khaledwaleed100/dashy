@@ -17,6 +17,7 @@ export const fakeLyrics = (t?: { title: string }): Lyrics =>
 // Simulated player for development and non-Windows machines. `control` is what media keys do to it.
 export function createFakeMedia() {
   let i = 0, playing = true, pos = 0, last = Date.now();
+  let shuffle = false, repeat: 'off' | 'list' | 'track' = 'off';
   const advance = () => {
     const now = Date.now();
     if (playing) pos += (now - last) / 1000;
@@ -27,7 +28,7 @@ export function createFakeMedia() {
     read: async (): Promise<NowPlaying> => {
       advance();
       const t = TRACKS[i];
-      return { key: `${t.artist}|${t.title}|${t.album}`, title: t.title, artist: t.artist, album: t.album, playing, position: Math.round(pos * 10) / 10, duration: t.duration };
+      return { key: `${t.artist}|${t.title}|${t.album}`, title: t.title, artist: t.artist, album: t.album, playing, shuffle, repeat, position: Math.round(pos * 10) / 10, duration: t.duration };
     },
     art: async () => {
       const h = TRACKS[i].hue;
@@ -35,9 +36,11 @@ export function createFakeMedia() {
       return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
     },
   };
-  const control = (k: 'playPause' | 'next' | 'prev') => {
+  const control = (k: 'playPause' | 'next' | 'prev' | 'shuffle' | 'repeat') => {
     advance();
-    if (k === 'playPause') playing = !playing;
+    if (k === 'shuffle') shuffle = !shuffle;
+    else if (k === 'repeat') repeat = repeat === 'off' ? 'list' : repeat === 'list' ? 'track' : 'off';
+    else if (k === 'playPause') playing = !playing;
     else { i = (i + (k === 'next' ? 1 : TRACKS.length - 1)) % TRACKS.length; pos = 0; }
   };
   return { source, control };

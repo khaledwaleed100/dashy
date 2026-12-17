@@ -1,4 +1,6 @@
 import type { Cmd, CmdArgs, ControlsState } from './protocol.ts';
+import type { YouTube } from './youtube.ts';
+import { parseYoutubeUrl } from './youtubeScripts.ts';
 
 export interface Controls {
   get(): Promise<ControlsState>;
@@ -29,8 +31,9 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number } = {}) {
-  const { now = Date.now, cooldownMs = 5000 } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube } = opts;
+  const yt = () => { if (!youtube) throw new Error('YouTube control is not available on this laptop.'); return youtube; };
   const last = new Map<string, number>();
   const guarded = async (name: string, fn: () => Promise<void>) => {
     const t = now();
@@ -50,6 +53,31 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'gpu.reset': return guarded('gpu', () => c.gpuReset());
       case 'pc.sleep': return guarded('sleep', () => c.sleep());
       case 'pc.lock': return c.lock();
+      case 'yt.state': return yt().state();
+      case 'yt.playPause': return yt().playPause();
+      case 'yt.fullscreen': return yt().fullscreen();
+      case 'yt.next': return yt().next();
+      case 'yt.prev': return yt().prev();
+      case 'yt.signin': return yt().signIn();
+      case 'yt.account': return yt().account();
+      case 'yt.volume': return yt().volume(level(args));
+      case 'yt.open': {
+        const url = parseYoutubeUrl(args?.url ?? '');
+        if (!url) throw new Error("That isn't a YouTube link.");
+        return yt().open(url);
+      }
+      case 'yt.search': {
+        const q = (args?.query ?? '').trim();
+        if (!q) throw new Error('Type something to search for.');
+        if (q.length > 200) throw new Error('That search is too long.');
+        return yt().search(q);
+      }
+      case 'yt.seek': {
+        const { delta, to } = args ?? {};
+        if (Number.isFinite(to)) return yt().seek({ to: Math.max(0, to!) });
+        if (Number.isFinite(delta)) return yt().seek({ delta: Math.max(-3600, Math.min(3600, delta!)) });
+        throw new Error("Couldn't seek: no position given.");
+      }
     }
   };
 }

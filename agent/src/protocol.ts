@@ -11,9 +11,12 @@ export type Stats = {
 export const CMDS = [
   'controls.get', 'volume.set', 'mute.toggle', 'brightness.set',
   'media.playPause', 'media.next', 'media.prev', 'gpu.reset', 'pc.lock', 'pc.sleep',
+  'yt.open', 'yt.search', 'yt.state', 'yt.playPause', 'yt.seek', 'yt.volume', 'yt.fullscreen', 'yt.next', 'yt.prev', 'yt.signin', 'yt.account',
 ] as const;
 export type Cmd = (typeof CMDS)[number];
-export type CmdArgs = { level?: number };
+export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number };
+export type YtResult = { id: string; title: string; channel: string; duration: string; thumb: string };
+export type YtState = { title: string; playing: boolean; position: number; duration: number; volume: number; muted: boolean; ad: boolean; url: string };
 export type ControlsState = { volume: number; muted: boolean; brightness: number | null };
 
 export type ClientMsg =

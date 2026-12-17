@@ -9,6 +9,9 @@ import { createCollector } from './collect.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
 import { createFakeMedia, fakeLyrics } from './fakeMedia.ts';
 import { windowsBackend } from './windows.ts';
+import { connectChrome } from './chrome.ts';
+import { fakeYouTube } from './fakeYouTube.ts';
+import { createYouTube } from './youtube.ts';
 
 const { token, port } = loadOrCreateConfig(dirname(fileURLToPath(import.meta.url)) + '/..');
 const ip = pickLanAddress(networkInterfaces());
@@ -22,7 +25,9 @@ const fake = createFakeMedia();
 await startServer({
   port, token,
   getStats: process.env.FAKE ? undefined : createCollector(),
-  dispatch: createDispatcher(win ? win.controls : fakeControls(fake.control)),
+  dispatch: createDispatcher(win ? win.controls : fakeControls(fake.control), {
+    youtube: win ? createYouTube(() => connectChrome(dirname(fileURLToPath(import.meta.url)) + '/../chrome-profile')) : fakeYouTube(),
+  }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async () => fakeLyrics(),
 });

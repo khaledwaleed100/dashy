@@ -11,6 +11,7 @@ export interface Controls {
   media(key: 'playPause' | 'next' | 'prev' | 'shuffle' | 'repeat'): Promise<void>;
   gpuReset(): Promise<void>;
   lock(): Promise<void>;
+  pickSource(app: string): Promise<void>; // '' = automatic (whichever player is playing)
   sleep(): Promise<void>;
   shutdown(): Promise<void>; // 10 s countdown, so it can be cancelled
   cancelShutdown(): Promise<void>;
@@ -18,14 +19,14 @@ export interface Controls {
 }
 
 // In-memory stand-in used for development and on non-Windows machines.
-export function fakeControls(onMedia?: (k: 'playPause' | 'next' | 'prev' | 'shuffle' | 'repeat') => void): Controls {
+export function fakeControls(onMedia?: (k: 'playPause' | 'next' | 'prev' | 'shuffle' | 'repeat') => void, onPick?: (app: string) => void): Controls {
   const st: ControlsState = { volume: 50, muted: false, brightness: 60 };
   return {
     get: async () => ({ ...st }),
     setVolume: async (l) => { st.volume = l; },
     toggleMute: async () => (st.muted = !st.muted),
     setBrightness: async (l) => { st.brightness = l; },
-    media: async (k) => onMedia?.(k), gpuReset: async () => {}, lock: async () => {}, sleep: async () => {}, shutdown: async () => {}, cancelShutdown: async () => {},
+    media: async (k) => onMedia?.(k), pickSource: async (a) => onPick?.(a), gpuReset: async () => {}, lock: async () => {}, sleep: async () => {}, shutdown: async () => {}, cancelShutdown: async () => {},
     boost: async () => ({ freed: 1_288_490_188 }),
   };
 }
@@ -56,6 +57,11 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'media.playPause': return c.media('playPause');
       case 'media.next': return c.media('next');
       case 'media.prev': return c.media('prev');
+      case 'media.pick': {
+        const a = args?.app;
+        if (typeof a !== 'string' || a.length > 200) throw new Error('Pick a source from the list.');
+        return c.pickSource(a);
+      }
       case 'media.shuffle': return c.media('shuffle');
       case 'media.repeat': return c.media('repeat');
       case 'gpu.reset': return guarded('gpu', () => c.gpuReset());

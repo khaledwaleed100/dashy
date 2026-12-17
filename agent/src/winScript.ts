@@ -63,6 +63,18 @@ try {
   [Windows.Media.MediaPlaybackAutoRepeatMode, Windows.Media, ContentType = WindowsRuntime] | Out-Null
   $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 } catch { $mgr = $null }
+$pickApp = ''
+# Which player to show: the one the person picked, else whichever is actually playing, else Windows' current one.
+function Get-Sess {
+  if (-not $mgr) { return $null }
+  $all = @($mgr.GetSessions())
+  if ($script:pickApp) { $m = $all | Where-Object { $_.SourceAppUserModelId -eq $script:pickApp } | Select-Object -First 1; if ($m) { return $m } }
+  $playing = $all | Where-Object { $_.GetPlaybackInfo().PlaybackStatus -eq 'Playing' } | Select-Object -First 1
+  if ($playing) { return $playing }
+  $cur = $mgr.GetCurrentSession()
+  if ($cur) { return $cur }
+  return ($all | Select-Object -First 1)
+}
 function Get-Props($s) { Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) }
 
 function Get-Bright {
@@ -95,16 +107,22 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'shutdown'   { Start-Process shutdown.exe -ArgumentList '/s','/t','10' -WindowStyle Hidden }
       'cancelShutdown' { Start-Process shutdown.exe -ArgumentList '/a' -WindowStyle Hidden }
       'shuffle'    {
-        $s = if ($mgr) { $mgr.GetCurrentSession() } else { $null }
+        $s = Get-Sess
         if (-not $s) { throw 'Nothing is playing on the laptop.' }
         $on = -not [bool]$s.GetPlaybackInfo().IsShuffleActive
         if (-not (Await ($s.TryChangeShuffleActiveAsync($on)) ([bool]))) { throw "This player doesn't support shuffle." }
       }
       'repeat'     {
-        $s = if ($mgr) { $mgr.GetCurrentSession() } else { $null }
+        $s = Get-Sess
         if (-not $s) { throw 'Nothing is playing on the laptop.' }
         $next = switch ([int]$s.GetPlaybackInfo().AutoRepeatMode) { 0 { 2 } 2 { 1 } default { 0 } }  # off -> all -> one -> off
         if (-not (Await ($s.TryChangeAutoRepeatModeAsync([Windows.Media.MediaPlaybackAutoRepeatMode]$next)) ([bool]))) { throw "This player doesn't support repeat." }
+      }
+      'pick'       { $script:pickApp = [string]$r.app }
+      'diag'       {
+        $list = @()
+        if ($mgr) { foreach ($x in @($mgr.GetSessions())) { $pp = Get-Props $x; $list += @{ app = [string]$x.SourceAppUserModelId; status = [string]$x.GetPlaybackInfo().PlaybackStatus; title = [string]$pp.Title; artist = [string]$pp.Artist; album = [string]$pp.AlbumTitle } } }
+        $data = @{ powershell = $PSVersionTable.PSVersion.ToString(); os = [Environment]::OSVersion.VersionString; outEnc = [Console]::OutputEncoding.WebName; inEnc = [Console]::InputEncoding.WebName; mediaApi = [bool]$mgr; sessions = $list; echo = [string]$r.text }
       }
       'clipSeq'    { $data = [int64][Keys]::GetClipboardSequenceNumber() }
       'clipGet'    {
@@ -125,7 +143,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         [Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(,$bytes))))
       }
       'now'        {
-        $s = if ($mgr) { $mgr.GetCurrentSession() } else { $null }
+        $s = Get-Sess
         if ($s) {
           $p = Get-Props $s; $tl = $s.GetTimelineProperties(); $playing = ($s.GetPlaybackInfo().PlaybackStatus -eq 'Playing')
           # null when the player can't do it, so the app hides the button
@@ -135,11 +153,13 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
           $pos = $tl.Position.TotalSeconds - $tl.StartTime.TotalSeconds
           if ($playing) { $pos += ([DateTimeOffset]::UtcNow - $tl.LastUpdatedTime).TotalSeconds }
           $dur = $tl.EndTime.TotalSeconds - $tl.StartTime.TotalSeconds
-          if ($p.Title) { $data = @{ title = $p.Title; artist = $p.Artist; album = $p.AlbumTitle; playing = $playing; shuffle = $shuf; repeat = $rep; position = [math]::Round([math]::Min($pos, $dur), 1); duration = [math]::Round($dur, 1) } }
+          $all = @($mgr.GetSessions() | ForEach-Object { @{ app = [string]$_.SourceAppUserModelId; playing = ($_.GetPlaybackInfo().PlaybackStatus -eq 'Playing') } })
+          # shown even without a title: some players send no metadata, and "nothing is playing" would be wrong
+          $data = @{ title = [string]$p.Title; artist = [string]$p.Artist; album = [string]$p.AlbumTitle; app = [string]$s.SourceAppUserModelId; sessions = $all; playing = $playing; shuffle = $shuf; repeat = $rep; position = [math]::Round([math]::Min($pos, $dur), 1); duration = [math]::Round($dur, 1) }
         }
       }
       'art'        {
-        $s = if ($mgr) { $mgr.GetCurrentSession() } else { $null }
+        $s = Get-Sess
         if ($s) {
           $p = Get-Props $s
           if ($p.Thumbnail) {

@@ -12,9 +12,12 @@ export const CMDS = [
   'controls.get', 'volume.set', 'mute.toggle', 'brightness.set',
   'media.playPause', 'media.next', 'media.prev', 'gpu.reset', 'pc.lock', 'pc.sleep',
   'yt.open', 'yt.search', 'yt.state', 'yt.playPause', 'yt.seek', 'yt.volume', 'yt.fullscreen', 'yt.next', 'yt.prev', 'yt.signin', 'yt.account',
+  'clip.send', 'clip.use', 'clip.delete',
 ] as const;
 export type Cmd = (typeof CMDS)[number];
-export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number };
+export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number };
+export type ClipContent = { kind: 'text'; text: string } | { kind: 'image'; image: string }; // image = data URL
+export type ClipItem = { id: number; at: number; from: 'laptop' | 'phone' } & ({ kind: 'text'; text: string } | { kind: 'image'; image: string });
 export type YtResult = { id: string; title: string; channel: string; duration: string; thumb: string };
 export type YtState = { title: string; playing: boolean; position: number; duration: number; volume: number; muted: boolean; ad: boolean; url: string };
 export type ControlsState = { volume: number; muted: boolean; brightness: number | null };
@@ -31,11 +34,14 @@ export type ServerMsg =
   | ({ type: 'stats' } & Stats)
   | { type: 'nowPlaying'; track: NowPlaying | null }
   | { type: 'art'; key: string; data: string | null }
+  | { type: 'clipList'; items: ClipItem[] }
+  | { type: 'clipAdd'; item: ClipItem }
+  | { type: 'clipDel'; id: number }
   | ({ type: 'lyrics'; key: string } & { synced: boolean; lines: LyricLine[] | null })
   | { type: 'result'; id: number; ok: boolean; data?: unknown; error?: string };
 
-export function parseClientMsg(raw: string): ClientMsg | null {
-  if (raw.length > 4096) return null;
+export function parseClientMsg(raw: string, maxLen = 4096): ClientMsg | null {
+  if (raw.length > maxLen) return null;
   try {
     const m = JSON.parse(raw);
     if (!m || typeof m !== 'object') return null;

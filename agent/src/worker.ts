@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
-export type Worker = { call(op: string, level?: number): Promise<any>; close(): void };
+export type Worker = { call(op: string, level?: number, extra?: Record<string, unknown>): Promise<any>; close(): void };
 
 // One long-lived child process speaking JSON lines: {id, op, level} in, {id, ok, data|error} out.
 // Keeping it alive avoids ~300 ms PowerShell startup on every button press.
@@ -33,13 +33,13 @@ export function createWorker(cmd: string, args: string[], opts: { timeoutMs?: nu
   };
 
   return {
-    call(op, level) {
+    call(op, level, extra) {
       const c = child ?? start();
       const id = nextId++;
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => { pending.delete(id); reject(new Error('The laptop took too long to respond.')); }, timeoutMs);
         pending.set(id, { resolve, reject, timer });
-        c.stdin!.write(JSON.stringify({ id, op, level }) + '\n');
+        c.stdin!.write(JSON.stringify({ id, op, level, ...extra }) + '\n');
       });
     },
     close() { const c = child; child = null; c?.kill(); },

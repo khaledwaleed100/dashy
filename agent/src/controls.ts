@@ -1,4 +1,5 @@
 import type { Cmd, CmdArgs, ControlsState } from './protocol.ts';
+import type { ClipboardHub } from './clipboard.ts';
 import type { YouTube } from './youtube.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
 
@@ -31,8 +32,9 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard } = opts;
+  const clip = () => { if (!clipboard) throw new Error('The clipboard is not available on this laptop.'); return clipboard; };
   const yt = () => { if (!youtube) throw new Error('YouTube control is not available on this laptop.'); return youtube; };
   const last = new Map<string, number>();
   const guarded = async (name: string, fn: () => Promise<void>) => {
@@ -53,6 +55,21 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'gpu.reset': return guarded('gpu', () => c.gpuReset());
       case 'pc.sleep': return guarded('sleep', () => c.sleep());
       case 'pc.lock': return c.lock();
+      case 'clip.send': {
+        const h = clip(), { kind, text, image } = args ?? {};
+        if (kind === 'text' && text) {
+          if (text.length > 1_000_000) throw new Error('That text is too large to send.');
+          return h.send({ kind: 'text', text });
+        }
+        if (kind === 'image') {
+          if (!image || !/^data:image\/(png|jpeg|webp);base64,/.test(image)) throw new Error("That isn't a picture the laptop can use.");
+          if (image.length > 11_500_000) throw new Error('That picture is too large to send (8 MB limit).');
+          return h.send({ kind: 'image', image });
+        }
+        throw new Error('Nothing to send.');
+      }
+      case 'clip.use': { const id = Number.isInteger(args?.id) ? args!.id! : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().use(id); }
+      case 'clip.delete': { const id = Number.isInteger(args?.id) ? args!.id! : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().remove(id); }
       case 'yt.state': return yt().state();
       case 'yt.playPause': return yt().playPause();
       case 'yt.fullscreen': return yt().fullscreen();

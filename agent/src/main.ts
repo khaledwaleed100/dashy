@@ -8,6 +8,7 @@ import { startServer } from './server.ts';
 import { openBrowser, startPairingPage } from './pairingPage.ts';
 import { createCollector } from './collect.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
+import { createFakeClipboard } from './clipboard.ts';
 import { createFakeMedia, fakeLyrics } from './fakeMedia.ts';
 import { windowsBackend } from './windows.ts';
 import { connectChrome } from './chrome.ts';
@@ -23,11 +24,14 @@ try {
 if (!real) console.warn('Controls are simulated on this machine (not Windows, or FAKE=1).');
 const win = real ? windowsBackend() : null;
 const fake = createFakeMedia();
+const fakeClip = createFakeClipboard();
 await startServer({
   port, token,
   getStats: process.env.FAKE ? undefined : createCollector(),
-  dispatch: createDispatcher(win ? win.controls : fakeControls(fake.control), {
+  clipboard: win ? win.clipboard : fakeClip.source,
+  dispatchFor: (clipboard) => createDispatcher(win ? win.controls : fakeControls(fake.control), {
     youtube: win ? createYouTube((launch) => connectChrome(dirname(fileURLToPath(import.meta.url)) + '/../chrome-profile', launch)) : fakeYouTube(),
+    clipboard,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async () => fakeLyrics(),

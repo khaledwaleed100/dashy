@@ -1,20 +1,32 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { fakeStats } from './fakeStats.ts';
+import { createClipboardHub, noClipboard, type ClipboardHub, type ClipSource } from './clipboard.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
 import { createLyricsFetcher } from './lyrics.ts';
 import { createMediaHub, noMedia, type MediaSource } from './mediaHub.ts';
 import { parseClientMsg, type Cmd, type CmdArgs, type Lyrics, type NowPlaying, type ServerMsg, type Stats } from './protocol.ts';
 
-export type ServerOpts = { port: number; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null> };
+export type ServerOpts = { port: number; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown> };
+
+const MAX_AUTHED_MESSAGE = 16_000_000; // clipboard pictures; before login only 4 KB is accepted
 
 export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void> }> {
-  const { token, intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, dispatch = createDispatcher(fakeControls()), media = noMedia, lyrics = createLyricsFetcher() } = o;
+  const { token, intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
   return new Promise((resolve, reject) => {
-    const wss = new WebSocketServer({ port: o.port, maxPayload: 4096 });
+    const wss = new WebSocketServer({ port: o.port, maxPayload: MAX_AUTHED_MESSAGE });
     const authed = new Set<WebSocket>();
     const send = (ws: WebSocket, m: ServerMsg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
 
     const hub = createMediaHub({ source: media, lyrics, emit: (m) => authed.forEach((ws) => send(ws, m)) });
+    const clip = createClipboardHub({ source: clipboard, emit: (m) => authed.forEach((ws) => send(ws, m)) });
+    const dispatch = o.dispatchFor ? o.dispatchFor(clip) : (o.dispatch ?? createDispatcher(fakeControls(), { clipboard: clip }));
+    let clipBusy = false;
+    const clipTick = setInterval(async () => {
+      if (clipBusy || authed.size === 0) return;
+      clipBusy = true;
+      try { await clip.poll(); } catch { /* clipboard locked by another app: retried next second */ } finally { clipBusy = false; }
+    }, intervalMs);
+
     let mediaBusy = false;
     const mediaTick = setInterval(async () => {
       if (mediaBusy || authed.size === 0) return;
@@ -36,13 +48,13 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
       }
     }, intervalMs);
 
-    wss.on('error', (e: NodeJS.ErrnoException) => { clearInterval(tick); clearInterval(mediaTick); reject(e.code === 'EADDRINUSE' ? new Error('PORT_IN_USE') : e); });
+    wss.on('error', (e: NodeJS.ErrnoException) => { clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); reject(e.code === 'EADDRINUSE' ? new Error('PORT_IN_USE') : e); });
     wss.on('connection', (ws) => {
       const timer = setTimeout(() => ws.close(1008, 'hello timeout'), helloTimeoutMs);
       ws.on('error', () => ws.terminate());
       ws.on('close', () => { clearTimeout(timer); authed.delete(ws); });
       ws.on('message', async (data, isBinary) => {
-        const msg = isBinary ? null : parseClientMsg(data.toString());
+        const msg = isBinary ? null : parseClientMsg(data.toString(), authed.has(ws) ? MAX_AUTHED_MESSAGE : 4096);
         if (authed.has(ws)) {
           if (msg?.type !== 'cmd') return;
           try {
@@ -61,13 +73,14 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         authed.add(ws);
         send(ws, { type: 'ready' });
         hub.snapshot().forEach((m) => send(ws, m)); // late joiners get the current song at once
+        send(ws, clip.snapshot());
       });
     });
     wss.on('listening', () =>
       resolve({
         port: (wss.address() as { port: number }).port,
         close: () => new Promise<void>((r) => {
-          clearInterval(tick); clearInterval(mediaTick);
+          clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick);
           wss.clients.forEach((c) => c.terminate());
           wss.close(() => r());
         }),

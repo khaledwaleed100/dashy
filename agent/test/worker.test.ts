@@ -11,6 +11,11 @@ test('matches concurrent replies to the right caller', async () => {
   assert.deepEqual(b, { op: 'brightness', level: 20 });
   w.close();
 });
+test('extra fields (clipboard text/image) are passed through to the worker', async () => {
+  const w = mk();
+  assert.deepEqual(await w.call('clipSetText', undefined, { text: 'héllo\nworld' }), { op: 'clipSetText', text: 'héllo\nworld' });
+  w.close();
+});
 test('worker-reported failure rejects with its message', async () => {
   const w = mk();
   await assert.rejects(w.call('fail'), /nope/);

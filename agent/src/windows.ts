@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ClipSource } from './clipboard.ts';
 import type { Controls } from './controls.ts';
 import type { MediaSource } from './mediaHub.ts';
 import type { NowPlaying } from './protocol.ts';
@@ -8,10 +9,10 @@ import { createWorker } from './worker.ts';
 import { WORKER_PS1 } from './winScript.ts';
 
 // One PowerShell helper serves both the remote controls and the now-playing reader.
-export function windowsBackend(): { controls: Controls; media: MediaSource } {
+export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource } {
   const file = join(tmpdir(), 'laptop-dashboard-worker.ps1');
   writeFileSync(file, '\uFEFF' + WORKER_PS1, 'utf8'); // BOM so Windows PowerShell reads it as UTF-8
-  const w = createWorker('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file]);
+  const w = createWorker('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', file]);
   return {
     controls: {
       get: () => w.call('get'),
@@ -22,6 +23,11 @@ export function windowsBackend(): { controls: Controls; media: MediaSource } {
       gpuReset: () => w.call('gpuReset').then(() => {}),
       lock: () => w.call('lock').then(() => {}),
       sleep: () => w.call('sleep').then(() => {}),
+    },
+    clipboard: {
+      seq: async () => Number(await w.call('clipSeq')),
+      read: async () => (await w.call('clipGet')) ?? null,
+      write: async (c) => { await (c.kind === 'text' ? w.call('clipSetText', undefined, { text: c.text }) : w.call('clipSetImage', undefined, { image: c.image })); },
     },
     media: {
       read: async (): Promise<NowPlaying | null> => {

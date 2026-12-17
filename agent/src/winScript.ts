@@ -37,6 +37,7 @@ public static class Vol {
   public static void SetMute(bool m) { Ep().SetMute(m, Guid.Empty); }
 }
 public static class Keys {
+  [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   public static void Tap(params byte[] k) {
     foreach (var x in k) keybd_event(x, 0, 0, UIntPtr.Zero);
@@ -46,6 +47,7 @@ public static class Keys {
 "@
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation*' })[0]
 function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
 $mgr = $null
@@ -83,6 +85,24 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'gpuReset'   { [Keys]::Tap(0x5B, 0x11, 0x10, 0x42) }
       'lock'       { Start-Process rundll32.exe -ArgumentList 'user32.dll,LockWorkStation' }
       'sleep'      { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',"Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend',` + "`" + String.raw`$false,` + "`" + String.raw`$false)" }
+      'clipSeq'    { $data = [int64][Keys]::GetClipboardSequenceNumber() }
+      'clipGet'    {
+        # items a password manager marks as sensitive are never read
+        if (-not [Windows.Forms.Clipboard]::ContainsData('ExcludeClipboardContentFromMonitorProcessing')) {
+          if ([Windows.Forms.Clipboard]::ContainsImage()) {
+            $img = [Windows.Forms.Clipboard]::GetImage(); $ms = New-Object System.IO.MemoryStream
+            $img.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+            $data = @{ kind = 'image'; image = 'data:image/png;base64,' + [Convert]::ToBase64String($ms.ToArray()) }
+          } elseif ([Windows.Forms.Clipboard]::ContainsText()) {
+            $data = @{ kind = 'text'; text = [Windows.Forms.Clipboard]::GetText() }
+          }
+        }
+      }
+      'clipSetText'  { [Windows.Forms.Clipboard]::SetText([string]$r.text) }
+      'clipSetImage' {
+        $bytes = [Convert]::FromBase64String(($r.image -replace '^data:image/[a-z]+;base64,', ''))
+        [Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(,$bytes))))
+      }
       'now'        {
         $s = if ($mgr) { $mgr.GetCurrentSession() } else { $null }
         if ($s) {

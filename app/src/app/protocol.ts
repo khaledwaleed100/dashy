@@ -1,0 +1,20 @@
+export type Stats = {
+  ts: number;
+  cpu: { load: number; temp: number | null; power: number | null };
+  ram: { used: number; total: number };
+  gpu: { name: string; load: number; temp: number; vramUsed: number; vramTotal: number; fan: number | null; power: number | null } | null;
+  disk: { used: number; total: number } | null;
+  net: { rx: number; tx: number };
+  battery: { percent: number; charging: boolean } | null;
+  procs: { name: string; cpu: number; mem: number }[];
+};
+export type Pairing = { url: string; token: string };
+
+export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number };
+export type TrackState = NowPlaying & { at: number }; // `at`: when the position was received (ms)
+export type LyricLine = { t: number; text: string };
+export type LyricsState = { key: string; synced: boolean; lines: LyricLine[] | null };
+export type ArtState = { key: string; data: string | null };
+
+export type YtResult = { id: string; title: string; channel: string; duration: string; thumb: string };
+export type YtState = { title: string; playing: boolean; position: number; duration: number; volume: number; muted: boolean; ad: boolean; url: string };

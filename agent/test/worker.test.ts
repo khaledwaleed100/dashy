@@ -1,0 +1,29 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createWorker } from '../src/worker.ts';
+
+const mk = (timeoutMs = 300) => createWorker(process.execPath, ['test/fixtures/echo-worker.mjs'], { timeoutMs });
+
+test('matches concurrent replies to the right caller', async () => {
+  const w = mk();
+  const [a, b] = await Promise.all([w.call('volume', 10), w.call('brightness', 20)]);
+  assert.deepEqual(a, { op: 'volume', level: 10 });
+  assert.deepEqual(b, { op: 'brightness', level: 20 });
+  w.close();
+});
+test('worker-reported failure rejects with its message', async () => {
+  const w = mk();
+  await assert.rejects(w.call('fail'), /nope/);
+  w.close();
+});
+test('no reply -> timeout rejection', async () => {
+  const w = mk(100);
+  await assert.rejects(w.call('hang'), /too long/);
+  w.close();
+});
+test('worker dies -> pending call rejects, next call respawns it', async () => {
+  const w = mk();
+  await assert.rejects(w.call('die'), /stopped/);
+  assert.deepEqual(await w.call('volume', 5), { op: 'volume', level: 5 });
+  w.close();
+});

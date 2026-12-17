@@ -1,0 +1,42 @@
+import { networkInterfaces } from 'node:os';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import QRCode from 'qrcode';
+import { loadOrCreateConfig } from './config.ts';
+import { pairingPayload, pickLanAddress } from './network.ts';
+import { startServer } from './server.ts';
+import { createCollector } from './collect.ts';
+import { createDispatcher, fakeControls } from './controls.ts';
+import { createFakeMedia, fakeLyrics } from './fakeMedia.ts';
+import { windowsBackend } from './windows.ts';
+import { connectChrome } from './chrome.ts';
+import { fakeYouTube } from './fakeYouTube.ts';
+import { createYouTube } from './youtube.ts';
+
+const { token, port } = loadOrCreateConfig(dirname(fileURLToPath(import.meta.url)) + '/..');
+const ip = pickLanAddress(networkInterfaces());
+if (!ip) { console.error('No network connection found'); process.exit(1); }
+
+try {
+  const real = process.platform === 'win32' && !process.env.FAKE;
+if (!real) console.warn('Controls are simulated on this machine (not Windows, or FAKE=1).');
+const win = real ? windowsBackend() : null;
+const fake = createFakeMedia();
+await startServer({
+  port, token,
+  getStats: process.env.FAKE ? undefined : createCollector(),
+  dispatch: createDispatcher(win ? win.controls : fakeControls(fake.control), {
+    youtube: win ? createYouTube((launch) => connectChrome(dirname(fileURLToPath(import.meta.url)) + '/../chrome-profile', launch)) : fakeYouTube(),
+  }),
+  media: win ? win.media : fake.source,
+  lyrics: win ? undefined : async () => fakeLyrics(),
+});
+} catch (e) {
+  console.error((e as Error).message === 'PORT_IN_USE'
+    ? `Port ${port} is already in use — is the agent already running?`
+    : (e as Error).message);
+  process.exit(1);
+}
+const payload = pairingPayload(ip, port, token);
+console.log(await QRCode.toString(payload, { type: 'terminal', small: true }));
+console.log('Pairing code (scan the QR or paste this in the app):\n' + payload);

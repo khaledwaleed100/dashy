@@ -1,0 +1,110 @@
+@if (!paired()) {
+  <main class="pair">
+    <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" /></svg>
+    <h1>Pair your laptop</h1>
+    <p class="lead">Start the agent on your laptop, then scan its QR code or paste the pairing code.</p>
+    <textarea #code rows="4" aria-label="Pairing code" placeholder='{"url":"ws://…","token":"…"}'></textarea>
+    @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+    <div class="stack">
+      @if (canScan) { <button class="btn" (click)="scan()">Scan QR code</button> }
+      <button class="btn" [class.ghost]="canScan" (click)="submit(code.value)">Connect</button>
+    </div>
+  </main>
+} @else {
+  <header class="top">
+    <h1>Laptop</h1>
+    <div class="meta">
+      @if (conn.stats()?.battery; as b) { <span class="bat">{{ b.charging ? 'Charging' : 'Battery' }} {{ b.percent }}%</span> }
+      <span class="pill" [class]="conn.state()"><i></i>{{ conn.state() === 'online' ? 'Online' : conn.state() === 'idle' ? 'Idle' : 'Connecting' }}</span>
+    </div>
+  </header>
+
+  <main class="page">
+    @if (notice(); as n) { <div class="toast" [class.bad]="n.bad" role="status">{{ n.text }}</div> }
+    @switch (tab()) {
+      @case ('dash') {
+        @if (offline()) {
+          <div class="notice" role="status">
+            <b>Can't reach your laptop</b>
+            <span>Make sure it's awake and on the same Wi‑Fi. Trying again automatically.</span>
+          </div>
+        }
+        @if (conn.stats(); as s) {
+          @if (status(); as st) { <app-rings [cpu]="s.cpu.load" [gpu]="s.gpu?.load ?? null" [word]="st.word" [note]="st.note" /> }
+          <div class="legend">
+            <span class="cpu"><i></i>CPU {{ s.cpu.load }}%</span>
+            @if (s.gpu) { <span class="gpu"><i></i>GPU {{ s.gpu.load }}%</span> }
+          </div>
+          <app-trace [cpu]="cpuHist()" [gpu]="gpuHist()" />
+
+          <ul class="rows">
+            <li><span>CPU temperature</span><b>{{ s.cpu.temp === null ? '—' : s.cpu.temp + '°C' }}</b></li>
+            @if (s.gpu; as g) {
+              <li><span>GPU temperature</span><b>{{ g.temp }}°C</b></li>
+              <li class="bar"><span>VRAM</span><b>{{ bytes(g.vramUsed) }} of {{ bytes(g.vramTotal) }}</b><u [style.--w]="pct(g.vramUsed, g.vramTotal)"></u></li>
+            } @else {
+              <li><span>NVIDIA GPU</span><b>Not found</b></li>
+            }
+            <li class="bar"><span>Memory</span><b>{{ bytes(s.ram.used) }} of {{ bytes(s.ram.total) }}</b><u [style.--w]="pct(s.ram.used, s.ram.total)"></u></li>
+            @if (s.disk; as d) {
+              <li class="bar"><span>Disk</span><b>{{ bytes(d.used) }} of {{ bytes(d.total) }}</b><u [style.--w]="pct(d.used, d.total)"></u></li>
+            }
+            <li><span>Network</span><b>↓ {{ rate(s.net.rx) }}  ↑ {{ rate(s.net.tx) }}</b></li>
+          </ul>
+
+          @if (s.procs.length) {
+            <h2>Top apps</h2>
+            <ul class="rows">
+              @for (p of s.procs; track p.name) { <li><span>{{ p.name }}</span><b>{{ p.cpu }}% · {{ bytes(p.mem) }}</b></li> }
+            </ul>
+          }
+        } @else {
+          <p class="wait">Connecting to your laptop…</p>
+        }
+        <button class="btn ghost unpair" (click)="unpair()">Unpair this laptop</button>
+      }
+      @case ('media') {
+        <app-player [track]="conn.track()" [art]="conn.art()" [lyrics]="conn.lyrics()" (press)="media($event)" />
+      }
+      @case ('controls') {
+        <section class="group">
+          <app-fader label="Volume" [value]="volume()" (changed)="setVolume($event)" />
+          <button class="btn ghost small" [attr.aria-pressed]="muted()" (click)="toggleMute()">{{ muted() ? 'Unmute' : 'Mute' }}</button>
+        </section>
+        <section class="group">
+          <app-fader label="Screen brightness" [value]="brightness() ?? 0" [disabled]="brightness() === null" (changed)="setBrightness($event)" />
+          @if (brightness() === null) { <p class="hint">Brightness can't be changed on this screen.</p> }
+        </section>
+        <h2>Power</h2>
+        <div class="pair2">
+          <button class="btn ghost" (click)="confirmed('pc.lock', 'Laptop locked')">Lock</button>
+          <app-hold-button class="ghostlike" label="Sleep" (confirmed)="confirmed('pc.sleep', 'Going to sleep')" />
+        </div>
+        <h2>Graphics</h2>
+        <app-hold-button label="Reset graphics driver" (confirmed)="confirmed('gpu.reset', 'Graphics driver reset sent')" />
+        <p class="hint">Hold for one second. The screen flickers briefly while the driver restarts.</p>
+        <h2>Appearance</h2>
+        <div class="themes" role="radiogroup" aria-label="Theme">
+          @for (id of themeIds; track id) {
+            <button class="rip chip" role="radio" [attr.aria-checked]="theme() === id" [class.on]="theme() === id" (click)="setTheme(id)">
+              <i [style.background]="themes[id].vars['--mint']"></i><i [style.background]="themes[id].vars['--sky']"></i>
+              <span>{{ themes[id].name }}</span>
+            </button>
+          }
+        </div>
+      }
+      @case ('youtube') {
+        <app-youtube [conn]="conn" (say)="toast($event)" />
+      }
+    }
+  </main>
+
+  <nav class="tabs" aria-label="Sections">
+    @for (t of tabs; track t.id) {
+      <button [class.on]="tab() === t.id" [attr.aria-current]="tab() === t.id ? 'page' : null" (click)="tab.set(t.id)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="t.icon" /></svg>
+        <span>{{ t.label }}</span>
+      </button>
+    }
+  </nav>
+}

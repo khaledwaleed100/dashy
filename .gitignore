@@ -1,0 +1,6 @@
+node_modules
+dist
+agent/config.json
+app/android/app/build
+.superpowers
+agent/chrome-profile

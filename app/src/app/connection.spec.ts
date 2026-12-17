@@ -1,0 +1,124 @@
+import { describe, it, expect } from 'vitest';
+import { Connection } from './connection';
+
+class FakeSocket {
+  static all: FakeSocket[] = [];
+  sent: string[] = [];
+  closed = false;
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(public url: string) { FakeSocket.all.push(this); }
+  send(s: string) { this.sent.push(s); }
+  close() { this.closed = true; this.onclose?.(); }
+  open() { this.onopen?.(); }
+  recv(o: unknown) { this.onmessage?.({ data: typeof o === 'string' ? o : JSON.stringify(o) }); }
+}
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const mk = () => {
+  FakeSocket.all = [];
+  return new Connection((u) => new FakeSocket(u) as unknown as WebSocket, () => 0, 300);
+};
+const P = { url: 'ws://h:1', token: 't' };
+const stats = { type: 'stats', ts: 1, cpu: { load: 5 }, ram: { used: 1, total: 2 }, gpu: { load: 1, temp: 2 } };
+
+describe('Connection', () => {
+  it('sends hello on open and is online after ready', () => {
+    const c = mk(); c.connect(P);
+    const s = FakeSocket.all[0]; s.open();
+    expect(JSON.parse(s.sent[0])).toEqual({ type: 'hello', token: 't' });
+    expect(c.state()).toBe('connecting');
+    s.recv({ type: 'ready' });
+    expect(c.state()).toBe('online');
+  });
+  it('updates stats and ignores garbage', () => {
+    const c = mk(); c.connect(P);
+    const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+    s.recv('garbage{'); s.recv({ type: 'wat' });
+    expect(c.stats()).toBeNull();
+    s.recv(stats);
+    expect(c.stats()?.cpu.load).toBe(5);
+  });
+  it('keeps only the last 60 stats as history', () => {
+    const c = mk(); c.connect(P);
+    const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+    for (let i = 0; i < 70; i++) s.recv({ ...stats, ts: i });
+    expect(c.history().length).toBe(60);
+    expect(c.history()[0].ts).toBe(10);
+  });
+  it('reconnects after close and goes online again', async () => {
+    const c = mk(); c.connect(P);
+    const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+    s.onclose!();
+    expect(c.state()).toBe('reconnecting');
+    await tick();
+    expect(FakeSocket.all.length).toBe(2);
+    FakeSocket.all[1].open(); FakeSocket.all[1].recv({ type: 'ready' });
+    expect(c.state()).toBe('online');
+  });
+  it('disconnect stops retries', async () => {
+    const c = mk(); c.connect(P);
+    c.disconnect();
+    await tick();
+    expect(FakeSocket.all.length).toBe(1);
+    expect(FakeSocket.all[0].closed).toBe(true);
+    expect(c.state()).toBe('idle');
+  });
+
+  describe('send', () => {
+    const online = () => { const c = mk(); c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' }); return { c, s }; };
+
+    it('resolves with data when the matching result arrives', async () => {
+      const { c, s } = online();
+      const p = c.send('controls.get');
+      const sent = JSON.parse(s.sent[1]);
+      expect(sent).toMatchObject({ type: 'cmd', cmd: 'controls.get' });
+      s.recv({ type: 'result', id: sent.id + 99, ok: true, data: 'other' }); // unrelated id is ignored
+      s.recv({ type: 'result', id: sent.id, ok: true, data: { volume: 5 } });
+      expect(await p).toEqual({ volume: 5 });
+    });
+    it('rejects with the laptop\'s error message', async () => {
+      const { c, s } = online();
+      const p = c.send('brightness.set', { level: 10 });
+      s.recv({ type: 'result', id: JSON.parse(s.sent[1]).id, ok: false, error: 'No screen support' });
+      await expect(p).rejects.toThrow('No screen support');
+    });
+    it('rejects immediately when not online', async () => {
+      const c = mk();
+      await expect(c.send('pc.lock')).rejects.toThrow(/Not connected/);
+    });
+    it('times out and rejects when the laptop never answers', async () => {
+      const { c } = online();
+      await expect(c.send('pc.lock')).rejects.toThrow(/too long/);
+    });
+    it('rejects pending commands if the connection drops', async () => {
+      const { c, s } = online();
+      const p = c.send('pc.lock');
+      s.onclose!();
+      await expect(p).rejects.toThrow(/Connection lost/);
+    });
+  });
+
+  describe('player messages', () => {
+    const online = () => { const c = mk(); c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' }); return { c, s }; };
+    const track = { key: 'a|b|c', title: 'b', artist: 'a', album: 'c', playing: true, position: 3, duration: 200 };
+
+    it('stores the song with its arrival time, then art and lyrics', () => {
+      const { c, s } = online();
+      s.recv({ type: 'nowPlaying', track });
+      expect(c.track()?.title).toBe('b');
+      expect(typeof c.track()?.at).toBe('number');
+      s.recv({ type: 'art', key: 'a|b|c', data: 'data:img' });
+      s.recv({ type: 'lyrics', key: 'a|b|c', synced: true, lines: [{ t: 1, text: 'Hi' }] });
+      expect(c.art()).toEqual({ key: 'a|b|c', data: 'data:img' });
+      expect(c.lyrics()?.lines?.length).toBe(1);
+    });
+    it('nothing playing clears the song', () => {
+      const { c, s } = online();
+      s.recv({ type: 'nowPlaying', track });
+      s.recv({ type: 'nowPlaying', track: null });
+      expect(c.track()).toBeNull();
+    });
+  });
+});

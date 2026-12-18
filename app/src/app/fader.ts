@@ -16,13 +16,13 @@ import { Component, computed, input, output } from '@angular/core';
     input:disabled { opacity: .35; cursor: not-allowed; }
     input::-webkit-slider-runnable-track { height: 10px; border-radius: 10px;
       background: linear-gradient(90deg, var(--mint), var(--sky)) 0 / calc(var(--pct) * 1%) 100% no-repeat, var(--track); }
-    input::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -9px; border-radius: 50%; background: var(--text);
-      border: 0; box-shadow: 0 0 0 4px var(--ink), 0 0 14px var(--mint-glow); transition: transform .15s var(--ease); }
+    input::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -9px; border-radius: 50%; background: #fff;
+      border: 0; box-shadow: 0 0 0 4px var(--ink), 0 2px 10px var(--shadow), 0 0 12px var(--mint-glow); transition: transform .15s var(--ease); }
     input:active::-webkit-slider-thumb { transform: scale(1.15); }
     input:focus-visible { outline: 2px solid var(--mint); outline-offset: 4px; border-radius: 8px; }
     input::-moz-range-track { height: 10px; border-radius: 10px; background: var(--track); }
     input::-moz-range-progress { height: 10px; border-radius: 10px; background: var(--mint); }
-    input::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--text); box-shadow: 0 0 14px var(--mint-glow); }`,
+    input::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 14px var(--mint-glow); }`,
 })
 export class Fader {
   label = input.required<string>();

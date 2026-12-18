@@ -62,7 +62,7 @@ h2 { margin: 0 0 var(--s3); font: 600 14px/1 Barlow, sans-serif; color: var(--di
   .steps { list-style: none; margin: 0 0 var(--s5); padding: var(--s2) var(--s4); text-align: start;
     li { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--line); } li:first-child { border-top: 0; }
     b { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--glass-strong); border: 1px solid var(--glass-border); font-size: 13px; color: var(--mint); }
-    em { font-style: normal; color: var(--mint); } }
+    em { font-style: normal; color: var(--mint-text); } }
   textarea { width: 100%; padding: var(--s4); background: var(--glass); color: var(--text); border: 1px solid var(--glass-border); border-radius: 18px; font: 400 14px/1.4 ui-monospace, monospace; resize: none;
     -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
     &:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 18%, transparent); } }

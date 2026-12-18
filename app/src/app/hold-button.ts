@@ -14,7 +14,7 @@ const HOLD_MS = 1000;
   styles: `
     :host { display: block; }
     button { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
-    .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: #ffffff33; }
+    .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--hold-fill, #ffffff33); }
     .holding .fill { width: 100%; transition: width var(--hold) linear; }
     .txt { position: relative; }`,
 })

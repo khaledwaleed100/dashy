@@ -21,7 +21,7 @@ const len = (v: number, r: number) => (Math.max(0, Math.min(100, v)) / 100) * 2 
     :host { display: block; }
     .wrap { position: relative; width: min(72vw, 270px); margin: 0 auto; }
     svg { width: 100%; display: block; overflow: visible; }
-    circle { fill: none; stroke-width: 9; stroke-linecap: round; }
+    circle { fill: none; stroke-width: 6; stroke-linecap: round; }
     .track { stroke: var(--track); }
     .arc { stroke-dasharray: var(--d) var(--c); transition: stroke-dasharray .8s var(--ease); animation: sweep 1.1s var(--ease) backwards; }
     .cpu { stroke: var(--mint); filter: drop-shadow(0 0 6px var(--mint-glow)); }

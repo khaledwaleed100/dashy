@@ -84,7 +84,7 @@
         <button class="btn ghost unpair" (click)="unpair()">Unpair this laptop</button>
       }
       @case ('media') {
-        <app-player [track]="conn.track()" [art]="conn.art()" [lyrics]="conn.lyrics()" (press)="media($event)" />
+        <app-player [track]="conn.track()" [art]="conn.art()" [lyrics]="conn.lyrics()" (press)="media($event)" (pick)="pickSource($event)" />
       }
       @case ('controls') {
         <section class="glass group">

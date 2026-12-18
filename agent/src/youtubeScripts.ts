@@ -46,7 +46,7 @@ export const STATE_JS = `(() => {
     const h = panel.querySelector('.title');
     if (all.length) playlist = { title: ((h && h.textContent) || '').trim(), items: all.slice(start, start + 50) };
   }
-  return { title: document.title.replace(/ - YouTube$/, ''), playing: !v.paused && !v.ended, position: v.currentTime || 0,
+  return { title: document.title.replace(/ - YouTube$/, ''), playing: !v.paused && !v.ended, ended: !!v.ended, position: v.currentTime || 0,
     duration: isFinite(v.duration) ? v.duration : 0, volume: Math.round(v.volume * 100), muted: v.muted,
     ad: !!document.querySelector('.ad-showing'), url: location.href, playlist };
 })()`;

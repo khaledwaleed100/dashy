@@ -25,7 +25,7 @@ Camera not working? In the browser tab, open **Can't scan? Paste this code inste
 
 ## Everyday use
 - Start **Start Dashy.bat** on the laptop, then open the app. Keep the laptop window open (you can minimise it).
-- **Dashboard:** live gauges and details. **Media:** song, cover, lyrics, play/pause, shuffle and repeat (for players that support them). **Controls:** volume, brightness (the laptop's built-in screen), lock, sleep, shut down (10-second countdown with Cancel), reset graphics driver (hold the button for one second), themes. **Dashboard** also has **Boost**, which asks Windows to release memory held by background apps (temporary). **YouTube:** search (videos and playlists) or paste a link, then use your phone as the remote; playlists show their queue and you tap a video to jump to it. **Clipboard:** whatever you copy on the laptop (text or a picture) shows up on the phone; send text or photos the other way and paste them with Ctrl+V.
+- **Dashboard:** live gauges and details. **Media:** song, cover, lyrics, play/pause, shuffle and repeat (for players that support them). **Controls:** volume, brightness (the laptop's built-in screen), lock, sleep, shut down (10-second countdown with Cancel), reset graphics driver (hold the button for one second), themes. **Dashboard** also has **Boost**, which asks Windows to release memory held by background apps (temporary). **YouTube:** search (videos and playlists) or paste a link, then use your phone as the remote; playlists show their queue and you tap a video to jump to it. Build your own **Up next** queue from search results (**+ Queue** or **Play next**): **Next** plays your queue first, and the next queued video starts by itself when one ends. **Clipboard:** whatever you copy on the laptop (text or a picture) shows up on the phone; send text or photos the other way and paste them with Ctrl+V.
 - For CPU temperature, also run [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) as administrator and enable *Options → Remote Web Server*. Everything else works without it.
 
 **About the shared clipboard:** history is kept in the laptop's memory only (the last 20 items, pictures up to 8 MB) and is only sent to your paired phone. Whatever was on the clipboard before Dashy started is never imported, and items a password manager marks as sensitive are skipped. Android doesn't let apps watch the clipboard in the background, so on the phone you send things with a button.
@@ -38,6 +38,8 @@ Camera not working? In the browser tab, open **Can't scan? Paste this code inste
 | It worked before and now doesn't connect | The laptop's address may have changed. Start Dashy again and scan the new QR code. |
 | Windows says "Windows protected your PC" | Click **More info**, then **Run anyway**. |
 | Firewall prompt was dismissed | Windows Settings → Firewall → Allow an app → tick **Private** for `node.exe`. |
+| Music isn't shown, or the wrong player is shown | The **Media** tab reads Windows' media controls, so it works with any app or browser that uses them (Anghami, Spotify, Firefox, Chrome…). If several are open, tap the source chips above the controls. Still wrong? Double-click **Diagnose.bat** (in the Dashy folder) while a song plays and send me the text it saves in `agent/dashy-diagnostics.txt`. |
+| Music isn't shown, or the wrong player is shown | The **Media** tab reads Windows' media controls, so it works with any app or browser that uses them (Anghami, Spotify, Firefox, Chrome…). If several are open, tap the source chips above the controls. Still wrong? Double-click **Diagnose.bat** (in the Dashy folder) while a song plays and send me the text it saves in `agent/dashy-diagnostics.txt`. |
 | Android refuses the APK | Allow **Install unknown apps** for the app you downloaded it with. |
 | "App not installed" when updating | Versions up to v0.1.1 used temporary keys: uninstall the old Dashy once, then install. Later versions install over the old one and keep your pairing. |
 
@@ -62,7 +64,7 @@ Android only updates an app in place if every version is signed with the same ke
 **Status:** phases 0–4 are built. The Windows-side features (volume, brightness, media keys, now playing, graphics reset, YouTube control) have not yet been tested on real hardware.
 
 ### YouTube remote
-Search or paste a link in the YouTube tab; it opens in Chrome (or Edge) on the laptop and the app becomes its remote.
+Search or paste a link in the YouTube tab; it opens in Chrome (or Edge, which must be installed) on the laptop and the app becomes its remote.
 - The agent uses its own browser profile (`agent/chrome-profile`), because Chrome blocks remote control of your everyday profile.
 - **Sign in with Google** opens Google's sign-in page in that browser. You type your password on the laptop only, and the choice is remembered, so Premium, history and recommendations work.
 - Only YouTube links are ever opened. Search results are read from the YouTube page, so a YouTube redesign can break search until the agent is updated.

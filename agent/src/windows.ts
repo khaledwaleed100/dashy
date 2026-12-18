@@ -11,10 +11,14 @@ import { createWorker } from './worker.ts';
 import { WORKER_PS1 } from './winScript.ts';
 
 // One PowerShell helper serves both the remote controls and the now-playing reader.
-export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource } {
+export function createWindowsWorker() {
   const file = join(tmpdir(), 'laptop-dashboard-worker.ps1');
   writeFileSync(file, '\uFEFF' + WORKER_PS1, 'utf8'); // BOM so Windows PowerShell reads it as UTF-8
-  const w = createWorker('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', file]);
+  return createWorker('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', file]);
+}
+
+export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource } {
+  const w = createWindowsWorker();
   return {
     controls: {
       get: () => w.call('get'),
@@ -24,6 +28,7 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
       media: (k) => w.call(k).then(() => {}),
       gpuReset: () => w.call('gpuReset').then(() => {}),
       lock: () => w.call('lock').then(() => {}),
+      pickSource: (app) => w.call('pick', undefined, { app }).then(() => {}),
       sleep: () => w.call('sleep').then(() => {}),
       shutdown: () => w.call('shutdown').then(() => {}),
       cancelShutdown: () => w.call('cancelShutdown').then(() => {}),
@@ -42,7 +47,9 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
     media: {
       read: async (): Promise<NowPlaying | null> => {
         const r = await w.call('now');
-        return r ? { ...r, key: `${r.artist}|${r.title}|${r.album}` } : null;
+        // PowerShell turns a one-item list into a bare object
+        const sessions = r ? (Array.isArray(r.sessions) ? r.sessions : r.sessions ? [r.sessions] : []) : [];
+        return r ? { ...r, sessions, key: `${r.artist}|${r.title}|${r.album}` } : null;
       },
       art: async () => (await w.call('art')) ?? null,
     },

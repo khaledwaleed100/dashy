@@ -39,7 +39,7 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     }`,
   styles: `
     :host { display: block; }
-    .send { display: grid; gap: var(--s3); padding: var(--s4); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px rgba(0, 0, 0, .25), inset 0 1px 0 rgba(255, 255, 255, .10); }
+    .send { display: grid; gap: var(--s3); padding: var(--s4); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); }
     textarea { width: 100%; padding: var(--s4); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; font: 400 16px/1.4 Barlow, sans-serif; resize: vertical; min-height: 84px; }
     textarea:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 15%, transparent); }
     .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
@@ -47,11 +47,11 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     .hint, .empty { margin: 0; font-size: 14px; color: var(--dim); }
     .empty { margin-top: var(--s4); }
     h2 { margin: var(--s5) 0 0; font: 600 15px/1 Barlow, sans-serif; color: var(--dim); }
-    .item { margin-top: var(--s3); padding: var(--s4); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px rgba(0, 0, 0, .25), inset 0 1px 0 rgba(255, 255, 255, .10); display: grid; gap: var(--s3); animation: in .35s var(--ease) both; }
+    .item { margin-top: var(--s3); padding: var(--s4); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); display: grid; gap: var(--s3); animation: in .35s var(--ease) both; }
     @keyframes in { from { opacity: 0; transform: translateY(8px); } }
     header { display: flex; align-items: center; gap: var(--s2); font-size: 13px; color: var(--dim); }
-    .who { padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--mint); }
-    .who.phone { color: var(--sky); }
+    .who { padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--mint-text); }
+    .who.phone { color: var(--sky-text); }
     .when { flex: 1; }
     .x { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--dim); font-size: 16px; cursor: pointer; }
     .x:focus-visible { outline: 2px solid var(--mint); }

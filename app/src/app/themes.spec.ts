@@ -4,10 +4,12 @@ import { THEMES, applyTheme, loadTheme } from './themes';
 describe('themes', () => {
   beforeEach(() => { localStorage.clear(); document.documentElement.removeAttribute('style'); });
 
-  it('defaults to mint; ignores unknown saved values', () => {
-    expect(loadTheme()).toBe('mint');
-    localStorage.setItem('theme', 'nope');
-    expect(loadTheme()).toBe('mint');
+  it('defaults to sand; ignores unknown saved values; an old v1 choice is not reused', () => {
+    expect(loadTheme()).toBe('sand');
+    localStorage.setItem('theme-v2', 'nope');
+    expect(loadTheme()).toBe('sand');
+    localStorage.clear(); localStorage.setItem('theme', 'mint'); // the previous default, saved automatically by an older version
+    expect(loadTheme()).toBe('sand');
   });
   it('applyTheme sets the colors and button shape, and remembers the choice', () => {
     applyTheme('violet');
@@ -26,5 +28,16 @@ describe('themes', () => {
       expect(vars.every((v) => !!v[key]), key + ' is defined everywhere').toBe(true);
       expect(new Set(vars.map((v) => v[key])).size, key + ' differs per theme').toBe(vars.length);
     }
+  });
+
+  it('every theme sets exactly the same variables, so switching never leaves stale values behind', () => {
+    const keys = Object.values(THEMES).map((t) => Object.keys(t.vars).sort().join());
+    expect(new Set(keys).size).toBe(1);
+  });
+  it('sand is the light theme: dark text on a light page', () => {
+    const v = THEMES.sand.vars;
+    expect(v['color-scheme']).toBe('light');
+    expect(v['--text']).toBe('#2a211a');
+    expect(v['--ink']).toBe('#e8ddd0');
   });
 });

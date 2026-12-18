@@ -11,6 +11,7 @@ export interface Controls {
   media(key: 'playPause' | 'next' | 'prev' | 'shuffle' | 'repeat'): Promise<void>;
   gpuReset(): Promise<void>;
   lock(): Promise<void>;
+  pickSource(app: string): Promise<void>; // '' = automatic (whichever player is playing)
   sleep(): Promise<void>;
   shutdown(): Promise<void>; // 10 s countdown, so it can be cancelled
   cancelShutdown(): Promise<void>;
@@ -18,18 +19,22 @@ export interface Controls {
 }
 
 // In-memory stand-in used for development and on non-Windows machines.
-export function fakeControls(onMedia?: (k: 'playPause' | 'next' | 'prev' | 'shuffle' | 'repeat') => void): Controls {
+export function fakeControls(onMedia?: (k: 'playPause' | 'next' | 'prev' | 'shuffle' | 'repeat') => void, onPick?: (app: string) => void): Controls {
   const st: ControlsState = { volume: 50, muted: false, brightness: 60 };
   return {
     get: async () => ({ ...st }),
     setVolume: async (l) => { st.volume = l; },
     toggleMute: async () => (st.muted = !st.muted),
     setBrightness: async (l) => { st.brightness = l; },
-    media: async (k) => onMedia?.(k), gpuReset: async () => {}, lock: async () => {}, sleep: async () => {}, shutdown: async () => {}, cancelShutdown: async () => {},
+    media: async (k) => onMedia?.(k), pickSource: async (a) => onPick?.(a), gpuReset: async () => {}, lock: async () => {}, sleep: async () => {}, shutdown: async () => {}, cancelShutdown: async () => {},
     boost: async () => ({ freed: 1_288_490_188 }),
   };
 }
 
+const videoId = (a?: CmdArgs): string => {
+  if (typeof a?.videoId !== 'string' || !/^[\w-]{11}$/.test(a.videoId)) throw new Error("That isn't a valid video.");
+  return a.videoId;
+};
 const level = (a?: CmdArgs) => {
   if (!Number.isInteger(a?.level) || a!.level! < 0 || a!.level! > 100) throw new Error('Level must be a whole number between 0 and 100.');
   return a!.level!;
@@ -56,6 +61,11 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'media.playPause': return c.media('playPause');
       case 'media.next': return c.media('next');
       case 'media.prev': return c.media('prev');
+      case 'media.pick': {
+        const a = args?.app;
+        if (typeof a !== 'string' || a.length > 200) throw new Error('Pick a source from the list.');
+        return c.pickSource(a);
+      }
       case 'media.shuffle': return c.media('shuffle');
       case 'media.repeat': return c.media('repeat');
       case 'gpu.reset': return guarded('gpu', () => c.gpuReset());
@@ -84,10 +94,13 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'yt.fullscreen': return yt().fullscreen();
       case 'yt.next': return yt().next();
       case 'yt.prev': return yt().prev();
-      case 'yt.jump': {
-        const id = args?.videoId;
-        if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) throw new Error("That isn't a valid video.");
-        return yt().jump(id);
+      case 'yt.jump': return yt().jump(videoId(args));
+      case 'yt.queue': return yt().queue();
+      case 'yt.queueClear': return yt().queueClear();
+      case 'yt.queueRemove': return yt().queueRemove(videoId(args));
+      case 'yt.queueAdd': {
+        const t = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : ''); // whatever the phone sends is trimmed, never trusted
+        return yt().queueAdd({ id: videoId(args), title: t(args?.title, 200), channel: t(args?.channel, 120), duration: t(args?.duration, 12) }, !!args?.next);
       }
       case 'yt.signin': return yt().signIn();
       case 'yt.account': return yt().account();

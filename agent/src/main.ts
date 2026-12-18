@@ -33,7 +33,7 @@ await startServer({
   port, token,
   getStats: process.env.FAKE ? undefined : createCollector(),
   clipboard: win ? win.clipboard : fakeClip.source,
-  dispatchFor: (clipboard) => createDispatcher(win ? win.controls : fakeControls(fake.control), {
+  dispatchFor: (clipboard) => createDispatcher(win ? win.controls : fakeControls(fake.control, fake.pick), {
     youtube: win ? createYouTube((launch) => connectChrome(dirname(fileURLToPath(import.meta.url)) + '/../chrome-profile', launch)) : fakeYouTube(),
     clipboard,
   }),

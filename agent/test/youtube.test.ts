@@ -26,7 +26,7 @@ test('STATE_JS reads title, position, volume from the video element; null when t
   const v: any = document.querySelector('video');
   Object.assign(v, { paused: false, ended: false, currentTime: 12.5, duration: 200, volume: 0.42, muted: false });
   const s = run(STATE_JS, document, window, { href: 'https://www.youtube.com/watch?v=x' });
-  assert.deepEqual(s, { title: 'My song', playing: true, position: 12.5, duration: 200, volume: 42, muted: false, ad: false, url: 'https://www.youtube.com/watch?v=x', playlist: null });
+  assert.deepEqual(s, { title: 'My song', playing: true, ended: false, position: 12.5, duration: 200, volume: 42, muted: false, ad: false, url: 'https://www.youtube.com/watch?v=x', playlist: null });
   const empty = parseHTML('<html><body></body></html>');
   assert.equal(run(STATE_JS, empty.document, empty.window, { href: 'https://www.youtube.com/watch?v=x' }), null);
   // the home page and search results play muted preview videos: that is not "playing on your laptop"

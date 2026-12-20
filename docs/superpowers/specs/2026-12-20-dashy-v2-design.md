@@ -36,7 +36,7 @@ The v1 non-goals "trackpad/keyboard mode", "file browser" and "home-screen widge
 
 ## Constraints
 - **Stack stays:** Angular 22 (standalone, signals, zoneless as today) + Capacitor 9 for Android, Node + TypeScript agent with one long-lived PowerShell helper (`agent/src/worker.ts`, 5 s per request). Tests: vitest on both sides, fakes for Windows.
-- **The owner tests on a real Windows laptop and Android phone.** This container can't run Windows or Android, so Windows- and Android-only code must be built test-first against fakes and checked on the device. Each phase ships a debug APK and agent zip via the existing GitHub workflows.
+- **The owner tests on a real Windows laptop and Android phone.** This container can't run Windows or Android, so Windows- and Android-only code must be built test-first against fakes and checked on the device. Each phase ships as a GitHub pre-release (see Decisions).
 - **Android 16 (target SDK 36)** draws apps edge to edge, under the status and navigation bars.
 - **YouTube remote uses Chrome's remote-debugging interface** (`agent/src/cdp.ts`, `chrome.ts`). Only Chromium browsers support it: Chrome, Edge, Brave, Opera and Vivaldi. Firefox can't be offered. Each browser gets its own Dashy profile folder (as Chrome does today), so the owner signs in to Google once per browser.
 - **Wake the laptop** needs Wake-on-LAN support in the laptop's network card and BIOS. Many laptops only wake over Ethernet, not Wi‑Fi. The app must say so plainly when it doesn't work.
@@ -57,6 +57,8 @@ Native-side calls (the builder's, stated to the owner, not objected to): system-
 - **All ten new features** are in, plus **choosing the browser** for YouTube.
 - **Alerts must work when the app is closed** (permanent notification accepted).
 - Delivery order: the five phases below, each its own PR + test build.
+- **Test builds are pre-releases** (owner accepted the builder's pick): each phase is published by `release.yml` as a GitHub pre-release (e.g. `v0.5.0-beta.1`), signed with the owner's release key so it installs over the current app and keeps all data, with the laptop zip included. `release.yml` gains a "pre-release" option (`gh release create --prerelease`), so the README's `releases/latest` links keep pointing at the last stable version. The debug-key workflow (`debug-apk.yml`) stays for quick checks that don't need to keep data.
+- **Keep awake** (owner accepted the builder's pick): blocks idle sleep, with an extra "Keep screen on" switch. Closing the lid is out of scope: Windows doesn't let an app block it, and changing the power plan is too risky.
 
 ## The design
 
@@ -134,7 +136,7 @@ Native-side calls (the builder's, stated to the owner, not objected to): system-
 - **Tasks:** running apps grouped by name ("Chrome · 14 processes"), with icon, CPU % and memory, sorted by CPU or memory, with search. Refreshes every 2 s only while the page is open. Actions: **Bring to front**, and **End task** (1-second hold). System processes, services in session 0, and Dashy itself are not endable. Commands: `tasks.list`, `tasks.focus`, `tasks.end`.
 - **Apps + Quick Actions:** the agent scans Start menu shortcuts and Store apps (names and icons, cached on the agent). The Apps page is a searchable grid; tap to open the app on the laptop, long-press to add to Quick Actions. Quick Actions are saved on the phone. Commands: `apps.list`, `apps.open`.
 - **Per-app volume:** a slider and mute per app that is making sound, like the Windows volume mixer, on the Controls page. Commands: `mixer.list`, `mixer.set`, `mixer.mute`.
-- **Keep awake + power mode:** a "Keep awake" switch (stops sleep while on, with optional "for 1 h / 2 h / until I turn it off"), and a power mode picker (Best power efficiency, Balanced, Best performance). Commands: `power.keepAwake`, `power.mode`.
+- **Keep awake + power mode:** a "Keep awake" switch (stops idle sleep while on, with optional "for 1 h / 2 h / until I turn it off") and a "Keep screen on" switch under it. The agent holds a Windows execution-state request (`SetThreadExecutionState` with system-required, plus display-required for the screen switch) and releases it when switched off, when the timer ends or when Dashy closes, so nothing is left changed. The help text says closing the lid still sleeps the laptop. Plus and a power mode picker (Best power efficiency, Balanced, Best performance). Commands: `power.keepAwake`, `power.mode`.
 - **Wake the laptop:** the agent reports its network card's MAC address after pairing, and the phone stores it. When the laptop is unreachable, the offline notice offers **Wake laptop**, which sends a magic packet from the phone (broadcast on the LAN). If the laptop doesn't come back within about 60 s, say that this laptop may not support waking over Wi‑Fi, and link to the help text.
 
 ### Phase 4: Phone as remote
@@ -155,7 +157,7 @@ New commands and messages go in `PROTOCOL.md`, following the existing `{type:'cm
 ## Testing
 - Test-first for all logic on both sides, as the project does now: parsers, the clipboard hub (preview, lazy fetch, give-up after 3 tries), new command validation, the transfer chunking, alert rules (thresholds, no repeats), history down-sampling, accent-colour extraction and its contrast fallback.
 - Windows behaviour (PowerShell, processes, mixer, input) is tested against fakes and checked by hand on the owner's laptop. Android-native code (insets, service, widget) is checked on the owner's phone.
-- Each phase ends with a debug APK and agent zip from the existing workflows, and a short checklist for the owner.
+- Each phase ends with a pre-release (APK signed with the release key + laptop zip) and a short checklist for the owner. The first task of Phase 1 adds the pre-release option to `release.yml`.
 
 ## Known risks
 - The photo-bug cause is a strong hypothesis, not yet proven on Windows. The first Phase 2 task is a test that shows it.

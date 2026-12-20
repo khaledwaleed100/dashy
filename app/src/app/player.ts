@@ -99,7 +99,7 @@ function coverAccent(src: string): Promise<string | null> {
   styles: `
     :host { display: flex; flex-direction: column; position: relative; min-width: 0; max-width: 100%; overflow-x: clip; --acc: var(--accent, var(--mint));
       /* fill the screen between header and tab bar so lyrics get all leftover space */
-      height: calc(100dvh - 176px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 440px; }
+      height: calc(100dvh - 176px - var(--sat) - var(--sab)); min-height: 440px; }
     .ambient { position: fixed; inset: -10% -20% auto; height: 70vh; width: 140%; object-fit: cover; filter: blur(70px) saturate(1.5); opacity: .38; z-index: -1; pointer-events: none;
       mask-image: linear-gradient(#000 40%, transparent); animation: ambient 1s var(--ease) both; }
     @keyframes ambient { from { opacity: 0; } }

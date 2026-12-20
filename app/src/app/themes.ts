@@ -1,3 +1,5 @@
+import { setBarStyle } from './system-bars';
+
 export type ThemeId = 'sand' | 'mint' | 'violet' | 'ice';
 
 // Every theme sets every variable (below), so switching can never leave a value from the previous theme behind.
@@ -49,4 +51,6 @@ export function applyTheme(id: ThemeId): void {
   root.dataset['theme'] = id;
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', THEMES[id].vars['--ink']);
   localStorage.setItem(KEY, id);
+  // fire and forget: never blocks or breaks tests / the web build
+  void setBarStyle(THEMES[id].vars['color-scheme'] === 'light').catch(() => {});
 }

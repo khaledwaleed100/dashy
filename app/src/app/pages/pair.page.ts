@@ -31,7 +31,7 @@ import { Session } from '../session';
     :host { display: block; }
     h1 { margin: 0; font: 600 26px/1 Barlow, sans-serif; letter-spacing: -.01em; }
     /* Pairing / entry screen */
-    .pair { padding-inline: var(--s4); max-width: 560px; margin-inline: auto; text-align: center; padding-top: calc(9dvh + env(safe-area-inset-top)); padding-bottom: var(--s6);
+    .pair { padding-inline: var(--s4); max-width: 560px; margin-inline: auto; text-align: center; padding-top: calc(9dvh + var(--sat)); padding-bottom: var(--s6);
       .tile { width: 76px; height: 76px; margin: 0 auto var(--s4); display: grid; place-items: center; border-radius: 24px; background: var(--glass-strong); border: 1px solid var(--glass-border);
         box-shadow: 0 12px 40px -8px color-mix(in srgb, var(--mint) 50%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18);
         -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); svg { width: 38px; height: 38px; fill: var(--mint); } }

@@ -17,7 +17,8 @@ const DIST = join(APP, 'dist/app/browser');
 const SHOTS = resolve(APP, '../.superpowers/sdd/2026-12-20-dashy-v2-phase1-new-look/shots');
 
 const ROUTES = ['home', 'stats', 'media', 'youtube', 'clipboard', 'controls', 'settings'];
-const VIEWPORT = { width: 360, height: 780 };
+// LAYOUT_HEIGHT=640 npm run check:layout tries a shorter phone; 780 is the reference
+const VIEWPORT = { width: 360, height: Number(process.env.LAYOUT_HEIGHT) || 780 };
 const INSET_TOP = 32;
 const INSET_BOTTOM = 48;
 
@@ -148,7 +149,15 @@ async function checkRoute(page, route, fail) {
   if (!dock) fail(route, 'dock-clear', 'no .dock found');
   else if (dock.bottom > dock.ih - INSET_BOTTOM) fail(route, 'dock-clear', `dock bottom ${dock.bottom.toFixed(1)} > ${dock.ih - INSET_BOTTOM} (inside the gesture bar)`);
 
-  await page.screenshot({ path: join(SHOTS, `${route}.png`) });
+  // media-fold: the player's cover, chips, progress and whole transport row show above the dock without scrolling
+  if (route === 'media' && dock) {
+    const t = await page.evaluate(() => document.querySelector('app-player .transport')?.getBoundingClientRect().bottom ?? null);
+    if (t === null) fail(route, 'media-fold', 'no transport row found');
+    else if (t > dock.top - 8) fail(route, 'media-fold', `transport row ends at ${t.toFixed(1)} before scrolling, dock top is ${dock.top.toFixed(1)} (needs ${(t - dock.top + 8).toFixed(1)} px more room)`);
+  }
+
+  const suffix = VIEWPORT.height === 780 ? '' : `-${VIEWPORT.height}`;
+  await page.screenshot({ path: join(SHOTS, `${route}${suffix}.png`) });
 
   // 3. above-dock: scroll to the bottom; the lowest visible thing in <main> ends at least 8 px above the dock.
   //    Fixed-position layers (toast, ambient art) are skipped, and boxes inside a clipping ancestor
@@ -175,7 +184,7 @@ async function checkRoute(page, route, fail) {
     fail(route, 'above-dock', `${low.label} ends at ${low.bottom.toFixed(1)}, dock top is ${dock.top.toFixed(1)} (needs ${(low.bottom - dock.top + 8).toFixed(1)} px more room)`);
   }
   await page.mouse.move(0, 0); // no leftover hover from the YouTube search click in the screenshot
-  await page.screenshot({ path: join(SHOTS, `${route}-bottom.png`) });
+  await page.screenshot({ path: join(SHOTS, `${route}${suffix}-bottom.png`) });
 
   // 6. list-contained: a list scrolled to its end must not hand the wheel on to the page.
   const lists = await page.evaluate(() => [...document.querySelectorAll('main .scroll-area')]
@@ -204,7 +213,7 @@ async function checkSheet(page, route, fail) {
   const backdrop = page.locator('app-sheet .backdrop');
   await backdrop.waitFor();
   await settle(page, 300);
-  await page.screenshot({ path: join(SHOTS, `${route}-sheet.png`) });
+  await page.screenshot({ path: join(SHOTS, `${route}${VIEWPORT.height === 780 ? '' : '-' + VIEWPORT.height}-sheet.png`) });
   const sheetTop = await page.locator('app-sheet .sheet').evaluate((el) => el.getBoundingClientRect().top);
   const before = await page.evaluate(() => scrollY);
   await page.mouse.move(VIEWPORT.width / 2, Math.max(10, sheetTop / 2));

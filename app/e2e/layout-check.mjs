@@ -17,7 +17,9 @@ const DIST = join(APP, 'dist/app/browser');
 const SHOTS = resolve(APP, '../.superpowers/sdd/2026-12-20-dashy-v2-phase1-new-look/shots');
 
 const ROUTES = ['home', 'stats', 'media', 'youtube', 'clipboard', 'controls', 'settings'];
-// LAYOUT_HEIGHT=640 npm run check:layout tries a shorter phone; 780 is the reference
+// LAYOUT_HEIGHT=640 npm run check:layout tries a shorter phone; 780 is the reference and the default.
+// Known Phase 1 limit: at 640 px tall, media-fold fails (the Media page can't fit cover, chips, progress and transport
+// above the dock without targets under 48 px). Accepted as rare at today's phone sizes; the default run stays at 780.
 const VIEWPORT = { width: 360, height: Number(process.env.LAYOUT_HEIGHT) || 780 };
 const INSET_TOP = 32;
 const INSET_BOTTOM = 48;
@@ -151,6 +153,12 @@ async function checkRoute(page, route, fail) {
 
   // media-fold: the player's cover, chips, progress and whole transport row show above the dock without scrolling
   if (route === 'media' && dock) {
+    // the fake song has a short title; measure with a long one so a wrapping title can't push the transport under the dock
+    await page.evaluate(() => {
+      const h = document.querySelector('app-player .meta h2');
+      if (h && h.textContent.length < 60) h.textContent = 'An unusually long song title that would wrap onto a second line (Extended Live Version)';
+    });
+    await settle(page, 100);
     const t = await page.evaluate(() => document.querySelector('app-player .transport')?.getBoundingClientRect().bottom ?? null);
     if (t === null) fail(route, 'media-fold', 'no transport row found');
     else if (t > dock.top - 8) fail(route, 'media-fold', `transport row ends at ${t.toFixed(1)} before scrolling, dock top is ${dock.top.toFixed(1)} (needs ${(t - dock.top + 8).toFixed(1)} px more room)`);

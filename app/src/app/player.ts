@@ -43,7 +43,7 @@ function coverAccent(src: string): Promise<string | null> {
           </div>
         }
         @for (k of [t.key]; track k) {
-          <div class="meta"><h2 dir="auto">{{ t.title || 'Unknown title' }}</h2><p dir="auto">{{ t.artist }}</p></div>
+          <div class="meta"><h2 dir="auto" [attr.title]="t.title || null">{{ t.title || 'Unknown title' }}</h2><p dir="auto">{{ t.artist }}</p></div>
           @if (t.sessions && t.sessions.length > 1) {
             <div class="sources" role="radiogroup" aria-label="Music source">
               @for (s of t.sessions; track s.app) {
@@ -119,6 +119,8 @@ function coverAccent(src: string): Promise<string | null> {
     @keyframes eq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
     .meta { text-align: center; width: 100%; min-width: 0; animation: metaIn .6s var(--ease) both; }
     .meta h2 { margin: 0; font: 700 28px/1.15 'Barlow Condensed', sans-serif; color: var(--text); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    /* phones up to 820 px tall: one line with an ellipsis so the transport stays above the dock (full title in the title attribute) */
+    @media (max-height: 820px) { .meta h2 { -webkit-line-clamp: 1; } }
     .meta p { margin: var(--s1) 0 0; color: var(--dim); }
     @keyframes metaIn { from { opacity: 0; transform: translateY(10px); } }
     .sources { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2); }

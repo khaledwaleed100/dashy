@@ -34,6 +34,14 @@
 4. **Android Back while a sheet is open** closes the sheet, and doesn't leave the page or exit. Pinned in Task 8 (`backAction`).
 5. **A photo the phone can't decode or a huge photo** (HEIC on an older WebView, a 12 MP JPEG, a PNG with transparency) either becomes a ≤ 1600 px JPEG or shows "Couldn't read that picture. Try a JPEG or PNG." without changing the current background. Pinned in Task 9.
 
+## Status (paused 2026-12-20)
+
+- **Tasks 1–10:** done, each reviewed and fixed until clean.
+- **Task 11 (phone layout check):** script and fixes committed; `npm run check:layout` passed at 360 × 780. The last change (Media title clamps to one line on screens ≤ 820 px tall, plus a long-title check) passed the unit tests but **has not been re-run through `npm run check:layout` or task-reviewed yet**. Resume here: build, run the layout check, then review Task 11 as a whole (`git diff 8e34daa..HEAD`).
+- **Task 12 (checklist, README, test build):** not started.
+- **Known limit:** on 360 × 640 phones the Media play buttons need a scroll (`LAYOUT_HEIGHT=640` shows it).
+- **Open minor findings** from the task reviews, to triage in the final whole-branch review: Back on a deep-linked first page can't exit the app; a brief storage error at startup turns the photo background off for good; edge fades may look like a dark band inside cards; reduced-motion and rapid-tap leftovers in page transitions; dock blur during page changes (check on the phone); Sand accents used as the fallback on photos.
+
 ---
 
 ### Task 1: Pre-release test builds
@@ -44,16 +52,16 @@
 **Interfaces:**
 - Produces: pushing a tag that contains a hyphen (e.g. `v0.5.0-beta.1`) publishes a GitHub **pre-release**; plain tags (`v0.5.0`) publish normal releases as today. Manual runs get the same rule from the `tag` input.
 
-- [ ] **Step 1: Mark hyphenated tags as pre-releases**
+- [x] **Step 1: Mark hyphenated tags as pre-releases**
 
 In the `gh release create` step add `--prerelease` when `$TAG` contains `-` (`PRE=""; case "$TAG" in *-*) PRE="--prerelease";; esac`, then pass `$PRE`). Update the release notes heading to say "Test build (pre-release)" in that case. Leave everything else in the workflow alone.
 
-- [ ] **Step 2: Check the workflow still parses**
+- [x] **Step 2: Check the workflow still parses**
 
 Run: `python3 -c "import yaml,sys; yaml.safe_load(open('.github/workflows/release.yml'))" && echo ok`
 Expected: `ok`
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add .github/workflows/release.yml
@@ -87,7 +95,7 @@ Do **not** push a tag. Tagging publishes a build, and the owner approves each on
     - `unpair(): void`
   - The constructor restores a saved pairing (same key `pairing`) and connects.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // session.spec.ts — provide CONNECTION with a stub { connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), state: signal('idle') }
@@ -100,21 +108,21 @@ it('run turns a failure into a red toast', ...)                  // send rejects
 it('error toasts stay 6 s, others 2.8 s', ...)                   // vi.useFakeTimers; advance 2800 → ok toast null; bad toast still set until 6000
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `cd app && npx ng test --watch=false --include src/app/session.spec.ts`
 Expected: FAIL, `session` module not found.
 
-- [ ] **Step 3: Implement `Session` in `app/src/app/session.ts`**
+- [x] **Step 3: Implement `Session` in `app/src/app/session.ts`**
 
 Move the logic as it is from `App` (`submit`, `save`, `start`, `unpair`, `run`, `say`, `toast`) into the service. `App` keeps working for now by injecting `Session` and delegating (Task 3 then removes the old template).
 
-- [ ] **Step 4: Run all app tests**
+- [x] **Step 4: Run all app tests**
 
 Run: `cd app && npx ng test --watch=false`
 Expected: PASS (all existing tests plus the new ones; `app.spec.ts` still passes).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add app/src/app/session.ts app/src/app/session.spec.ts app/src/app/app.ts
@@ -143,7 +151,7 @@ git commit -m "app: Session service owns the connection, pairing and toast"
   - `app-page-head` with `section = input.required<SectionId>()`: a 48 × 48 back button (`aria-label="Back to Home"`, navigates to `/home`) and the section title as `h1`
   - `app.config.ts`: `provideRouter(routes, withHashLocation(), withViewTransitions({ skipInitialTransition: true }))` (Task 10 adds the transition callback)
 
-- [ ] **Step 1: Write the failing route tests**
+- [x] **Step 1: Write the failing route tests**
 
 ```ts
 // app.routes.spec.ts — RouterTestingHarness with a stub Session { paired: signal(x) }
@@ -154,24 +162,24 @@ it('sends unknown paths to /home', ...)                     // '/nope' → '/hom
 it('lazy-loads each section page', ...)                     // for each HOME_GRID id: navigate to SECTIONS[id].path, the page's app-page-head h1 shows SECTIONS[id].label
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `cd app && npx ng test --watch=false --include src/app/app.routes.spec.ts`
 Expected: FAIL, `app.routes` module not found.
 
-- [ ] **Step 3: Build the routes, pages and shell**
+- [x] **Step 3: Build the routes, pages and shell**
 
 - Pages are moves, not rewrites: Stats gets today's `@case ('dash')` markup and the Boost logic; Controls gets volume, brightness, power and graphics with their logic; Settings gets Appearance (theme chips, as today until Task 9) and "Unpair this laptop" (moved off the dashboard). Media, YouTube and Clipboard wrap the existing components.
 - The pair page takes today's `!paired()` markup, scan and paste; on success it navigates to `/home`.
 - `App` template: header (title, battery, Online pill, as today), the offline notice and the toast (from `Session`), `<router-outlet />`. The old `<nav class="tabs">` stays until Task 6 replaces it with the dock; its buttons become `routerLink`s to `/home`, `/media`, `/youtube`, `/clipboard`, `/controls`.
 - `app.spec.ts`: keep the two existing behaviours (pairing screen shows "Dashy"; invalid code shows "not a valid"), now via the router and `/pair`.
 
-- [ ] **Step 4: Run all app tests and the build**
+- [x] **Step 4: Run all app tests and the build**
 
 Run: `cd app && npx ng test --watch=false && npx ng build`
 Expected: tests PASS; build succeeds with no budget errors.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add app/src
@@ -194,7 +202,7 @@ git commit -m "app: one page per section with the Angular router (hash URLs), pa
   - `export async function setBarStyle(lightBackground: boolean, plugin = SystemBars, native = Capacitor.isNativePlatform()): Promise<void>`: `SystemBarsStyle.Light` (dark icons) on light backgrounds, `SystemBarsStyle.Dark` otherwise; does nothing off-device.
   - `applyTheme` calls `setBarStyle(THEMES[id].vars['color-scheme'] === 'light')`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('asks for dark icons on a light background', ...)  // setBarStyle(true, fake, true) → fake.setStyle called with { style: SystemBarsStyle.Light }
@@ -202,19 +210,19 @@ it('asks for light icons on a dark background', ...)  // → { style: SystemBars
 it('does nothing in a browser', ...)                  // native=false → setStyle not called
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `cd app && npx ng test --watch=false --include src/app/system-bars.spec.ts`
 Expected: FAIL, module not found.
 
-- [ ] **Step 3: Implement `setBarStyle`, the config and the CSS variables**
+- [x] **Step 3: Implement `setBarStyle`, the config and the CSS variables**
 
-- [ ] **Step 4: Run tests and confirm no `env(safe-area` remains outside `:root`**
+- [x] **Step 4: Run tests and confirm no `env(safe-area` remains outside `:root`**
 
 Run: `cd app && npx ng test --watch=false && grep -rn "env(safe-area" src | grep -v "styles.scss"`
 Expected: tests PASS; grep prints nothing.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add app/capacitor.config.ts app/src
@@ -240,7 +248,7 @@ git commit -m "app: real Android system-bar sizes (Capacitor SystemBars css inse
 - Applies to: top apps (Stats), clipboard history, YouTube results, Up next and playlist (the playlist `ol` already has contain; convert it to `.scroll-area`).
 - 48 px fixes: clipboard and Up next `✕` buttons (36 → 48), `.small` buttons (42/44 → 48), Player chips (36 → 48), YouTube `.pill` buttons. "Mute laptop" fills its row.
 
-- [ ] **Step 1: Write the failing directive tests**
+- [x] **Step 1: Write the failing directive tests**
 
 ```ts
 it('fades only the bottom at the top of a long list', ...)  // scrollHeight 600, clientHeight 200, scrollTop 0 → has fade-bottom, not fade-top
@@ -249,19 +257,19 @@ it('fades only the top at the end', ...)                    // scrollTop 400 →
 it('fades nothing when everything fits', ...)               // scrollHeight 200 → neither
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `cd app && npx ng test --watch=false --include src/app/scroll-fade.spec.ts`
 Expected: FAIL, module not found.
 
-- [ ] **Step 3: Implement the directive, tokens and fixes listed above**
+- [x] **Step 3: Implement the directive, tokens and fixes listed above**
 
-- [ ] **Step 4: Run tests and the build**
+- [x] **Step 4: Run tests and the build**
 
 Run: `cd app && npx ng test --watch=false && npx ng build`
 Expected: PASS; no component over 8 kB of styles.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add app/src
@@ -284,7 +292,7 @@ git commit -m "app: one layout system (spacing tokens, 48 px targets, shared gla
   - `export function saveDock(ids: SectionId[], storage: Storage = localStorage): boolean`: false, and nothing written, if the list is invalid
   - `app-dock` (standalone): Home + the 4 sections as `routerLink`s; the active slot is the one whose path starts the current URL (Home for `/home`, none for `/settings` or `/stats`); a highlight pill moves with `transform: translateX(calc(var(--i) * 100%))` over 400 ms; `aria-current="page"` on the active slot. Sits at `bottom: calc(var(--s3) + var(--sab))`. Publishes its height as `--dock-h` on `<html>` (ResizeObserver) so pages can pad by `calc(var(--dock-h) + var(--sab) + var(--s5))`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // dock-prefs.spec.ts
@@ -297,19 +305,19 @@ it('marks the current section and moves the pill', ...) // at /youtube: that lin
 it('marks nothing for pages outside the dock', ...)    // at /settings: no aria-current
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `cd app && npx ng test --watch=false --include "src/app/dock*.spec.ts"`
 Expected: FAIL, modules not found.
 
-- [ ] **Step 3: Implement the prefs and the dock, and pad pages by `--dock-h`**
+- [x] **Step 3: Implement the prefs and the dock, and pad pages by `--dock-h`**
 
-- [ ] **Step 4: Run all tests**
+- [x] **Step 4: Run all tests**
 
 Run: `cd app && npx ng test --watch=false`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add app/src
@@ -336,7 +344,7 @@ git commit -m "app: dock with Home and four chosen sections, sliding highlight, 
   2. "Quick actions": one dashed glass tile "Add apps (coming soon)", not a button (`aria-disabled="true"`, not focusable).
   3. "Everything": `HOME_GRID` as square glass cards, 4 columns, 10 px gaps; icon in the accent colour, label below; Clipboard shows a badge with `unseenClips(...)` when > 0.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // home-util.spec.ts
@@ -350,19 +358,19 @@ it('shows the clipboard badge only when there is something new', ...)
 it('shows the coming-soon placeholder, not a button', ...)   // no <button> inside the Quick actions block
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `cd app && npx ng test --watch=false --include "src/app/**/home*.spec.ts"`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the Home page, `unseenClips` and `app-skeleton`; mark clips seen on opening Clipboard**
+- [x] **Step 3: Implement the Home page, `unseenClips` and `app-skeleton`; mark clips seen on opening Clipboard**
 
-- [ ] **Step 4: Run all tests**
+- [x] **Step 4: Run all tests**
 
 Run: `cd app && npx ng test --watch=false`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add app/src
@@ -385,7 +393,7 @@ git commit -m "app: Home launcher with stats strip, Quick Actions placeholder an
   - `export function backAction(url: string, sheetOpen: boolean): BackAction`
   - `export function installBackButton(router: Router, sheets: Sheets, app = App): void`: on Capacitor's `backButton` event runs `sheets.closeTop()`, `app.exitApp()` or `history.back()`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // back.spec.ts
@@ -399,21 +407,21 @@ it('closeTop closes the most recently opened sheet', ...)
 it('closes on Escape and on backdrop tap', ...)
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `cd app && npx ng test --watch=false --include "src/app/{sheet,back}.spec.ts"`
 Expected: FAIL.
 
-- [ ] **Step 3: Install `@capacitor/app`, implement `Sheets`, `app-sheet`, `backAction`, `installBackButton`**
+- [x] **Step 3: Install `@capacitor/app`, implement `Sheets`, `app-sheet`, `backAction`, `installBackButton`**
 
 Run: `cd app && npm install @capacitor/app@^9`
 
-- [ ] **Step 4: Run all tests**
+- [x] **Step 4: Run all tests**
 
 Run: `cd app && npx ng test --watch=false`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add app/package.json app/package-lock.json app/src
@@ -442,7 +450,7 @@ git commit -m "app: bottom sheet that locks the page behind it, and Android Back
 - Settings → Appearance: "Background" opens `app-sheet` (title "Background") as in mockup C. A row of 5 tiles: the 4 themes and the photo (or "+" when there's none). Below: "Blur behind cards" slider (always), "Darken photo (keeps text readable)" slider and a "Use colours from my photo" switch (photo only), "Remove photo" (photo only). Picking a theme tile turns `photo` off. Picking "+" opens the file input (`accept="image/*"`), resizes, stores, turns `photo` on. On error, toast the message and leave the current background unchanged.
 - Settings → Dock: "Choose 4 sections for the dock": every `SectionId` except `settings` as a switch; picking a fifth is refused with the toast "The dock holds 4. Turn one off first."; saved with `saveDock`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // bg-prefs.spec.ts
@@ -460,19 +468,19 @@ it('gives up on a grey photo', ...)                 // all #808080 → null
 it('computes WCAG contrast', ...)                   // contrast('#ffffff', '#000000') ≈ 21; contrast('#777777', '#777777') === 1
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `cd app && npx ng test --watch=false --include "src/app/{bg-prefs,photo,accent}.spec.ts"`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the modules, the backdrop, `applyPhotoTheme` and the Settings sheets**
+- [x] **Step 3: Implement the modules, the backdrop, `applyPhotoTheme` and the Settings sheets**
 
-- [ ] **Step 4: Run all tests and the build**
+- [x] **Step 4: Run all tests and the build**
 
 Run: `cd app && npx ng test --watch=false && npx ng build`
 Expected: PASS; no budget errors.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add app/src
@@ -504,7 +512,7 @@ git commit -m "app: background sheet with themes and a custom photo (blur, darke
   - Everything in this list off under `prefers-reduced-motion: reduce`.
 - `hold-button.ts` calls `tick()` when the hold completes; `player.ts` replaces `navigator.vibrate?.(8)` with `tick()`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('names only the card that was tapped', ...)          // zoomName('media','media') === 'zoom'; zoomName('youtube','media') === null; zoomName('media', null) === null
@@ -513,21 +521,21 @@ it('skips page transitions under reduced motion', ...)  // fake info.transition.
 it('detects reduced motion', ...)                       // reducedMotion(() => ({ matches: true })) === true
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `cd app && npx ng test --watch=false --include src/app/motion.spec.ts`
 Expected: FAIL.
 
-- [ ] **Step 3: Install haptics; implement `motion.ts`, `haptics.ts`, the CSS and the bindings**
+- [x] **Step 3: Install haptics; implement `motion.ts`, `haptics.ts`, the CSS and the bindings**
 
 Run: `cd app && npm install @capacitor/haptics@^9`
 
-- [ ] **Step 4: Run all tests and the build**
+- [x] **Step 4: Run all tests and the build**
 
 Run: `cd app && npx ng test --watch=false && npx ng build`
 Expected: PASS; no budget errors.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add app/package.json app/package-lock.json app/src
@@ -546,7 +554,7 @@ git commit -m "app: press, toggle, hold, page (card zoom, dock slide) and list m
 - Consumes: the fake agent (`FAKE=1 NO_BROWSER=1`, `cd agent && npx tsx src/main.ts`; token and port from `agent/config.json`), the built app (`npx ng build --configuration development`, served from `dist/app/browser` by a tiny static server inside the script), Playwright (`require('playwright')`, preinstalled).
 - Produces: a script that exits 0 when every check passes, and otherwise prints each failure as `route: check: detail` and exits 1.
 
-- [ ] **Step 1: Write the check script**
+- [x] **Step 1: Write the check script**
 
 It sets localStorage `pairing` to `{"url":"ws://127.0.0.1:<port>","token":"<token>"}` and opens each of `#/home`, `#/stats`, `#/media`, `#/youtube`, `#/clipboard`, `#/controls`, `#/settings` at 360 × 780 with `--safe-area-inset-bottom: 48px` and `--safe-area-inset-top: 32px` set on `<html>` (an emulated gesture-bar phone). On YouTube it also runs a search, so the results list exists. Checks per route:
 1. `no-overflow`: `document.scrollingElement.scrollWidth <= innerWidth`.
@@ -557,12 +565,12 @@ It sets localStorage `pairing` to `{"url":"ws://127.0.0.1:<port>","token":"<toke
 6. `list-contained`: for each `.scroll-area` that overflows, scroll it to its end, wheel 400 px over it, and check `window.scrollY` didn't change.
 7. `sheet-lock` (Settings only): open the Background sheet, wheel over the backdrop, and check `window.scrollY` didn't change.
 
-- [ ] **Step 2: Run it and fix what it finds**
+- [x] **Step 2: Run it and fix what it finds**
 
 Run: `cd agent && npm ci && cd ../app && npx ng build --configuration development && npm run check:layout`
 Expected: `all layout checks passed` and exit 0. Any failure is fixed in the owning task's files, then re-run.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add app/e2e/layout-check.mjs app/package.json

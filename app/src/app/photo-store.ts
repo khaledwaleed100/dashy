@@ -20,20 +20,35 @@ function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 }
 
+/** A write counts only once its transaction has committed: a full disk shows up as an abort after the request succeeded. */
+function committed(tx: IDBTransaction): Promise<void> {
+  return new Promise((res, rej) => {
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error ?? new Error('write failed'));
+    tx.onabort = () => rej(tx.error ?? new Error('write aborted'));
+  });
+}
+
 /** Database `dashy`, store `bg`, key `photo`. */
-export function idbPhotoStore(): PhotoStore {
+export function idbPhotoStore(factory: IDBFactory | undefined = globalThis.indexedDB): PhotoStore {
   let db: Promise<IDBDatabase> | null = null;
   const open = () => db ??= new Promise<IDBDatabase>((res, rej) => {
-    if (typeof indexedDB === 'undefined') { rej(new Error('No storage for photos on this device.')); return; }
-    const r = indexedDB.open(DB, 1);
+    if (!factory) { rej(new Error('No storage for photos on this device.')); return; }
+    const r = factory.open(DB, 1);
     r.onupgradeneeded = () => r.result.createObjectStore(STORE);
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
-  });
-  const store = async (mode: IDBTransactionMode) => (await open()).transaction(STORE, mode).objectStore(STORE);
+    r.onblocked = () => rej(new Error('Photo storage is busy.'));
+  }).catch((e) => { db = null; throw e; }); // try again next time instead of keeping the failure
+  const write = async (f: (s: IDBObjectStore) => IDBRequest) => {
+    const tx = (await open()).transaction(STORE, 'readwrite');
+    const done = committed(tx);
+    f(tx.objectStore(STORE));
+    await done;
+  };
   return {
-    get: async () => ((await req((await store('readonly')).get(ID))) as Blob | undefined) ?? null,
-    put: async (b) => { await req((await store('readwrite')).put(b, ID)); },
-    clear: async () => { await req((await store('readwrite')).delete(ID)); },
+    get: async () => ((await req((await open()).transaction(STORE, 'readonly').objectStore(STORE).get(ID))) as Blob | undefined) ?? null,
+    put: (b) => write((s) => s.put(b, ID)),
+    clear: () => write((s) => s.delete(ID)),
   };
 }

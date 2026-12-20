@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Backdrop, Backgrounds, PHOTO_STORE } from './backdrop';
 import { loadBg, saveBg, BG_DEFAULT } from './bg-prefs';
 import { memoryPhotoStore, type PhotoStore } from './photo-store';
+import { THEMES, applyTheme } from './themes';
 
 // jsdom has no image decoding or canvas: a fake 2000×1000 picture, half orange and half blue
 function stubImages(decodes = true) {
@@ -104,5 +105,27 @@ describe('Backgrounds', () => {
     expect(f.nativeElement.querySelector('img')?.getAttribute('src')).toBe('blob:photo');
     expect((f.nativeElement.querySelector('.dim') as HTMLElement).style.opacity).toBe('0.45');
     expect(html.style.getPropertyValue('--glass-blur')).toBe('40px');
+  });
+
+  it('with a chosen photo, starts in the photo theme before the photo has loaded, and shows it before its colours are ready', async () => {
+    stubImages();
+    let release!: (b: Blob) => void;
+    const slow: PhotoStore = { get: () => new Promise((r) => (release = r)), put: async () => {}, clear: async () => {} };
+    TestBed.overrideProvider(PHOTO_STORE, { useValue: slow });
+    saveBg({ ...BG_DEFAULT, photo: true });
+    applyTheme('sand');
+    const bg = TestBed.inject(Backgrounds);
+    const done = bg.init();
+    expect(html.dataset['theme']).toBe('photo');                 // no light Sand flash
+    expect(html.style.getPropertyValue('--text')).toBe('#eef6ff');
+    let decoded!: () => void;
+    const gate = new Promise<void>((r) => (decoded = r));
+    const bmp = createImageBitmap as unknown as ReturnType<typeof vi.fn>;
+    bmp.mockImplementation(async () => { await gate; return { width: 2000, height: 1000, close: () => {} }; });
+    release(new Blob(['p']));
+    await vi.waitFor(() => expect(bg.photoUrl()).toBe('blob:photo')); // shown while the colours are still being worked out
+    decoded();
+    await done;
+    expect(html.style.getPropertyValue('--mint')).not.toBe(THEMES.sand.vars['--mint']); // photo colours applied once ready
   });
 });

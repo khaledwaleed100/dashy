@@ -5,7 +5,7 @@ import { photoPixels, resizePhoto } from './photo';
 import { idbPhotoStore, type PhotoStore } from './photo-store';
 import { applyPhotoTheme, applyTheme, loadTheme, type ThemeId } from './themes';
 
-export const PHOTO_STORE = new InjectionToken<PhotoStore>('photo-store', { providedIn: 'root', factory: idbPhotoStore });
+export const PHOTO_STORE = new InjectionToken<PhotoStore>('photo-store', { providedIn: 'root', factory: () => idbPhotoStore() });
 
 const SAVE_FAILED = "Couldn't save that picture. Try again.";
 const clamp = (v: number, r: { min: number; max: number }) => Math.min(r.max, Math.max(r.min, Math.round(v)));
@@ -25,14 +25,16 @@ export class Backgrounds {
 
   /** Startup: the saved theme right away, then the photo once it has loaded from storage. */
   async init(): Promise<void> {
-    applyTheme(this._theme());
+    // with a photo chosen, start in the photo theme (light text, light bar icons) so there's no flash of the plain theme
+    if (this._prefs().photo) applyPhotoTheme(null, this._theme());
+    else applyTheme(this._theme());
     const blob = await this.store.get().catch(() => null);
-    if (blob) {
-      this.accents = await accentsOf(blob);
-      this.setUrl(blob);
-    } else if (this._prefs().photo) {
-      this.update({ photo: false }); // the photo is gone (storage cleared): back to the theme
+    if (!blob) {
+      if (this._prefs().photo) { this.update({ photo: false }); this.apply(); } // the photo is gone (storage cleared): back to the theme
+      return;
     }
+    this.setUrl(blob); // show the photo now; its colours follow once worked out
+    this.accents = await accentsOf(blob);
     this.apply();
   }
 

@@ -46,12 +46,23 @@ describe('themes', () => {
     applyPhotoTheme({ mint: '#ffb070', sky: '#88aaff' }, 'sand');
     const st = document.documentElement.style;
     expect(st.getPropertyValue('--text')).toBe(DARK['--text']);
-    expect(st.getPropertyValue('--glass')).toBe(DARK['--glass']);
+    // the photo glass from the approved mockup (option C): brighter and more see-through than plain dark glass
+    expect(st.getPropertyValue('--glass')).toBe('rgba(255, 255, 255, .14)');
+    expect(st.getPropertyValue('--glass-strong')).toBe('rgba(255, 255, 255, .24)');
+    expect(st.getPropertyValue('--glass-border')).toBe('rgba(255, 255, 255, .32)');
+    expect(st.getPropertyValue('--glass-hi')).toBe('rgba(255, 255, 255, .3)');
+    expect(st.getPropertyValue('--dim')).toBe('#e4ecf5');
+    expect(st.getPropertyValue('--track')).toBe('rgba(255, 255, 255, .22)');
+    expect(st.getPropertyValue('--tabbar')).toBe('rgba(20, 24, 40, .35)');
+    expect(document.documentElement.classList.contains('photo')).toBe(true);
     expect(st.getPropertyValue('color-scheme')).toBe('dark');
     expect(st.getPropertyValue('--mint')).toBe('#ffb070');
     expect(st.getPropertyValue('--sky-glow')).toBe('#88aaff66');
     expect(document.documentElement.dataset['theme']).toBe('photo');
     expect(loadTheme()).toBe('sand');
+    applyTheme('mint');
+    expect(document.documentElement.classList.contains('photo')).toBe(false);
+    expect(st.getPropertyValue('--glass')).toBe(DARK['--glass']);
   });
   it('applyPhotoTheme without photo colours takes the accents of the chosen theme', () => {
     applyPhotoTheme(null, 'violet');

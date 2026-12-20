@@ -1,7 +1,7 @@
-import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
-import type { Connection } from './connection';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { fitWithin, timeAgo } from './cliputil';
 import type { ClipItem } from './protocol';
+import { Session } from './session';
 
 const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
 
@@ -62,8 +62,8 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     @media (prefers-reduced-motion: reduce) { .item { animation: none; } }`,
 })
 export class ClipboardTab {
-  conn = input.required<Connection>();
-  say = output<{ text: string; bad: boolean }>();
+  private readonly session = inject(Session);
+  protected readonly conn = () => this.session.conn;
   protected readonly busy = signal(false);
   private readonly now = signal(Date.now());
 
@@ -156,5 +156,5 @@ export class ClipboardTab {
     }
   }
 
-  private tell(text: string, bad: boolean): void { this.say.emit({ text, bad }); }
+  private tell(text: string, bad: boolean): void { this.session.say(text, bad); }
 }

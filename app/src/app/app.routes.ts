@@ -1,0 +1,26 @@
+import { inject } from '@angular/core';
+import { Router, type CanMatchFn, type Routes } from '@angular/router';
+import { Session } from './session';
+
+export const pairedGuard: CanMatchFn = () => inject(Session).paired() || inject(Router).createUrlTree(['/pair']);
+export const unpairedGuard: CanMatchFn = () => !inject(Session).paired() || inject(Router).createUrlTree(['/home']);
+
+export const routes: Routes = [
+  { path: 'pair', canMatch: [unpairedGuard], loadComponent: () => import('./pages/pair.page').then((m) => m.PairPage) },
+  {
+    path: '',
+    canMatch: [pairedGuard],
+    children: [
+      { path: '', pathMatch: 'full', redirectTo: 'home' },
+      { path: 'home', loadComponent: () => import('./pages/home.page').then((m) => m.HomePage) },
+      { path: 'stats', loadComponent: () => import('./pages/stats.page').then((m) => m.StatsPage) },
+      { path: 'media', loadComponent: () => import('./pages/media.page').then((m) => m.MediaPage) },
+      { path: 'youtube', loadComponent: () => import('./pages/youtube.page').then((m) => m.YoutubePage) },
+      { path: 'clipboard', loadComponent: () => import('./pages/clipboard.page').then((m) => m.ClipboardPage) },
+      { path: 'controls', loadComponent: () => import('./pages/controls.page').then((m) => m.ControlsPage) },
+      { path: 'settings', loadComponent: () => import('./pages/settings.page').then((m) => m.SettingsPage) },
+      { path: '**', redirectTo: 'home' },
+    ],
+  },
+  { path: '**', redirectTo: 'pair' },
+];

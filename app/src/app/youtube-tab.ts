@@ -1,8 +1,8 @@
-import { Component, effect, input, output, signal, viewChild, type ElementRef } from '@angular/core';
-import type { Connection } from './connection';
+import { Component, effect, inject, signal, viewChild, type ElementRef } from '@angular/core';
 import { Fader } from './fader';
 import { fmtTime } from './playback';
 import type { QueueItem, YtResult, YtState } from './protocol';
+import { Session } from './session';
 import { throttle } from './throttle';
 import { ytInput } from './ytinput';
 
@@ -147,8 +147,8 @@ import { ytInput } from './ytinput';
     .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 8px var(--mint-glow); }`,
 })
 export class YoutubeTab {
-  conn = input.required<Connection>();
-  say = output<{ text: string; bad: boolean }>();
+  private readonly session = inject(Session);
+  protected readonly conn = () => this.session.conn;
 
   protected readonly Math = Math;
   protected readonly fmt = fmtTime;
@@ -198,7 +198,7 @@ export class YoutubeTab {
     const r = await this.cmd('yt.search', { query: i.query });
     if (r.ok) this.results.set(r.data as YtResult[]);
     this.searching.set(false);
-    if (r.ok && !(r.data as YtResult[]).length) this.say.emit({ text: 'No videos found. Try different words.', bad: true });
+    if (r.ok && !(r.data as YtResult[]).length) this.session.say('No videos found. Try different words.', true);
   }
 
   protected play(r: YtResult): void {
@@ -245,10 +245,10 @@ export class YoutubeTab {
   protected async cmd(name: string, args?: Record<string, unknown>, okText?: string): Promise<{ ok: boolean; data?: unknown }> {
     try {
       const data = await this.conn().send(name, args);
-      if (okText) this.say.emit({ text: okText, bad: false });
+      if (okText) this.session.say(okText, false);
       return { ok: true, data };
     } catch (e) {
-      this.say.emit({ text: (e as Error).message, bad: true });
+      this.session.say((e as Error).message, true);
       return { ok: false };
     }
   }

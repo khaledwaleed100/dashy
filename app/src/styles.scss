@@ -69,6 +69,23 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
 @media (prefers-reduced-motion: reduce) { .ripple { display: none; } .btn:hover { transform: none; } }
 
 /* three equal buttons in a row (also the hold buttons inside components): tighter padding so labels stay on one line */
+h2 { margin: 0 0 var(--s3); font: 600 14px/1 Barlow, sans-serif; color: var(--dim); }
+.list { padding: var(--s4) var(--s4) var(--s2); }
+.group { padding: var(--s4); display: grid; gap: var(--s2); }
+.group h2 { margin: 0; }
+.group .small { min-height: 44px; width: auto; justify-self: start; padding: 0 var(--s5); }
+.hint { margin: var(--s3) 0 0; font-size: 14px; color: var(--dim); }
+.rows { list-style: none; margin: 0; padding: 0;
+  li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); padding: var(--s3) 0; border-top: 1px solid var(--line); flex-wrap: wrap;
+    span { color: var(--dim); font-size: 15px; }
+    b { font: 500 18px/1.2 'Barlow Condensed', sans-serif; text-align: right; } }
+  li:first-child { border-top: 0; }
+  li.bar { padding-bottom: var(--s4); position: relative;
+    &::before, u { content: ''; position: absolute; left: 0; bottom: var(--s2); height: 4px; border-radius: 4px; }
+    &::before { right: 0; background: var(--track); }
+    u { width: calc(var(--w, 0) * 1%); background: linear-gradient(90deg, var(--mint), var(--sky)); transition: width .8s var(--ease); } } }
+@media (prefers-reduced-motion: reduce) { .rows u { transition: none; } }
+.pair3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
 .pair3 .btn { padding: 0 var(--s2); font-size: 15px; white-space: nowrap; }
 
 /* Floating tab bar */
@@ -76,7 +93,7 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
   display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s1); padding: var(--s2); border-radius: 28px;
   background: var(--tabbar); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5);
   box-shadow: 0 14px 40px var(--shadow), inset 0 1px 0 var(--glass-hi);
-  button { display: grid; justify-items: center; gap: 3px; padding: var(--s2) 0 6px; min-height: 54px; background: none; border: 0; border-radius: 20px; color: var(--dim); font: 600 11.5px/1 Barlow, sans-serif; cursor: pointer;
+  button, a { display: grid; text-decoration: none; justify-items: center; gap: 3px; padding: var(--s2) 0 6px; min-height: 54px; background: none; border: 0; border-radius: 20px; color: var(--dim); font: 600 11.5px/1 Barlow, sans-serif; cursor: pointer;
     transition: color .2s var(--ease), background .2s var(--ease);
     svg { width: 23px; height: 23px; fill: currentColor; }
     &.on { color: var(--text); background: var(--glass-strong); box-shadow: inset 0 1px 0 var(--glass-hi); svg { fill: var(--mint); } }

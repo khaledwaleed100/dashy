@@ -98,14 +98,15 @@ function coverAccent(src: string): Promise<string | null> {
     }`,
   styles: `
     :host { display: flex; flex-direction: column; position: relative; min-width: 0; max-width: 100%; overflow-x: clip; --acc: var(--accent, var(--mint));
-      /* fill the screen between the page head and the dock so lyrics get all leftover space: 156 px = header (72 + top inset)
-         + page head (48 + 12 gap) + the page's 24 px above the dock. On a short phone the page scrolls instead, lyrics keep 160 px. */
-      min-height: calc(100dvh - 156px - var(--sat) - var(--sab) - var(--dock-h, 80px)); }
+      /* fill the screen between the page head and the dock, from the real chrome: header (24 + 32 pill + 16, plus the top inset),
+         page head (48 + 12 gap), the dock, and the page's 24 px above it. Cover, chips, progress and transport always fit
+         above the dock on a 360 x 780 phone; lyrics take what is left and scroll in their own panel (96 px at least). */
+      min-height: calc(100dvh - var(--sat) - var(--sab) - (var(--s5) + 32px + var(--s4)) - (var(--tap) + var(--s3)) - var(--dock-h, 80px) - var(--s5)); }
     .ambient { position: fixed; inset: -10% -20% auto; height: 70vh; width: 140%; object-fit: cover; filter: blur(70px) saturate(1.5); opacity: .38; z-index: -1; pointer-events: none;
       mask-image: linear-gradient(#000 40%, transparent); animation: ambient 1s var(--ease) both; }
     @keyframes ambient { from { opacity: 0; } }
-    .stage { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--s4); padding-top: var(--s1); }
-    .art { position: relative; width: min(74vw, 320px, 30dvh); aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: linear-gradient(135deg, var(--track), var(--panel));
+    .stage { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--s2); padding-top: var(--s1); }
+    .art { position: relative; width: min(62vw, 300px, 24dvh); aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: linear-gradient(135deg, var(--track), var(--panel));
       box-shadow: 0 24px 60px -12px color-mix(in srgb, var(--acc) 55%, transparent), 0 0 0 1px #ffffff14;
       transition: transform .6s var(--ease), box-shadow .6s var(--ease); animation: artIn .7s var(--ease) both; display: grid; place-items: center; }
     .art.paused { transform: scale(.92); box-shadow: 0 12px 30px -12px color-mix(in srgb, var(--acc) 35%, transparent), 0 0 0 1px #ffffff14; }
@@ -125,7 +126,7 @@ function coverAccent(src: string): Promise<string | null> {
     .chip.on { color: var(--text); background: var(--glass-strong); border-color: color-mix(in srgb, var(--mint) 60%, transparent); }
     .chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); }
     .from { margin: 0; font-size: 13px; color: var(--dim); text-align: center; }
-    .prog { margin-top: var(--s4); }
+    .prog { margin-top: var(--s3); }
     .bar { height: 6px; border-radius: 6px; background: var(--track); overflow: hidden; }
     .bar i { display: block; height: 100%; border-radius: 6px; background: var(--acc); box-shadow: 0 0 10px color-mix(in srgb, var(--acc) 70%, transparent); transition: width .26s linear; }
     .times { display: flex; justify-content: space-between; margin-top: var(--s2); font-size: 13px; color: var(--dim); }
@@ -141,7 +142,7 @@ function coverAccent(src: string): Promise<string | null> {
     .round.main.pulse::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--blue-edge); animation: ring .8s var(--ease) both; pointer-events: none; }
     @keyframes swap { from { transform: scale(.85); } }
     @keyframes ring { from { transform: scale(1); opacity: .9; } to { transform: scale(1.7); opacity: 0; } }
-    .lyrics { flex: 1 0 160px; position: relative; contain: size; }
+    .lyrics { flex: 1 0 96px; position: relative; contain: size; }
     .scroll { position: absolute; inset: 0; overflow-y: auto; padding: var(--s6) 0; scroll-behavior: smooth; overscroll-behavior: contain; scrollbar-width: none;
       mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
     .scroll::-webkit-scrollbar { display: none; }

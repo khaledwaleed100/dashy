@@ -98,8 +98,9 @@ function coverAccent(src: string): Promise<string | null> {
     }`,
   styles: `
     :host { display: flex; flex-direction: column; position: relative; min-width: 0; max-width: 100%; overflow-x: clip; --acc: var(--accent, var(--mint));
-      /* fill the screen between header and tab bar so lyrics get all leftover space */
-      height: calc(100dvh - 176px - var(--sat) - var(--sab)); min-height: 440px; }
+      /* fill the screen between the page head and the dock so lyrics get all leftover space: 156 px = header (72 + top inset)
+         + page head (48 + 12 gap) + the page's 24 px above the dock. On a short phone the page scrolls instead, lyrics keep 160 px. */
+      min-height: calc(100dvh - 156px - var(--sat) - var(--sab) - var(--dock-h, 80px)); }
     .ambient { position: fixed; inset: -10% -20% auto; height: 70vh; width: 140%; object-fit: cover; filter: blur(70px) saturate(1.5); opacity: .38; z-index: -1; pointer-events: none;
       mask-image: linear-gradient(#000 40%, transparent); animation: ambient 1s var(--ease) both; }
     @keyframes ambient { from { opacity: 0; } }
@@ -130,18 +131,18 @@ function coverAccent(src: string): Promise<string | null> {
     .times { display: flex; justify-content: space-between; margin-top: var(--s2); font-size: 13px; color: var(--dim); }
     .idle { flex: 1; align-content: center; text-align: center; padding: var(--s5) 0; display: grid; justify-items: center; gap: var(--s2);
       svg { width: 64px; fill: var(--dim); opacity: .5; } h2 { margin: var(--s2) 0 0; font: 700 28px 'Barlow Condensed', sans-serif; } p { margin: 0; color: var(--dim); } }
-    .transport { display: flex; justify-content: center; align-items: center; gap: var(--s3); margin: var(--s3) auto; width: fit-content; max-width: 100%; padding: var(--s2) var(--s3); border-radius: 44px; }
+    .transport { display: flex; justify-content: center; align-items: center; gap: var(--s2); margin: var(--s3) auto; width: fit-content; max-width: 100%; padding: var(--s2) var(--s1); border-radius: 44px; }
     .side { width: var(--tap); min-height: var(--tap); height: var(--tap); flex: none; }
     .round.side svg { width: 22px; height: 22px; }
     .round.side.on { color: var(--acc); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 35%, transparent); }
-    .round { width: 56px; min-height: 56px; height: 56px; padding: 0; border-radius: 50%; }
+    .round { flex: none; width: 56px; min-height: 56px; height: 56px; padding: 0; border-radius: 50%; }
     .round svg { width: 26px; height: 26px; fill: currentColor; }
     .round.main { width: 72px; height: 72px; min-height: 72px; svg { width: 34px; height: 34px; } animation: swap .35s var(--ease) both; position: relative; }
     .round.main.pulse::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--blue-edge); animation: ring .8s var(--ease) both; pointer-events: none; }
     @keyframes swap { from { transform: scale(.85); } }
     @keyframes ring { from { transform: scale(1); opacity: .9; } to { transform: scale(1.7); opacity: 0; } }
-    .lyrics { flex: 1; min-height: 0; }
-    .scroll { position: relative; height: 100%; overflow-y: auto; padding: var(--s6) 0; scroll-behavior: smooth; overscroll-behavior: contain; scrollbar-width: none;
+    .lyrics { flex: 1 0 160px; position: relative; contain: size; }
+    .scroll { position: absolute; inset: 0; overflow-y: auto; padding: var(--s6) 0; scroll-behavior: smooth; overscroll-behavior: contain; scrollbar-width: none;
       mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
     .scroll::-webkit-scrollbar { display: none; }
     .scroll p { margin: 0; padding: var(--s2) 0; font: 600 24px/1.25 Barlow, sans-serif; color: var(--text); opacity: .32; transform-origin: center; transform: scale(.9); text-align: start; overflow-wrap: anywhere;

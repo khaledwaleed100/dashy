@@ -26,7 +26,8 @@
 html { background: var(--ink); }
 html, body { overflow-x: hidden; max-width: 100%; }
 html, body { overscroll-behavior-y: none; }
-html.sheet-open body { overflow: hidden; }
+/* the viewport scrolls with <html> (its overflow-x isn't visible, so body's overflow doesn't reach the viewport): lock both */
+html.sheet-open, html.sheet-open body { overflow: hidden; }
 body { margin: 0; min-height: 100dvh; color: var(--text); font: 400 16px/1.45 Barlow, system-ui, sans-serif; font-variant-numeric: tabular-nums;
   touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 /* the colour wash the glass floats over */

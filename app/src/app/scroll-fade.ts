@@ -4,6 +4,7 @@ import { DestroyRef, Directive, ElementRef, afterNextRender, inject } from '@ang
 @Directive({ selector: '.scroll-area', host: { '(scroll)': 'update()' } })
 export class ScrollFade {
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly destroyRef = inject(DestroyRef);
 
   constructor() {
     afterNextRender(() => {
@@ -13,7 +14,7 @@ export class ScrollFade {
       // items added or removed change scrollHeight without resizing the box itself
       const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => this.update());
       mo?.observe(this.el, { childList: true, subtree: true });
-      inject(DestroyRef).onDestroy(() => { ro?.disconnect(); mo?.disconnect(); });
+      this.destroyRef.onDestroy(() => { ro?.disconnect(); mo?.disconnect(); });
     });
   }
 

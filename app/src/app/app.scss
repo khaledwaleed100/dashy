@@ -12,7 +12,7 @@ h1 { margin: 0; font: 600 26px/1 Barlow, sans-serif; letter-spacing: -.01em; }
   &.online i { background: #4ade80; box-shadow: 0 0 8px #4ade8099; }
   &.reconnecting, &.connecting { color: var(--hot); i { background: var(--hot); } } }
 
-.page { padding-bottom: calc(104px + var(--sab)); }
+.page { padding-bottom: calc(var(--dock-h, 80px) + var(--sab) + var(--s5)); }
 .notice .small { min-height: var(--tap); width: auto; justify-self: start; padding: 0 var(--s5); }
 .notice { display: grid; gap: var(--s2); padding: var(--card-pad); margin-bottom: var(--gap); border-color: color-mix(in srgb, var(--hot) 55%, transparent); background: color-mix(in srgb, var(--hot) 10%, var(--glass));
   b { color: var(--hot); } span { font-size: 14px; color: var(--dim); }

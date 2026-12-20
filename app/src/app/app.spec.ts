@@ -17,7 +17,7 @@ describe('App', () => {
     const f = await open();
     expect(TestBed.inject(Router).url).toBe('/pair');
     expect(f.nativeElement.querySelector('h1')?.textContent).toContain('Dashy');
-    expect(f.nativeElement.querySelector('nav.tabs')).toBeNull();
+    expect(f.nativeElement.querySelector('app-dock')).toBeNull();
   });
 
   it('rejects an invalid pairing code', async () => {

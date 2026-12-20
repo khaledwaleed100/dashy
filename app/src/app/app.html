@@ -23,12 +23,5 @@
 </main>
 
 @if (paired()) {
-  <nav class="tabs" aria-label="Sections">
-    @for (t of tabs; track t.path) {
-      <a [routerLink]="t.path" routerLinkActive="on" ariaCurrentWhenActive="page">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="t.icon" /></svg>
-        <span>{{ t.label }}</span>
-      </a>
-    }
-  </nav>
+  <app-dock />
 }

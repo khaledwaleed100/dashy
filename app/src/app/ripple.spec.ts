@@ -30,10 +30,10 @@ describe('installRipple', () => {
     expect(document.querySelectorAll('.btn .ripple').length).toBe(1);
   });
 
-  it('ripples on the nav links too', () => {
-    document.body.innerHTML = '<nav class="tabs"><a href="#/home"><span>Home</span></a></nav>';
+  it('ripples on the dock links too', () => {
+    document.body.innerHTML = '<nav class="dock"><a href="#/home"><span>Home</span></a></nav>';
     installRipple(document);
     document.querySelector('span')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 5, clientY: 5 }));
-    expect(document.querySelectorAll('.tabs a .ripple').length).toBe(1);
+    expect(document.querySelectorAll('.dock a .ripple').length).toBe(1);
   });
 });

@@ -72,13 +72,13 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
 @media (hover: hover) {
   .btn:hover { transform: translateY(-2px); filter: brightness(1.08); }
   .btn.ghost:hover, .ghostlike .btn:hover { background: var(--glass-strong); filter: none; }
-  .tabs button:hover { color: var(--text); }
+  .dock a:hover { color: var(--text); }
 }
 
 /* Press ripple (see ripple.ts) */
-.rip, .tabs button, .tabs a { position: relative; overflow: hidden; }
+.rip, .dock a { position: relative; overflow: hidden; }
 .ripple { position: absolute; border-radius: 50%; background: #ffffff55; transform: scale(0); opacity: .6; pointer-events: none; animation: ripple .6s var(--ease) forwards; }
-.btn.ghost .ripple, .ghostlike .ripple, .tabs .ripple, .chip .ripple { background: color-mix(in srgb, var(--mint) 35%, transparent); }
+.btn.ghost .ripple, .ghostlike .ripple, .dock .ripple, .chip .ripple { background: color-mix(in srgb, var(--mint) 35%, transparent); }
 @keyframes ripple { to { transform: scale(1); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ripple { display: none; } .btn:hover { transform: none; } }
 
@@ -102,17 +102,20 @@ h2 { margin: 0 0 var(--s3); font: 600 14px/1 Barlow, sans-serif; color: var(--di
 .pair3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--grid-gap); }
 .pair3 .btn { padding: 0 var(--s2); font-size: 15px; white-space: nowrap; }
 
-/* Floating tab bar */
-.tabs { position: fixed; z-index: 3; left: var(--gap); right: var(--gap); bottom: calc(var(--gap) + var(--sab)); max-width: 536px; margin-inline: auto;
-  display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s1); padding: var(--s2); border-radius: 28px;
-  background: var(--tabbar); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5);
-  box-shadow: 0 14px 40px var(--shadow), inset 0 1px 0 var(--glass-hi);
-  button, a { display: grid; text-decoration: none; justify-items: center; gap: 3px; padding: var(--s2) 0 6px; min-height: 54px; background: none; border: 0; border-radius: 20px; color: var(--dim); font: 600 11.5px/1 Barlow, sans-serif; cursor: pointer;
-    transition: color .2s var(--ease), background .2s var(--ease);
-    svg { width: 23px; height: 23px; fill: currentColor; }
-    &.on { color: var(--text); background: var(--glass-strong); box-shadow: inset 0 1px 0 var(--glass-hi); svg { fill: var(--mint); } }
-    &:active { background: var(--glass-strong); }
+/* Dock: Home + four chosen sections, sliding highlight pill (see dock.ts) */
+.dock { position: fixed; z-index: 3; left: var(--gap); right: var(--gap); bottom: calc(var(--s3) + var(--sab)); max-width: 536px; margin-inline: auto;
+  display: grid; grid-template-columns: repeat(5, 1fr); padding: 7px; border-radius: 26px;
+  background: var(--tabbar); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(26px) saturate(1.6); backdrop-filter: blur(26px) saturate(1.6);
+  box-shadow: 0 12px 30px var(--shadow), inset 0 1px 0 var(--glass-hi);
+  .hl { position: absolute; top: 7px; bottom: 7px; left: 7px; width: calc((100% - 14px) / 5); border-radius: 20px; background: var(--glass-strong); box-shadow: inset 0 1px 0 var(--glass-hi); pointer-events: none;
+    transform: translateX(calc(var(--i, 0) * 100%)); transition: transform .4s var(--ease), opacity .2s var(--ease); &.none { opacity: 0; } }
+  a { position: relative; display: grid; align-content: center; justify-items: center; gap: 3px; min-width: var(--tap); min-height: var(--tap); padding: 7px 0 5px; text-decoration: none; border-radius: 20px; color: var(--dim); font: 600 11.5px/1 Barlow, sans-serif; cursor: pointer;
+    transition: color .2s var(--ease);
+    svg { width: 23px; height: 23px; fill: currentColor; transition: transform .25s var(--ease); }
+    &.on { color: var(--text); svg { fill: var(--mint); transform: translateY(-1px); } }
+    &:active svg { transform: scale(.85); }
     &:focus-visible { outline: 2px solid var(--mint); outline-offset: -2px; } } }
+@media (prefers-reduced-motion: reduce) { .dock .hl, .dock a, .dock a svg { transition: none; } }
 
 /* numbers from a laptop that can no longer be reached are dimmed, not trusted */
 .stale .hero, .stale .list { opacity: .45; filter: saturate(.5); transition: opacity .4s var(--ease); }

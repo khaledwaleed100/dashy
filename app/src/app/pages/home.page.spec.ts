@@ -65,14 +65,35 @@ describe('HomePage', () => {
   });
 
   it('shows the clipboard badge only when there is something new', () => {
+    localStorage.setItem('clip-seen-at-v1', '1000');
     const { f, el } = render();
     expect(el.querySelector('.badge')).toBeNull();
-    clips.set([{ id: 7, at: 1, from: 'laptop', kind: 'text', text: 'a' }, { id: 6, at: 1, from: 'phone', kind: 'text', text: 'b' }]);
+    clips.set([{ id: 1, at: 2000, from: 'laptop', kind: 'text', text: 'a' }, { id: 2, at: 1500, from: 'phone', kind: 'text', text: 'b' }]);
     f.detectChanges();
     expect(el.querySelector('.badge')!.textContent!.trim()).toBe('1');
-    localStorage.setItem('clip-seen-v1', '7');
+    localStorage.setItem('clip-seen-at-v1', '2000');
     const g = render();
     expect(g.el.querySelector('.badge')).toBeNull();
+  });
+
+  it('shows no badge on first run and writes a baseline', () => {
+    clips.set([{ id: 1, at: 1000, from: 'laptop', kind: 'text', text: 'a' }]);
+    const { el } = render();
+    expect(el.querySelector('.badge')).toBeNull();
+    expect(localStorage.getItem('clip-seen-at-v1')).toBe('1000');
+  });
+
+  it('badges a clip newer than the baseline', () => {
+    localStorage.setItem('clip-seen-at-v1', '1000');
+    clips.set([{ id: 1, at: 1001, from: 'laptop', kind: 'text', text: 'a' }]);
+    const { el } = render();
+    expect(el.querySelector('.badge')!.textContent!.trim()).toBe('1');
+  });
+
+  it('labels the strip with its values', () => {
+    st.set(stats());
+    const { el } = render();
+    expect(el.querySelector('.stats')!.getAttribute('aria-label')).toBe('Stats: CPU 34%, GPU 52%, temperature 55°');
   });
 
   it('shows the coming-soon placeholder, not a button', () => {

@@ -11,7 +11,7 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
   selector: 'app-home-page',
   imports: [RouterLink, Skeleton],
   template: `
-    <a class="stats glass" routerLink="/stats" aria-label="Open Stats">
+    <a class="stats glass" routerLink="/stats" [attr.aria-label]="label()">
       @if (cols(); as c) {
         @for (x of c; track x.label) {
           <div class="col">
@@ -69,8 +69,13 @@ export class HomePage {
   private readonly conn = inject(Session).conn;
   protected readonly ids = HOME_GRID;
   protected readonly sections = SECTIONS;
-  private readonly seen = readClipSeen();
+  private readonly seen = readClipSeen(this.conn.clips());
   protected readonly unseen = computed(() => unseenClips(this.conn.clips(), this.seen));
+
+  protected readonly label = computed(() => {
+    const c = this.cols();
+    return c ? 'Stats: ' + c.map((x) => `${x.label === 'Temp' ? 'temperature' : x.label === 'GPU temp' ? 'GPU temperature' : x.label} ${x.value}`).join(', ') : 'Stats, loading';
+  });
 
   protected readonly cols = computed(() => {
     const s = this.conn.stats();

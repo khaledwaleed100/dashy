@@ -1,8 +1,11 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
+import { Capacitor } from '@capacitor/core';
+import { installBackButton } from './back';
 import { Dock } from './dock';
 import { installRipple } from './ripple';
 import { Session } from './session';
+import { Sheets } from './sheet';
 import { applyTheme, loadTheme } from './themes';
 
 @Component({
@@ -25,6 +28,7 @@ export class App {
     applyTheme(loadTheme());
     setInterval(() => this.clock.set(Date.now()), 1000);
     installRipple(document);
+    if (Capacitor.isNativePlatform()) installBackButton(this.router, inject(Sheets));
   }
 
   protected unpair(): void {

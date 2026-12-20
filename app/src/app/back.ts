@@ -1,0 +1,21 @@
+import { App } from '@capacitor/app';
+import type { Router } from '@angular/router';
+import type { Sheets } from './sheet';
+
+export type BackAction = 'close-sheet' | 'exit' | 'back';
+
+/** What Android Back should do: close a sheet first, exit from Home or the pair screen, else go back a page. */
+export function backAction(url: string, sheetOpen: boolean): BackAction {
+  if (sheetOpen) return 'close-sheet';
+  const path = url.split(/[?#]/)[0];
+  return path === '/home' || path === '/pair' || path === '/' || path === '' ? 'exit' : 'back';
+}
+
+export function installBackButton(router: Router, sheets: Sheets, app: Pick<typeof App, 'addListener' | 'exitApp'> = App): void {
+  void app.addListener('backButton', () => {
+    const action = backAction(router.url, sheets.openCount() > 0);
+    if (action === 'close-sheet') sheets.closeTop();
+    else if (action === 'exit') void app.exitApp();
+    else history.back();
+  });
+}

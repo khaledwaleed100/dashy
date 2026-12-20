@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { Dock } from './dock';
+import { DockSlots } from './dock-prefs';
 
 @Component({ template: '' })
 class Blank {}
@@ -42,5 +43,15 @@ describe('Dock', () => {
       const el = await at(u);
       expect(el.querySelector('[aria-current]')).toBeNull();
     }
+  });
+  it('re-renders its links after DockSlots.set without a reload', async () => {
+    const fx = TestBed.createComponent(Dock);
+    await TestBed.inject(Router).navigateByUrl('/home');
+    fx.detectChanges();
+    const labels = () => [...(fx.nativeElement as HTMLElement).querySelectorAll('a')].map((a) => a.textContent!.trim());
+    expect(labels()[1]).toBe('Media');
+    expect(TestBed.inject(DockSlots).set(['stats', 'media', 'clipboard', 'controls'])).toBe(true);
+    fx.detectChanges();
+    expect(labels()).toEqual(['Home', 'Stats', 'Media', 'Clipboard', 'Controls']);
   });
 });

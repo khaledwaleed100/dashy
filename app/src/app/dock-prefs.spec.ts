@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { DOCK_DEFAULT, loadDock, saveDock } from './dock-prefs';
+import { TestBed } from '@angular/core/testing';
+import { DOCK_DEFAULT, DockSlots, loadDock, saveDock } from './dock-prefs';
 import type { SectionId } from './sections';
 
 describe('dock prefs', () => {
@@ -31,5 +32,21 @@ describe('dock prefs', () => {
     }
     localStorage.setItem('dock-v1', 'not json');
     expect(loadDock()).toEqual(DOCK_DEFAULT);
+  });
+
+  describe('DockSlots', () => {
+    it('set with a valid list updates slots and storage', () => {
+      const d = TestBed.inject(DockSlots);
+      const ids: SectionId[] = ['stats', 'media', 'clipboard', 'controls'];
+      expect(d.set(ids)).toBe(true);
+      expect(d.slots()).toEqual(ids);
+      expect(loadDock()).toEqual(ids);
+    });
+    it('set with an invalid list returns false and changes nothing', () => {
+      const d = TestBed.inject(DockSlots);
+      expect(d.set(['media', 'media', 'clipboard', 'controls'])).toBe(false);
+      expect(d.slots()).toEqual(DOCK_DEFAULT);
+      expect(localStorage.getItem('dock-v1')).toBeNull();
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { Component, ElementRef, OnDestroy, afterNextRender, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
-import { loadDock } from './dock-prefs';
+import { DockSlots } from './dock-prefs';
 import { SECTIONS } from './sections';
 
 const HOME_ICON = 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z';
@@ -8,7 +8,6 @@ const HOME_ICON = 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z';
 @Component({
   selector: 'app-dock',
   imports: [RouterLink],
-  host: { '(window:storage)': 'reload()' },
   template: `
     <nav class="dock" aria-label="Sections">
       <span class="hl" [class.none]="active() < 0" [style.--i]="Math.max(active(), 0)" aria-hidden="true"></span>
@@ -25,7 +24,7 @@ export class Dock implements OnDestroy {
   private readonly router = inject(Router);
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly url = signal(this.router.url);
-  private readonly ids = signal(loadDock());
+  private readonly ids = inject(DockSlots).slots;
   protected readonly slots = computed(() => [
     { path: '/home', label: 'Home', icon: HOME_ICON },
     ...this.ids().map((id) => SECTIONS[id]),
@@ -47,8 +46,6 @@ export class Dock implements OnDestroy {
       this.ro.observe(nav);
     });
   }
-
-  protected reload(): void { this.ids.set(loadDock()); }
 
   ngOnDestroy(): void {
     this.sub.unsubscribe();

@@ -1,16 +1,16 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 import { Capacitor } from '@capacitor/core';
+import { Backdrop, Backgrounds } from './backdrop';
 import { installBackButton } from './back';
 import { Dock } from './dock';
 import { installRipple } from './ripple';
 import { Session } from './session';
 import { Sheets } from './sheet';
-import { applyTheme, loadTheme } from './themes';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, Dock],
+  imports: [RouterOutlet, Dock, Backdrop],
   styleUrl: './app.scss',
   templateUrl: './app.html',
 })
@@ -25,7 +25,7 @@ export class App {
   protected readonly offline = computed(() => (this.conn.state() === 'reconnecting' || this.conn.state() === 'connecting') && this.clock() - this.conn.offlineSince() > 4000);
 
   constructor() {
-    applyTheme(loadTheme());
+    void inject(Backgrounds).init(); // the saved theme now; the photo, if chosen, once it has loaded
     setInterval(() => this.clock.set(Date.now()), 1000);
     installRipple(document);
     if (Capacitor.isNativePlatform()) installBackButton(this.router, inject(Sheets));

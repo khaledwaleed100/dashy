@@ -4,7 +4,7 @@ export type ThemeId = 'sand' | 'mint' | 'violet' | 'ice';
 
 // Every theme sets every variable (below), so switching can never leave a value from the previous theme behind.
 // --mint / --sky are the primary and secondary accents (names kept from the first theme).
-const DARK = {
+export const DARK: Record<string, string> = {
   'color-scheme': 'dark',
   '--text': '#eef6ff', '--dim': '#94a8c0', '--hot': '#fb923c', '--alert': '#fb7185',
   '--glass': 'rgba(255, 255, 255, .06)', '--glass-strong': 'rgba(255, 255, 255, .10)', '--glass-border': 'rgba(255, 255, 255, .14)', '--glass-hi': 'rgba(255, 255, 255, .10)',
@@ -53,4 +53,19 @@ export function applyTheme(id: ThemeId): void {
   localStorage.setItem(KEY, id);
   // fire and forget: never blocks or breaks tests / the web build
   void setBarStyle(THEMES[id].vars['color-scheme'] === 'light').catch(() => {});
+}
+
+/**
+ * A custom photo behind the glass: light (dark-theme) text and glass, accents from the photo
+ * or from the chosen theme. Doesn't change the saved theme, so turning the photo off brings it back.
+ */
+export function applyPhotoTheme(accents: { mint: string; sky: string } | null, base: ThemeId): void {
+  const { mint, sky } = accents ?? { mint: THEMES[base].vars['--mint'], sky: THEMES[base].vars['--sky'] };
+  const vars: Record<string, string> = { ...THEMES[base].vars, ...DARK, '--ink': '#000000',
+    '--mint': mint, '--mint-glow': mint + '66', '--sky': sky, '--sky-glow': sky + '66' };
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+  root.dataset['theme'] = 'photo';
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#000000');
+  void setBarStyle(false).catch(() => {});
 }

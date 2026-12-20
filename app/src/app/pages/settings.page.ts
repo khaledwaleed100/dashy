@@ -1,46 +1,144 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { Backgrounds } from '../backdrop';
+import { BLUR_RANGE, DARKEN_RANGE } from '../bg-prefs';
+import { DockSlots } from '../dock-prefs';
 import { PageHead } from '../page-head';
+import { SECTIONS, type SectionId } from '../sections';
 import { Session } from '../session';
-import { THEMES, applyTheme, loadTheme, type ThemeId } from '../themes';
+import { Sheet } from '../sheet';
+import { THEMES, type ThemeId } from '../themes';
+
+const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.max - r.min)) * 100;
 
 @Component({
   selector: 'app-settings-page',
-  imports: [PageHead],
+  imports: [PageHead, Sheet],
   template: `
     <app-page-head section="settings" />
     <section class="glass group">
       <h2>Appearance</h2>
-      <div class="themes" role="radiogroup" aria-label="Theme">
+      <button class="btn ghost rip bgbtn" (click)="bgOpen.set(true)"><span>Background</span><small>{{ current() }}</small></button>
+    </section>
+
+    <section class="glass group">
+      <h2>Dock</h2>
+      <p class="hint lead">Choose 4 sections for the dock</p>
+      @for (id of dockIds; track id) {
+        <button class="switch" role="switch" [attr.aria-checked]="picked().includes(id)" (click)="toggleDock(id)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sections[id].icon" /></svg>
+          <span>{{ sections[id].label }}</span><i class="knob"></i>
+        </button>
+      }
+      @if (picked().includes(null)) { <p class="hint lead" role="status">Turn on one more to update the dock.</p> }
+    </section>
+
+    <button class="btn ghost unpair" (click)="unpair()">Unpair this laptop</button>
+
+    <app-sheet [(open)]="bgOpen" title="Background">
+      <div class="bgs" role="radiogroup" aria-label="Background">
         @for (id of themeIds; track id) {
-          <button class="rip chip" role="radio" [attr.aria-checked]="theme() === id" [class.on]="theme() === id" (click)="setTheme(id)">
-            <i [style.background]="themes[id].vars['--mint']"></i><i [style.background]="themes[id].vars['--sky']"></i>
-            <span>{{ themes[id].name }}</span>
-          </button>
+          <button role="radio" [attr.aria-checked]="!photoOn() && bg.theme() === id" [attr.aria-label]="themes[id].name"
+            [class.on]="!photoOn() && bg.theme() === id" [style.background]="tile(id)" (click)="bg.pickTheme(id)"></button>
+        }
+        @if (bg.photoUrl(); as url) {
+          <button role="radio" [attr.aria-checked]="photoOn()" aria-label="Your photo" [class.on]="photoOn()" (click)="bg.usePhoto()"><img [src]="url" alt="" /></button>
+        } @else {
+          <button class="addp" aria-label="Add a photo" [disabled]="busy()" (click)="file.click()">{{ busy() ? '…' : '+' }}</button>
         }
       </div>
-    </section>
-    <button class="btn ghost unpair" (click)="unpair()">Unpair this laptop</button>`,
+      <input #file type="file" accept="image/*" hidden (change)="onFile($event)" />
+
+      <label class="slider"><span>Blur behind cards</span>
+        <input type="range" [min]="blur.min" [max]="blur.max" [value]="bg.prefs().blur" [style.--p]="fill(bg.prefs().blur, blur)" (input)="bg.setBlur(num($event))" />
+      </label>
+      @if (photoOn()) {
+        <label class="slider"><span>Darken photo (keeps text readable)</span>
+          <input type="range" [min]="darken.min" [max]="darken.max" [value]="bg.prefs().darken" [style.--p]="fill(bg.prefs().darken, darken)" (input)="bg.setDarken(num($event))" />
+        </label>
+        <button class="switch" role="switch" [attr.aria-checked]="bg.prefs().photoAccents" (click)="bg.setPhotoAccents(!bg.prefs().photoAccents)">
+          <span>Use colours from my photo</span><i class="knob"></i>
+        </button>
+        <div class="photo-acts">
+          <button class="btn ghost small" [disabled]="busy()" (click)="file.click()">Choose another photo</button>
+          <button class="btn ghost small" [disabled]="busy()" (click)="bg.removePhoto()">Remove photo</button>
+        </div>
+      }
+    </app-sheet>`,
   styles: `
     :host { display: block; }
     .unpair { margin-top: var(--s5); }
-    .themes { display: grid; gap: var(--grid-gap);
-      .chip { display: flex; align-items: center; gap: var(--s2); min-height: 50px; padding: 0 var(--s4); border-radius: 16px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--text); font: 600 16px Barlow, sans-serif; cursor: pointer;
-        transition: border-color .2s var(--ease), transform .18s var(--ease), background .2s var(--ease);
-        i { width: 14px; height: 14px; border-radius: 50%; } span { margin-left: var(--s2); }
-        &:active { transform: scale(.98); }
-        &.on { border-color: color-mix(in srgb, var(--mint) 70%, transparent); background: var(--glass-strong); }
-        &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } } }
-    @media (hover: hover) { .themes .chip:hover { background: var(--glass-strong); } }`,
+    .lead { margin: 0; }
+    .bgbtn { display: flex; justify-content: space-between; align-items: center; padding: 0 var(--s4);
+      small { color: var(--dim); font-weight: 400; font-size: 14px; } }
+    .switch svg { width: 22px; height: 22px; fill: currentColor; opacity: .8; flex: none; }
+    .bgs { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s2); margin-bottom: var(--s2);
+      button { aspect-ratio: 9 / 14; min-height: var(--tap); border-radius: 12px; border: 2px solid transparent; padding: 0; overflow: hidden; cursor: pointer; color: var(--text);
+        transition: transform .18s var(--ease), border-color .2s var(--ease);
+        &:active { transform: scale(.92); }
+        &.on { border-color: var(--mint); box-shadow: 0 4px 14px var(--shadow); }
+        &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } }
+      img { display: block; width: 100%; height: 100%; object-fit: cover; }
+      .addp { background: var(--glass); border: 1.5px dashed var(--glass-border); font-size: 22px; } }
+    .slider { margin-top: var(--s2); }
+    .photo-acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3);
+      .small { min-height: var(--tap); width: auto; padding: 0 var(--s4); } }
+    @media (prefers-reduced-motion: reduce) { .bgs button { transition: none; } }`,
 })
 export class SettingsPage {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
+  private readonly dock = inject(DockSlots);
+  protected readonly bg = inject(Backgrounds);
   protected readonly themeIds = Object.keys(THEMES) as ThemeId[];
   protected readonly themes = THEMES;
-  protected readonly theme = signal<ThemeId>(loadTheme());
+  protected readonly sections = SECTIONS;
+  protected readonly dockIds = (Object.keys(SECTIONS) as SectionId[]).filter((id) => id !== 'settings');
+  protected readonly blur = BLUR_RANGE;
+  protected readonly darken = DARKEN_RANGE;
+  protected readonly bgOpen = signal(false);
+  protected readonly busy = signal(false);
+  protected readonly photoOn = computed(() => this.bg.prefs().photo && !!this.bg.photoUrl());
+  protected readonly current = computed(() => (this.photoOn() ? 'Your photo' : THEMES[this.bg.theme()].name));
+  // the dock's four slots; a slot turned off stays empty (null) until another section fills it, then the dock updates
+  protected readonly picked = signal<(SectionId | null)[]>([...this.dock.slots()]);
 
-  protected setTheme(id: ThemeId): void { this.theme.set(id); applyTheme(id); }
+  protected tile(id: ThemeId): string {
+    const v = THEMES[id].vars;
+    return `linear-gradient(160deg, ${v['--mint']}, ${v['--ink']})`;
+  }
+
+  protected fill(v: number, r: { min: number; max: number }): string { return String(pct(v, r)); }
+  protected num(e: Event): number { return Number((e.target as HTMLInputElement).value); }
+
+  protected async onFile(e: Event): Promise<void> {
+    const input = e.target as HTMLInputElement;
+    const f = input.files?.[0];
+    input.value = ''; // the same file can be picked again
+    if (!f) return;
+    this.busy.set(true);
+    try {
+      await this.bg.addPhoto(f);
+    } catch (err) {
+      this.session.say((err as Error).message, true);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected toggleDock(id: SectionId): void {
+    const slots = [...this.picked()];
+    const at = slots.indexOf(id);
+    if (at >= 0) {
+      slots[at] = null;
+    } else {
+      const hole = slots.indexOf(null);
+      if (hole < 0) { this.session.say('The dock holds 4. Turn one off first.'); return; }
+      slots[hole] = id;
+    }
+    this.picked.set(slots);
+    if (!slots.includes(null)) this.dock.set(slots as SectionId[]);
+  }
 
   protected unpair(): void {
     this.session.unpair();

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { THEMES, applyTheme, loadTheme } from './themes';
+import { DARK, THEMES, applyPhotoTheme, applyTheme, loadTheme } from './themes';
 
 describe('themes', () => {
   beforeEach(() => { localStorage.clear(); document.documentElement.removeAttribute('style'); });
@@ -39,5 +39,23 @@ describe('themes', () => {
     expect(v['color-scheme']).toBe('light');
     expect(v['--text']).toBe('#2a211a');
     expect(v['--ink']).toBe('#e8ddd0');
+  });
+
+  it('applyPhotoTheme uses light text over the photo, accents from the photo, and keeps the saved theme', () => {
+    applyTheme('sand');
+    applyPhotoTheme({ mint: '#ffb070', sky: '#88aaff' }, 'sand');
+    const st = document.documentElement.style;
+    expect(st.getPropertyValue('--text')).toBe(DARK['--text']);
+    expect(st.getPropertyValue('--glass')).toBe(DARK['--glass']);
+    expect(st.getPropertyValue('color-scheme')).toBe('dark');
+    expect(st.getPropertyValue('--mint')).toBe('#ffb070');
+    expect(st.getPropertyValue('--sky-glow')).toBe('#88aaff66');
+    expect(document.documentElement.dataset['theme']).toBe('photo');
+    expect(loadTheme()).toBe('sand');
+  });
+  it('applyPhotoTheme without photo colours takes the accents of the chosen theme', () => {
+    applyPhotoTheme(null, 'violet');
+    expect(document.documentElement.style.getPropertyValue('--mint')).toBe(THEMES.violet.vars['--mint']);
+    expect(document.documentElement.style.getPropertyValue('--sky')).toBe(THEMES.violet.vars['--sky']);
   });
 });

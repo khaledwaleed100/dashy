@@ -1,6 +1,5 @@
-import { Component, computed, effect, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ClipboardTab } from './clipboard-tab';
-import { Connection } from './connection';
 import { Fader } from './fader';
 import { Player, type Transport } from './player';
 import { YoutubeTab } from './youtube-tab';
@@ -9,13 +8,12 @@ import { THEMES, applyTheme, loadTheme, type ThemeId } from './themes';
 import { HoldButton } from './hold-button';
 import { throttle } from './throttle';
 import { bytes, pct, rate } from './format';
-import { parsePairing } from './pairing';
+import { Session } from './session';
 import { Rings } from './rings';
 import { canScan, scanPairing } from './scan';
 import { statusOf } from './status';
 import { Trace } from './trace';
 
-const KEY = 'pairing';
 export type Tab = 'dash' | 'media' | 'controls' | 'youtube' | 'clipboard';
 
 @Component({
@@ -25,9 +23,10 @@ export type Tab = 'dash' | 'media' | 'controls' | 'youtube' | 'clipboard';
   templateUrl: './app.html',
 })
 export class App {
-  protected readonly conn = new Connection();
-  protected readonly paired = signal(false);
-  protected readonly error = signal('');
+  private readonly session = inject(Session);
+  protected readonly conn = this.session.conn;
+  protected readonly paired = this.session.paired;
+  protected readonly error = this.session.error;
   protected readonly tab = signal<Tab>('dash');
   protected readonly tabs: { id: Tab; label: string; icon: string }[] = [
     { id: 'dash', label: 'Dashboard', icon: 'M4 13h6V4H4v9zm0 7h6v-5H4v5zm8 0h8v-9h-8v9zm0-16v5h8V4h-8z' },
@@ -57,8 +56,7 @@ export class App {
   protected readonly volume = signal(50);
   protected readonly muted = signal(false);
   protected readonly brightness = signal<number | null>(null);
-  protected readonly notice = signal<{ text: string; bad: boolean } | null>(null);
-  private noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  protected readonly notice = this.session.notice;
   private readonly sendVolume = throttle((n: number) => this.run('volume.set', { level: n }), 100);
   private readonly sendBrightness = throttle((n: number) => this.run('brightness.set', { level: n }), 100);
 
@@ -68,20 +66,16 @@ export class App {
     installRipple(document);
     // Read the real volume/brightness whenever we (re)connect or open the controls tab.
     effect(() => { if (this.conn.state() === 'online' && this.tab() === 'controls') void this.refresh(); });
-    const saved = parsePairing(localStorage.getItem(KEY) ?? '');
-    if (saved) this.start(saved);
   }
 
   protected submit(text: string): void {
-    const p = parsePairing(text.trim());
-    if (!p) { this.error.set('That is not a valid pairing code.'); return; }
-    this.save(p);
+    this.session.pairFromText(text);
   }
 
   protected async scan(): Promise<void> {
     const p = await scanPairing();
     if (!p) { this.error.set('Could not read a pairing QR code.'); return; }
-    this.save(p);
+    this.session.pairWith(p);
   }
 
   protected setVolume(n: number): void { this.volume.set(n); this.sendVolume(n); }
@@ -136,38 +130,13 @@ export class App {
     this.volume.set(c.volume); this.muted.set(c.muted); this.brightness.set(c.brightness);
   }
 
-  // Failures become a plain on-screen message; callers only see ok / data.
-  private async run(cmd: string, args?: Record<string, unknown>, timeoutMs?: number): Promise<{ ok: boolean; data?: unknown }> {
-    try {
-      return { ok: true, data: await this.conn.send(cmd, args, timeoutMs) };
-    } catch (e) {
-      this.say((e as Error).message, true);
-      return { ok: false };
-    }
+  private run(cmd: string, args?: Record<string, unknown>, timeoutMs?: number): Promise<{ ok: boolean; data?: unknown }> {
+    return this.session.run(cmd, args, timeoutMs);
   }
 
   protected toast(e: { text: string; bad: boolean }): void { this.say(e.text, e.bad); }
 
-  private say(text: string, bad = false): void {
-    this.notice.set({ text, bad });
-    if (this.noticeTimer) clearTimeout(this.noticeTimer);
-    this.noticeTimer = setTimeout(() => this.notice.set(null), bad ? 6000 : 2800); // errors stay long enough to read
-  }
+  private say(text: string, bad = false): void { this.session.say(text, bad); }
 
-  protected unpair(): void {
-    this.conn.disconnect();
-    localStorage.removeItem(KEY);
-    this.paired.set(false);
-  }
-
-  private save(p: { url: string; token: string }): void {
-    localStorage.setItem(KEY, JSON.stringify(p));
-    this.start(p);
-  }
-
-  private start(p: { url: string; token: string }): void {
-    this.error.set('');
-    this.paired.set(true);
-    this.conn.connect(p);
-  }
+  protected unpair(): void { this.session.unpair(); }
 }

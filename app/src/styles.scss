@@ -39,16 +39,14 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
 .glass { background: var(--glass); border: 1px solid var(--glass-border); border-radius: 24px;
   -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
   box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); }
-.glass + .glass, .glass + .btn, .btn + .glass { margin-top: var(--s3); }
+.glass + .glass, .glass + .btn, .btn + .glass { margin-top: var(--gap); }
 
 /* Lists that scroll inside their card, never the page. scroll-fade.ts adds fade-top / fade-bottom while there is more that way. */
 .scroll-area { max-height: var(--scroll-max, 52dvh); overflow-y: auto; overscroll-behavior: contain; }
-.scroll-area.fade-top, .scroll-area.fade-bottom {
-  --fade-t: 0px; --fade-b: 0px;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-t), #000 calc(100% - var(--fade-b)), transparent);
-  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-t), #000 calc(100% - var(--fade-b)), transparent); }
-.scroll-area.fade-top { --fade-t: 28px; }
-.scroll-area.fade-bottom { --fade-b: 28px; }
+/* Overlay fades (not a mask, which would flatten the glass cards inside): sticky gradients at the edges. */
+.scroll-area.fade-top::before, .scroll-area.fade-bottom::after { content: ''; display: block; position: sticky; z-index: 1; height: 28px; pointer-events: none; }
+.scroll-area.fade-top::before { top: 0; margin-bottom: -28px; background: linear-gradient(to bottom, var(--ink), transparent); }
+.scroll-area.fade-bottom::after { bottom: 0; margin-top: -28px; background: linear-gradient(to top, var(--ink), transparent); }
 
 /* Primary: a quiet tinted gradient with a soft glow. Ghost: plain glass. */
 .btn {
@@ -86,8 +84,8 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
 
 /* three equal buttons in a row (also the hold buttons inside components): tighter padding so labels stay on one line */
 h2 { margin: 0 0 var(--s3); font: 600 14px/1 Barlow, sans-serif; color: var(--dim); }
-.list { padding: var(--s4) var(--s4) var(--s2); }
-.group { padding: var(--s4); display: grid; gap: var(--s2); }
+.list { padding: var(--card-pad) var(--card-pad) var(--s2); }
+.group { padding: var(--card-pad); display: grid; gap: var(--s2); }
 .group h2 { margin: 0; }
 .group .small { min-height: var(--tap); width: auto; justify-self: start; padding: 0 var(--s5); }
 .hint { margin: var(--s3) 0 0; font-size: 14px; color: var(--dim); }
@@ -101,11 +99,11 @@ h2 { margin: 0 0 var(--s3); font: 600 14px/1 Barlow, sans-serif; color: var(--di
     &::before { right: 0; background: var(--track); }
     u { width: calc(var(--w, 0) * 1%); background: linear-gradient(90deg, var(--mint), var(--sky)); transition: width .8s var(--ease); } } }
 @media (prefers-reduced-motion: reduce) { .rows u { transition: none; } }
-.pair3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
+.pair3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--grid-gap); }
 .pair3 .btn { padding: 0 var(--s2); font-size: 15px; white-space: nowrap; }
 
 /* Floating tab bar */
-.tabs { position: fixed; z-index: 3; left: var(--s3); right: var(--s3); bottom: calc(var(--s3) + var(--sab)); max-width: 536px; margin-inline: auto;
+.tabs { position: fixed; z-index: 3; left: var(--gap); right: var(--gap); bottom: calc(var(--gap) + var(--sab)); max-width: 536px; margin-inline: auto;
   display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s1); padding: var(--s2); border-radius: 28px;
   background: var(--tabbar); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5);
   box-shadow: 0 14px 40px var(--shadow), inset 0 1px 0 var(--glass-hi);

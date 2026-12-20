@@ -24,7 +24,7 @@ import { THEMES, applyTheme, loadTheme, type ThemeId } from '../themes';
   styles: `
     :host { display: block; }
     .unpair { margin-top: var(--s5); }
-    .themes { display: grid; gap: var(--s2);
+    .themes { display: grid; gap: var(--grid-gap);
       .chip { display: flex; align-items: center; gap: var(--s2); min-height: 50px; padding: 0 var(--s4); border-radius: 16px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--text); font: 600 16px Barlow, sans-serif; cursor: pointer;
         transition: border-color .2s var(--ease), transform .18s var(--ease), background .2s var(--ease);
         i { width: 14px; height: 14px; border-radius: 50%; } span { margin-left: var(--s2); }

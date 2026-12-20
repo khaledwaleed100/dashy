@@ -22,7 +22,7 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     </section>
 
     <h2>On your laptop's clipboard</h2>
-    <div class="scroll-area">
+    <div class="scroll-area clips">
     @for (it of conn().clips(); track it.id) {
       <article class="item glass">
         <header>
@@ -43,15 +43,16 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     </div>`,
   styles: `
     :host { display: block; }
-    .send { display: grid; gap: var(--s3); padding: var(--s4); }
+    .send { display: grid; gap: var(--gap); padding: var(--card-pad); }
+    .clips { padding: var(--s2) var(--s2) var(--s5); margin: calc(var(--s2) * -1) calc(var(--s2) * -1) 0; } /* room for the card shadows inside the scroll box */
     textarea { width: 100%; padding: var(--s4); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; font: 400 16px/1.4 Barlow, sans-serif; resize: vertical; min-height: 84px; }
     textarea:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 15%, transparent); }
-    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
     .actions .btn { padding: 0 var(--s3); white-space: nowrap; }
     .hint, .empty { margin: 0; font-size: 14px; color: var(--dim); }
     .empty { margin-top: var(--s4); }
     h2 { margin: var(--s5) 0 0; font: 600 15px/1 Barlow, sans-serif; color: var(--dim); }
-    .item { margin-top: var(--s3); padding: var(--s4); display: grid; gap: var(--s3); animation: in .35s var(--ease) both; }
+    .item { margin-top: var(--gap); padding: var(--card-pad); display: grid; gap: var(--gap); animation: in .35s var(--ease) both; }
     @keyframes in { from { opacity: 0; transform: translateY(8px); } }
     header { display: flex; align-items: center; gap: var(--s2); font-size: 13px; color: var(--dim); }
     .who { padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--mint-text); }

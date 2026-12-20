@@ -14,6 +14,6 @@ h1 { margin: 0; font: 600 26px/1 Barlow, sans-serif; letter-spacing: -.01em; }
 
 .page { padding-bottom: calc(104px + var(--sab)); }
 .notice .small { min-height: var(--tap); width: auto; justify-self: start; padding: 0 var(--s5); }
-.notice { display: grid; gap: var(--s2); padding: var(--s4); margin-bottom: var(--s3); border-color: color-mix(in srgb, var(--hot) 55%, transparent); background: color-mix(in srgb, var(--hot) 10%, var(--glass));
+.notice { display: grid; gap: var(--s2); padding: var(--card-pad); margin-bottom: var(--gap); border-color: color-mix(in srgb, var(--hot) 55%, transparent); background: color-mix(in srgb, var(--hot) 10%, var(--glass));
   b { color: var(--hot); } span { font-size: 14px; color: var(--dim); }
   .acts { display: flex; gap: var(--s2); margin-top: var(--s1); } .small { padding: 0 var(--s4); } }

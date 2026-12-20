@@ -90,11 +90,11 @@ import { ytInput } from './ytinput';
     </section>`,
   styles: `
     :host { display: block; }
-    .search { display: grid; grid-template-columns: 1fr auto; gap: var(--s3); }
+    .search { display: grid; grid-template-columns: 1fr auto; gap: var(--gap); }
     .search input { min-width: 0; height: 52px; padding: 0 var(--s4); border-radius: 16px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: 400 16px Barlow, sans-serif; }
     .search input:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 15%, transparent); }
     .search .btn { width: auto; min-width: 110px; }
-    .remote { margin-top: var(--s4); padding: var(--s4); display: grid; gap: var(--s4); }
+    .remote { margin-top: var(--gap); padding: var(--card-pad); display: grid; gap: var(--s4); }
     .label { margin: 0; font-size: 14px; color: var(--dim); display: flex; gap: var(--s2); align-items: center; }
     .ad { padding: 1px 8px; border-radius: 99px; background: var(--hot); color: #000; font-weight: 600; font-size: 12px; }
     h2 { margin: 0; font: 700 24px/1.15 'Barlow Condensed', sans-serif; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -103,15 +103,15 @@ import { ytInput } from './ytinput';
     .round svg { width: 26px; height: 26px; fill: currentColor; }
     .round small { position: absolute; font: 700 9px 'Barlow Condensed', sans-serif; top: 50%; left: 50%; transform: translate(-50%, -38%); }
     .round.main { width: 72px; height: 72px; min-height: 72px; } .round.main svg { width: 32px; height: 32px; }
-    .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
+    .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--grid-gap); }
     .trio .btn { min-height: var(--tap); padding: 0 var(--s2); font-size: 14px; }
-    .results { margin: var(--s4) 0 0; padding: 0 var(--s3); }
+    .results { margin: var(--gap) 0 0; padding: 0 var(--card-pad); }
     .results ul { list-style: none; margin: 0; padding: 0; }
     .results li:first-child .row { border-top: 0; }
     .qa { display: flex; gap: var(--s2); padding: 0 0 var(--s3) calc(124px + var(--s3)); }
     .pill { min-height: var(--tap); min-width: var(--tap); padding: 0 var(--s3); border-radius: 99px; background: var(--glass-strong); border: 1px solid var(--glass-border); color: var(--text); font: 600 13px Barlow, sans-serif; cursor: pointer; }
     .pill:focus-visible { outline: 2px solid var(--mint); }
-    .upnext { margin-top: var(--s4); padding: var(--s3) var(--s3) var(--s1); }
+    .upnext { margin-top: var(--gap); padding: var(--card-pad) var(--card-pad) var(--s2); }
     .upnext h3 { margin: 0; padding: var(--s1) var(--s1) var(--s2); display: flex; align-items: baseline; gap: var(--s2); font: 600 15px/1.2 Barlow, sans-serif; color: var(--dim); }
     .upnext h3 small { flex: 1; font-weight: 400; font-size: 13px; }
     .upnext h3 .link { padding: 0 var(--s2); font-size: 14px; }
@@ -143,7 +143,7 @@ import { ytInput } from './ytinput';
     @media (hover: hover) { .q:hover { background: var(--panel); } }
     em { font-style: normal; font-size: 12px; color: var(--mint-text); border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; justify-self: start; }
     .hint { margin: var(--s3) 0 0; font-size: 14px; color: var(--dim); }
-    .account { margin-top: var(--s4); padding: var(--s4); display: grid; gap: var(--s3); justify-items: start; }
+    .account { margin-top: var(--gap); padding: var(--card-pad); display: grid; gap: var(--s3); justify-items: start; }
     .account p { margin: 0; display: flex; align-items: center; gap: var(--s2); }
     .account .btn:not(.small) { justify-self: stretch; } .account .small { width: auto; min-height: var(--tap); padding: 0 var(--s5); }
     .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 8px var(--mint-glow); }`,

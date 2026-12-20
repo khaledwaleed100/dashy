@@ -20,6 +20,7 @@
   --page-x: 16px; --card-pad: 16px; --gap: 12px; --grid-gap: 10px; --tap: 48px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --ease: cubic-bezier(.22, 1, .36, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1); /* release overshoot after a press */
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { background: var(--ink); }
@@ -63,8 +64,8 @@ html.photo {
   background: linear-gradient(180deg, var(--blue-top), var(--blue-bot));
   border: 1px solid var(--blue-edge); border-radius: var(--btn-radius); cursor: pointer; position: relative; overflow: hidden;
   box-shadow: inset 0 1px 0 #ffffff40, 0 10px 28px -10px color-mix(in srgb, var(--btn-glow) 70%, transparent);
-  transition: transform .18s var(--ease), box-shadow .18s var(--ease), filter .18s var(--ease), background .18s var(--ease);
-  &:active { transform: scale(.97); filter: brightness(.95); }
+  transition: transform 180ms var(--spring), box-shadow .18s var(--ease), filter .18s var(--ease), background .18s var(--ease);
+  &:active { transform: scale(.96); filter: brightness(.95); }
   &:disabled { opacity: .55; }
   &:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
   &.ghost, .ghostlike & { background: var(--glass); border-color: var(--glass-border); box-shadow: inset 0 1px 0 var(--glass-hi); color: var(--text);
@@ -85,7 +86,7 @@ html.photo {
 /* Press ripple (see ripple.ts) */
 .rip, .dock a { position: relative; overflow: hidden; }
 .ripple { position: absolute; border-radius: 50%; background: #ffffff55; transform: scale(0); opacity: .6; pointer-events: none; animation: ripple .6s var(--ease) forwards; }
-.btn.ghost .ripple, .ghostlike .ripple, .dock .ripple, .chip .ripple { background: color-mix(in srgb, var(--mint) 35%, transparent); }
+.btn.ghost .ripple, .ghostlike .ripple, .dock .ripple, .chip .ripple, .tile .ripple { background: color-mix(in srgb, var(--mint) 35%, transparent); }
 @keyframes ripple { to { transform: scale(1); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ripple { display: none; } .btn:hover { transform: none; } }
 
@@ -152,3 +153,40 @@ h2 { margin: 0 0 var(--s3); font: 600 14px/1 Barlow, sans-serif; color: var(--di
   input::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px #0004; }
   input:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; border-radius: 12px; } }
 @media (prefers-reduced-motion: reduce) { .switch .knob, .switch .knob::after { transition: none; } }
+
+/* Motion (see motion.ts). Presses and toggles stay under 300 ms, page changes under 400 ms. */
+app-home-page .tile { transition: transform 180ms var(--spring), background .2s var(--ease), box-shadow .2s var(--ease);
+  svg { transition: transform 180ms var(--spring); }
+  &:active { transform: scale(.93); box-shadow: 0 3px 10px var(--shadow), inset 0 1px 0 var(--glass-hi); svg { transform: scale(1.12); } } }
+.btn[aria-pressed], .btn.side { transition: transform 180ms var(--spring), color .2s var(--ease), background .2s var(--ease), border-color .2s var(--ease), box-shadow .2s var(--ease);
+  svg { transition: transform .2s var(--ease); } }
+.btn[aria-pressed="true"] svg, .btn.side.on svg { transform: scale(1.1); }
+
+.item-in { animation: item-in 250ms var(--ease) both; }
+.item-out { animation: item-out 200ms var(--ease) both; overflow: hidden; interpolate-size: allow-keywords; pointer-events: none; }
+@keyframes item-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes item-out { to { opacity: 0; height: 0; margin-block: 0; padding-block: 0; border-width: 0; } }
+
+/* page change: cross-fade with an 8 px slide; dock order sets the direction (html[data-nav]) */
+.dock { view-transition-name: dock; }
+.top { view-transition-name: top; }
+::view-transition-old(root), ::view-transition-new(root) { animation: 300ms var(--ease) both vt-fade-out; }
+::view-transition-new(root) { animation-name: vt-fade-in; }
+html[data-nav="fwd"]::view-transition-old(root) { animation-name: vt-out-left; }
+html[data-nav="fwd"]::view-transition-new(root) { animation-name: vt-in-right; }
+html[data-nav="back"]::view-transition-old(root) { animation-name: vt-out-right; }
+html[data-nav="back"]::view-transition-new(root) { animation-name: vt-in-left; }
+::view-transition-group(zoom), ::view-transition-old(zoom), ::view-transition-new(zoom) { animation-duration: 350ms; animation-timing-function: var(--ease); }
+@keyframes vt-fade-out { to { opacity: 0; } }
+@keyframes vt-fade-in { from { opacity: 0; } }
+@keyframes vt-out-left { to { opacity: 0; transform: translateX(-8px); } }
+@keyframes vt-in-right { from { opacity: 0; transform: translateX(8px); } }
+@keyframes vt-out-right { to { opacity: 0; transform: translateX(8px); } }
+@keyframes vt-in-left { from { opacity: 0; transform: translateX(-8px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  app-home-page .tile, app-home-page .tile svg, .btn[aria-pressed], .btn[aria-pressed] svg, .btn.side, .btn.side svg { transition: none; }
+  app-home-page .tile:active, app-home-page .tile:active svg, .btn:active { transform: none; }
+  .item-in, .item-out { animation: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

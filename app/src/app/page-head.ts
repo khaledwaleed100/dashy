@@ -1,12 +1,14 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SECTIONS, type SectionId } from './sections';
+import { Zoom, setNav, zoomName } from './motion';
 
 @Component({
   selector: 'app-page-head',
+  host: { '[style.view-transition-name]': 'name()' },
   imports: [RouterLink],
   template: `
-    <a class="back" routerLink="/home" aria-label="Back to Home">
+    <a class="back" routerLink="/home" aria-label="Back to Home" (click)="back()">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z" /></svg>
     </a>
     <h1>{{ label() }}</h1>`,
@@ -21,4 +23,8 @@ import { SECTIONS, type SectionId } from './sections';
 export class PageHead {
   readonly section = input.required<SectionId>();
   protected readonly label = computed(() => SECTIONS[this.section()].label);
+  private readonly zoom = inject(Zoom).from;
+  /** Shares the zoom with the Home card that opened this page. */
+  protected readonly name = computed(() => zoomName(this.section(), this.zoom()));
+  protected back(): void { setNav('back'); }
 }

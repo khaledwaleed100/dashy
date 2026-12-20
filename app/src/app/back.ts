@@ -1,6 +1,7 @@
 import { App } from '@capacitor/app';
 import type { Router } from '@angular/router';
 import type { Sheets } from './sheet';
+import { setNav } from './motion';
 
 export type BackAction = 'close-sheet' | 'exit' | 'back';
 
@@ -16,6 +17,6 @@ export function installBackButton(router: Router, sheets: Sheets, app: Pick<type
     const action = backAction(router.url, sheets.openCount() > 0);
     if (action === 'close-sheet') sheets.closeTop();
     else if (action === 'exit') void app.exitApp();
-    else history.back();
+    else { setNav('back'); history.back(); }
   });
 }

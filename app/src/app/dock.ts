@@ -2,6 +2,7 @@ import { Component, ElementRef, OnDestroy, afterNextRender, computed, inject, si
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { DockSlots } from './dock-prefs';
 import { SECTIONS } from './sections';
+import { Zoom, navDirection, setNav } from './motion';
 
 const HOME_ICON = 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z';
 
@@ -12,7 +13,7 @@ const HOME_ICON = 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z';
     <nav class="dock" aria-label="Sections">
       <span class="hl" [class.none]="active() < 0" [style.--i]="Math.max(active(), 0)" aria-hidden="true"></span>
       @for (s of slots(); track s.path; let i = $index) {
-        <a [routerLink]="s.path" [attr.aria-current]="active() === i ? 'page' : null" [class.on]="active() === i">
+        <a [routerLink]="s.path" [attr.aria-current]="active() === i ? 'page' : null" [class.on]="active() === i" (click)="go(i)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="s.icon" /></svg>
           <span>{{ s.label }}</span>
         </a>
@@ -35,6 +36,13 @@ export class Dock implements OnDestroy {
   });
   private readonly sub = this.router.events.subscribe((e) => { if (e instanceof NavigationEnd) this.url.set(e.urlAfterRedirects); });
   private ro?: ResizeObserver;
+  private readonly zoom = inject(Zoom).from;
+
+  /** Slide in the direction of the tapped slot; the dock never zooms a card. */
+  protected go(i: number): void {
+    setNav(navDirection(this.active(), i));
+    this.zoom.set(null);
+  }
 
   constructor() {
     afterNextRender(() => {

@@ -3,6 +3,8 @@ import { RouterLink } from '@angular/router';
 import { readClipSeen, unseenClips } from '../home-util';
 import { HOME_GRID, SECTIONS } from '../sections';
 import { Session } from '../session';
+import { Zoom, setNav, zoomName } from '../motion';
+import type { SectionId } from '../sections';
 import { Skeleton } from '../skeleton';
 
 const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
@@ -11,7 +13,7 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
   selector: 'app-home-page',
   imports: [RouterLink, Skeleton],
   template: `
-    <a class="stats glass" routerLink="/stats" [attr.aria-label]="label()">
+    <a class="stats glass" routerLink="/stats" [attr.aria-label]="label()" (click)="open(null)">
       @if (cols(); as c) {
         @for (x of c; track x.label) {
           <div class="col">
@@ -36,7 +38,7 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
     <h2>Everything</h2>
     <nav class="grid g4" aria-label="Sections">
       @for (id of ids; track id) {
-        <a class="tile" [routerLink]="sections[id].path">
+        <a class="tile rip" [routerLink]="sections[id].path" [style.view-transition-name]="zoomName(id, zoom.from())" (click)="open(id)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sections[id].icon" /></svg>
           <span class="lbl">{{ sections[id].label }}</span>
           @if (id === 'clipboard' && unseen() > 0) { <span class="badge">{{ unseen() }}</span> }
@@ -69,8 +71,16 @@ export class HomePage {
   private readonly conn = inject(Session).conn;
   protected readonly ids = HOME_GRID;
   protected readonly sections = SECTIONS;
+  protected readonly zoom = inject(Zoom);
+  protected readonly zoomName = zoomName;
   private readonly seen = readClipSeen(this.conn.clips());
   protected readonly unseen = computed(() => unseenClips(this.conn.clips(), this.seen));
+
+  /** A card opens its page with a zoom from the card; the stats strip just slides forward. */
+  protected open(id: SectionId | null): void {
+    this.zoom.from.set(id);
+    setNav('fwd');
+  }
 
   protected readonly label = computed(() => {
     const c = this.cols();

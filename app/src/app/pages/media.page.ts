@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { PageHead } from '../page-head';
 import { Player, type Transport } from '../player';
 import { Session } from '../session';
+import { tick } from '../haptics';
 
 @Component({
   selector: 'app-media-page',
@@ -18,7 +19,7 @@ export class MediaPage {
   protected pickSource(app: string): void { void this.session.run('media.pick', { app }); }
 
   protected media(cmd: Transport): void {
-    navigator.vibrate?.(8);
+    tick();
     void this.session.run(cmd);
   }
 }

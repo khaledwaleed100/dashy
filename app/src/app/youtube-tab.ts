@@ -54,7 +54,7 @@ import { ytInput } from './ytinput';
         <h3>Up next <small>{{ upNext().length }}</small><button class="link" (click)="clearQueue()">Clear</button></h3>
         <ul class="scroll-area">
           @for (q of upNext(); track q.id) {
-            <li><button class="rip row mini" (click)="playQueued(q)">
+            <li animate.enter="item-in" animate.leave="item-out"><button class="rip row mini" (click)="playQueued(q)">
               <span class="thumb"><img [src]="q.thumb" alt="" loading="lazy" />@if (q.duration) { <b>{{ q.duration }}</b> }</span>
               <span class="txt"><strong dir="auto">{{ q.title }}</strong><small dir="auto">{{ q.channel }}</small></span>
             </button><button class="x rip" aria-label="Remove from the queue" (click)="unqueue(q.id)">✕</button></li>
@@ -66,7 +66,7 @@ import { ytInput } from './ytinput';
     @if (results().length) {
       <div class="results glass"><ul class="scroll-area" aria-label="Search results">
         @for (r of results(); track r.id) {
-          <li><button class="rip row" (click)="play(r)">
+          <li animate.enter="item-in" animate.leave="item-out"><button class="rip row" (click)="play(r)">
             <span class="thumb"><img [src]="r.thumb" alt="" loading="lazy" />@if (r.duration) { <b>{{ r.duration }}</b> }</span>
             <span class="txt"><strong dir="auto">{{ r.title }}</strong><small dir="auto">{{ r.channel }}</small>@if (r.kind === 'playlist') { <em>Playlist</em> }</span>
           </button>

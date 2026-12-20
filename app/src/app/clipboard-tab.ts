@@ -24,7 +24,7 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     <h2>On your laptop's clipboard</h2>
     <div class="scroll-area clips">
     @for (it of conn().clips(); track it.id) {
-      <article class="item glass">
+      <article class="item glass" animate.enter="item-in" animate.leave="item-out">
         <header>
           <span class="who" [class.phone]="it.from === 'phone'">{{ it.from === 'phone' ? 'From this phone' : 'From your laptop' }}</span>
           <span class="when">{{ ago(it) }}</span>
@@ -52,8 +52,7 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     .hint, .empty { margin: 0; font-size: 14px; color: var(--dim); }
     .empty { margin-top: var(--s4); }
     h2 { margin: var(--s5) 0 0; font: 600 15px/1 Barlow, sans-serif; color: var(--dim); }
-    .item { margin-top: var(--gap); padding: var(--card-pad); display: grid; gap: var(--gap); animation: in .35s var(--ease) both; }
-    @keyframes in { from { opacity: 0; transform: translateY(8px); } }
+    .item { margin-top: var(--gap); padding: var(--card-pad); display: grid; gap: var(--gap); }
     header { display: flex; align-items: center; gap: var(--s2); font-size: 13px; color: var(--dim); }
     .who { padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--mint-text); }
     .who.phone { color: var(--sky-text); }
@@ -64,7 +63,7 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     img { width: 100%; max-height: 240px; object-fit: contain; border-radius: 14px; background: var(--panel); }
     footer { display: flex; flex-wrap: wrap; gap: var(--s2); }
     .small { width: auto; min-height: var(--tap); padding: 0 var(--s4); font-size: 14px; }
-    @media (prefers-reduced-motion: reduce) { .item { animation: none; } }`,
+`,
 })
 export class ClipboardTab {
   private readonly session = inject(Session);

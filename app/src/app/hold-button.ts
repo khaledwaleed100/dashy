@@ -1,4 +1,5 @@
 import { Component, input, output, signal } from '@angular/core';
+import { tick } from './haptics';
 
 const HOLD_MS = 1000;
 
@@ -29,7 +30,7 @@ export class HoldButton {
     if (this.timer) return;
     this.holding.set(true);
     navigator.vibrate?.(10);
-    this.timer = setTimeout(() => { this.cancel(); navigator.vibrate?.([20, 40, 20]); this.confirmed.emit(); }, HOLD_MS);
+    this.timer = setTimeout(() => { this.cancel(); tick(); this.confirmed.emit(); }, HOLD_MS);
   }
 
   protected cancel(): void {

@@ -2,13 +2,14 @@ import { Component, effect, inject, signal, viewChild, type ElementRef } from '@
 import { Fader } from './fader';
 import { fmtTime } from './playback';
 import type { QueueItem, YtResult, YtState } from './protocol';
+import { ScrollFade } from './scroll-fade';
 import { Session } from './session';
 import { throttle } from './throttle';
 import { ytInput } from './ytinput';
 
 @Component({
   selector: 'app-youtube',
-  imports: [Fader],
+  imports: [Fader, ScrollFade],
   template: `
     <form class="search" (submit)="$event.preventDefault(); go(q.value)">
       <input #q dir="auto" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search YouTube or paste a link" placeholder="Search YouTube or paste a link" />
@@ -16,7 +17,7 @@ import { ytInput } from './ytinput';
     </form>
 
     @if (state(); as y) {
-      <section class="remote">
+      <section class="remote glass">
         <p class="label">Playing on your laptop @if (y.ad) { <span class="ad">Ad</span> }</p>
         <h2 dir="auto">{{ y.title }}</h2>
         <app-fader label="Position" [value]="Math.round(y.position)" [max]="Math.max(1, Math.round(y.duration))" [text]="fmt(y.position) + ' / ' + fmt(y.duration)" (changed)="seek($event)" />
@@ -36,7 +37,7 @@ import { ytInput } from './ytinput';
         @if (y.playlist; as pl) {
           <div class="queue">
             <h3 dir="auto">{{ pl.title || 'Playlist' }} <small>{{ pl.items.length }} videos</small></h3>
-            <ol #queue aria-label="Playlist">
+            <ol #queue class="scroll-area" aria-label="Playlist">
               @for (it of pl.items; track it.id) {
                 <li><button class="rip q" [class.on]="it.current" [attr.aria-current]="it.current ? 'true' : null" (click)="jump(it.id)">
                   <i aria-hidden="true"></i><span class="t" dir="auto">{{ it.title }}</span><span class="d">{{ it.duration }}</span>
@@ -49,9 +50,9 @@ import { ytInput } from './ytinput';
     }
 
     @if (upNext().length) {
-      <section class="upnext" aria-label="Up next">
+      <section class="upnext glass" aria-label="Up next">
         <h3>Up next <small>{{ upNext().length }}</small><button class="link" (click)="clearQueue()">Clear</button></h3>
-        <ul>
+        <ul class="scroll-area">
           @for (q of upNext(); track q.id) {
             <li><button class="rip row mini" (click)="playQueued(q)">
               <span class="thumb"><img [src]="q.thumb" alt="" loading="lazy" />@if (q.duration) { <b>{{ q.duration }}</b> }</span>
@@ -63,7 +64,7 @@ import { ytInput } from './ytinput';
     }
 
     @if (results().length) {
-      <ul class="results" aria-label="Search results">
+      <div class="results glass"><ul class="scroll-area" aria-label="Search results">
         @for (r of results(); track r.id) {
           <li><button class="rip row" (click)="play(r)">
             <span class="thumb"><img [src]="r.thumb" alt="" loading="lazy" />@if (r.duration) { <b>{{ r.duration }}</b> }</span>
@@ -73,12 +74,12 @@ import { ytInput } from './ytinput';
             <div class="qa"><button class="pill rip" (click)="enqueue(r, false)">+ Queue</button><button class="pill rip" (click)="enqueue(r, true)">Play next</button></div>
           }</li>
         }
-      </ul>
+      </ul></div>
     } @else if (!state() && !searching()) {
       <p class="hint">Search for a video or paste a link. It opens in Chrome on your laptop, and this screen becomes its remote.</p>
     }
 
-    <section class="account">
+    <section class="account glass">
       @if (signedIn() === true) {
         <p><span class="dot"></span>Signed in to Google on your laptop</p>
         <button class="btn ghost small" (click)="signin()">Switch account</button>
@@ -93,7 +94,7 @@ import { ytInput } from './ytinput';
     .search input { min-width: 0; height: 52px; padding: 0 var(--s4); border-radius: 16px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: 400 16px Barlow, sans-serif; }
     .search input:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 15%, transparent); }
     .search .btn { width: auto; min-width: 110px; }
-    .remote { margin-top: var(--s4); padding: var(--s4); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); display: grid; gap: var(--s4); }
+    .remote { margin-top: var(--s4); padding: var(--s4); display: grid; gap: var(--s4); }
     .label { margin: 0; font-size: 14px; color: var(--dim); display: flex; gap: var(--s2); align-items: center; }
     .ad { padding: 1px 8px; border-radius: 99px; background: var(--hot); color: #000; font-weight: 600; font-size: 12px; }
     h2 { margin: 0; font: 700 24px/1.15 'Barlow Condensed', sans-serif; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -103,13 +104,14 @@ import { ytInput } from './ytinput';
     .round small { position: absolute; font: 700 9px 'Barlow Condensed', sans-serif; top: 50%; left: 50%; transform: translate(-50%, -38%); }
     .round.main { width: 72px; height: 72px; min-height: 72px; } .round.main svg { width: 32px; height: 32px; }
     .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
-    .trio .btn { min-height: 46px; padding: 0 var(--s2); font-size: 14px; }
-    .results { list-style: none; margin: var(--s4) 0 0; padding: 0 var(--s3); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); }
+    .trio .btn { min-height: var(--tap); padding: 0 var(--s2); font-size: 14px; }
+    .results { margin: var(--s4) 0 0; padding: 0 var(--s3); }
+    .results ul { list-style: none; margin: 0; padding: 0; }
     .results li:first-child .row { border-top: 0; }
     .qa { display: flex; gap: var(--s2); padding: 0 0 var(--s3) calc(124px + var(--s3)); }
-    .pill { min-height: 34px; padding: 0 var(--s3); border-radius: 99px; background: var(--glass-strong); border: 1px solid var(--glass-border); color: var(--text); font: 600 13px Barlow, sans-serif; cursor: pointer; }
+    .pill { min-height: var(--tap); min-width: var(--tap); padding: 0 var(--s3); border-radius: 99px; background: var(--glass-strong); border: 1px solid var(--glass-border); color: var(--text); font: 600 13px Barlow, sans-serif; cursor: pointer; }
     .pill:focus-visible { outline: 2px solid var(--mint); }
-    .upnext { margin-top: var(--s4); padding: var(--s3) var(--s3) var(--s1); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); }
+    .upnext { margin-top: var(--s4); padding: var(--s3) var(--s3) var(--s1); }
     .upnext h3 { margin: 0; padding: var(--s1) var(--s1) var(--s2); display: flex; align-items: baseline; gap: var(--s2); font: 600 15px/1.2 Barlow, sans-serif; color: var(--dim); }
     .upnext h3 small { flex: 1; font-weight: 400; font-size: 13px; }
     .upnext h3 .link { padding: 0 var(--s2); font-size: 14px; }
@@ -117,7 +119,7 @@ import { ytInput } from './ytinput';
     .upnext li { display: grid; grid-template-columns: 1fr auto; align-items: center; }
     .upnext .row { grid-template-columns: 92px 1fr; border-top: 1px solid var(--line); }
     .upnext li:first-child .row { border-top: 0; }
-    .upnext .x { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: var(--dim); font-size: 16px; cursor: pointer; }
+    .upnext .x { width: var(--tap); height: var(--tap); border: 0; border-radius: 50%; background: none; color: var(--dim); font-size: 16px; cursor: pointer; }
     .row { display: grid; grid-template-columns: 124px 1fr; gap: var(--s3); width: 100%; padding: var(--s3) 0; background: none; border: 0; border-top: 1px solid var(--line); color: var(--text); text-align: left; cursor: pointer; font: inherit; transition: background .2s var(--ease); }
     .row:active { background: var(--panel); }
     .row:focus-visible { outline: 2px solid var(--mint); outline-offset: -2px; }
@@ -130,7 +132,7 @@ import { ytInput } from './ytinput';
     .txt small { color: var(--dim); font-size: 14px; }
     .queue h3 { margin: 0 0 var(--s2); font: 600 15px/1.2 Barlow, sans-serif; color: var(--dim); display: flex; gap: var(--s2); align-items: baseline; }
     .queue h3 small { font-weight: 400; font-size: 13px; }
-    ol { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; position: relative; border-block: 1px solid var(--line); overscroll-behavior: contain; }
+    ol { list-style: none; margin: 0; padding: 0; position: relative; border-block: 1px solid var(--line); }
     .q { display: grid; grid-template-columns: 12px 1fr auto; gap: var(--s3); align-items: center; width: 100%; min-height: 52px; padding: var(--s2) var(--s3); background: none; border: 0; border-radius: 12px; color: var(--text); text-align: start; font: inherit; cursor: pointer; }
     .q i { width: 8px; height: 8px; border-radius: 50%; background: transparent; }
     .q .t { line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -141,9 +143,9 @@ import { ytInput } from './ytinput';
     @media (hover: hover) { .q:hover { background: var(--panel); } }
     em { font-style: normal; font-size: 12px; color: var(--mint-text); border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; justify-self: start; }
     .hint { margin: var(--s3) 0 0; font-size: 14px; color: var(--dim); }
-    .account { margin-top: var(--s4); padding: var(--s4); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); display: grid; gap: var(--s3); justify-items: start; }
+    .account { margin-top: var(--s4); padding: var(--s4); display: grid; gap: var(--s3); justify-items: start; }
     .account p { margin: 0; display: flex; align-items: center; gap: var(--s2); }
-    .account .btn:not(.small) { justify-self: stretch; } .account .small { width: auto; min-height: 44px; padding: 0 var(--s5); }
+    .account .btn:not(.small) { justify-self: stretch; } .account .small { width: auto; min-height: var(--tap); padding: 0 var(--s5); }
     .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 8px var(--mint-glow); }`,
 })
 export class YoutubeTab {

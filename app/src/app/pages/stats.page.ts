@@ -3,13 +3,14 @@ import { PageHead } from '../page-head';
 import { bytes, pct, rate } from '../format';
 import { PowerState } from '../power-state';
 import { Rings } from '../rings';
+import { ScrollFade } from '../scroll-fade';
 import { Session } from '../session';
 import { statusOf } from '../status';
 import { Trace } from '../trace';
 
 @Component({
   selector: 'app-stats-page',
-  imports: [PageHead, Rings, Trace],
+  imports: [PageHead, Rings, Trace, ScrollFade],
   template: `
     <app-page-head section="stats" />
     @if (conn.stats(); as s) {
@@ -45,7 +46,7 @@ import { Trace } from '../trace';
       @if (s.procs.length) {
         <section class="glass list">
           <h2>Top apps</h2>
-          <ul class="rows">
+          <ul class="rows scroll-area">
             @for (p of s.procs; track p.name) { <li><span>{{ p.name }}</span><b>{{ p.cpu }}% · {{ bytes(p.mem) }}</b></li> }
           </ul>
         </section>

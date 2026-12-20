@@ -66,7 +66,7 @@ function coverAccent(src: string): Promise<string | null> {
       </div>
     }
 
-    <div class="transport">
+    <div class="transport glass">
       @if (track()?.shuffle != null) {
         <button class="btn ghost round side" [class.on]="track()!.shuffle" [attr.aria-pressed]="track()!.shuffle" [attr.aria-label]="track()!.shuffle ? 'Shuffle on' : 'Shuffle off'" (click)="press.emit('media.shuffle')"><svg viewBox="0 0 24 24"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z" /></svg></button>
       } @else { <span class="side"></span> }
@@ -120,7 +120,7 @@ function coverAccent(src: string): Promise<string | null> {
     .meta p { margin: var(--s1) 0 0; color: var(--dim); }
     @keyframes metaIn { from { opacity: 0; transform: translateY(10px); } }
     .sources { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2); }
-    .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 var(--s3); border-radius: 99px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--dim); font: 600 13px Barlow, sans-serif; cursor: pointer; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 var(--s3); border-radius: 99px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--dim); font: 600 13px Barlow, sans-serif; cursor: pointer; }
     .chip.on { color: var(--text); background: var(--glass-strong); border-color: color-mix(in srgb, var(--mint) 60%, transparent); }
     .chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); }
     .from { margin: 0; font-size: 13px; color: var(--dim); text-align: center; }
@@ -130,8 +130,8 @@ function coverAccent(src: string): Promise<string | null> {
     .times { display: flex; justify-content: space-between; margin-top: var(--s2); font-size: 13px; color: var(--dim); }
     .idle { flex: 1; align-content: center; text-align: center; padding: var(--s5) 0; display: grid; justify-items: center; gap: var(--s2);
       svg { width: 64px; fill: var(--dim); opacity: .5; } h2 { margin: var(--s2) 0 0; font: 700 28px 'Barlow Condensed', sans-serif; } p { margin: 0; color: var(--dim); } }
-    .transport { display: flex; justify-content: center; align-items: center; gap: var(--s3); margin: var(--s3) auto; width: fit-content; max-width: 100%; padding: var(--s2) var(--s3); border-radius: 44px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); }
-    .side { width: 44px; min-height: 44px; height: 44px; flex: none; }
+    .transport { display: flex; justify-content: center; align-items: center; gap: var(--s3); margin: var(--s3) auto; width: fit-content; max-width: 100%; padding: var(--s2) var(--s3); border-radius: 44px; }
+    .side { width: var(--tap); min-height: var(--tap); height: var(--tap); flex: none; }
     .round.side svg { width: 22px; height: 22px; }
     .round.side.on { color: var(--acc); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 35%, transparent); }
     .round { width: 56px; min-height: 56px; height: 56px; padding: 0; border-radius: 50%; }

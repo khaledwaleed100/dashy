@@ -1,4 +1,5 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { ScrollFade } from './scroll-fade';
 import { fitWithin, timeAgo } from './cliputil';
 import type { ClipItem } from './protocol';
 import { Session } from './session';
@@ -7,8 +8,9 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
 
 @Component({
   selector: 'app-clipboard',
+  imports: [ScrollFade],
   template: `
-    <section class="send">
+    <section class="send glass">
       <textarea #box dir="auto" rows="3" aria-label="Text to send to your laptop" placeholder="Type or paste text to send to your laptop"></textarea>
       <div class="actions">
         <button class="btn" [disabled]="busy()" (click)="sendText(box)">Send text</button>
@@ -20,8 +22,9 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     </section>
 
     <h2>On your laptop's clipboard</h2>
+    <div class="scroll-area">
     @for (it of conn().clips(); track it.id) {
-      <article class="item">
+      <article class="item glass">
         <header>
           <span class="who" [class.phone]="it.from === 'phone'">{{ it.from === 'phone' ? 'From this phone' : 'From your laptop' }}</span>
           <span class="when">{{ ago(it) }}</span>
@@ -36,10 +39,11 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
       </article>
     } @empty {
       <p class="empty">Nothing here yet. Copy something on your laptop (Ctrl+C) and it shows up, text or pictures. Send things the other way with the box above.</p>
-    }`,
+    }
+    </div>`,
   styles: `
     :host { display: block; }
-    .send { display: grid; gap: var(--s3); padding: var(--s4); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); }
+    .send { display: grid; gap: var(--s3); padding: var(--s4); }
     textarea { width: 100%; padding: var(--s4); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; font: 400 16px/1.4 Barlow, sans-serif; resize: vertical; min-height: 84px; }
     textarea:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 15%, transparent); }
     .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
@@ -47,18 +51,18 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     .hint, .empty { margin: 0; font-size: 14px; color: var(--dim); }
     .empty { margin-top: var(--s4); }
     h2 { margin: var(--s5) 0 0; font: 600 15px/1 Barlow, sans-serif; color: var(--dim); }
-    .item { margin-top: var(--s3); padding: var(--s4); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); display: grid; gap: var(--s3); animation: in .35s var(--ease) both; }
+    .item { margin-top: var(--s3); padding: var(--s4); display: grid; gap: var(--s3); animation: in .35s var(--ease) both; }
     @keyframes in { from { opacity: 0; transform: translateY(8px); } }
     header { display: flex; align-items: center; gap: var(--s2); font-size: 13px; color: var(--dim); }
     .who { padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--mint-text); }
     .who.phone { color: var(--sky-text); }
     .when { flex: 1; }
-    .x { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--dim); font-size: 16px; cursor: pointer; }
+    .x { width: var(--tap); height: var(--tap); border: 0; border-radius: 50%; background: none; color: var(--dim); font-size: 16px; cursor: pointer; }
     .x:focus-visible { outline: 2px solid var(--mint); }
     .txt { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
     img { width: 100%; max-height: 240px; object-fit: contain; border-radius: 14px; background: var(--panel); }
     footer { display: flex; flex-wrap: wrap; gap: var(--s2); }
-    .small { width: auto; min-height: 42px; padding: 0 var(--s4); font-size: 14px; }
+    .small { width: auto; min-height: var(--tap); padding: 0 var(--s4); font-size: 14px; }
     @media (prefers-reduced-motion: reduce) { .item { animation: none; } }`,
 })
 export class ClipboardTab {

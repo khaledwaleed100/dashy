@@ -13,7 +13,7 @@ import { throttle } from '../throttle';
     <app-page-head section="controls" />
     <section class="glass group">
       <app-fader label="Laptop volume" [value]="volume()" (changed)="setVolume($event)" />
-      <button class="btn ghost small" [attr.aria-pressed]="muted()" (click)="toggleMute()">{{ muted() ? 'Unmute laptop' : 'Mute laptop' }}</button>
+      <button class="btn ghost" [attr.aria-pressed]="muted()" (click)="toggleMute()">{{ muted() ? 'Unmute laptop' : 'Mute laptop' }}</button>
     </section>
     <section class="glass group">
       <app-fader label="Built-in screen brightness" [value]="brightness() ?? 0" [disabled]="brightness() === null" (changed)="setBrightness($event)" />

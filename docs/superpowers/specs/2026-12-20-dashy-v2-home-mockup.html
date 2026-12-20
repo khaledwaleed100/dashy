@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashy: new Home mockups</title>
+<style>
+  :root { --ease: cubic-bezier(.22, 1, .36, 1); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #15120f; color: #f3ede6; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  .sub { margin: 0 0 18px; color: #b9ab9d; max-width: 760px; }
+  .switch { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 26px; align-items: center; }
+  .switch span { color: #b9ab9d; margin-right: 4px; }
+  .switch button { height: 40px; padding: 0 16px; border-radius: 99px; border: 1px solid #ffffff2a; background: #ffffff10; color: inherit; font: 600 14px system-ui; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: transform .15s var(--ease), background .2s; }
+  .switch button:active { transform: scale(.95); }
+  .switch button.on { background: #ffffff2a; border-color: #ffffff70; }
+  .switch i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+  .row { display: flex; flex-wrap: wrap; gap: 34px; justify-content: center; }
+  .opt { display: grid; gap: 12px; justify-items: center; }
+  .opt h2 { margin: 0; font-size: 18px; }
+  .opt p { margin: 0; color: #b9ab9d; max-width: 330px; text-align: center; font-size: 14px; }
+
+  /* ---------- phone frame + theme ---------- */
+  .phone { width: 340px; height: 720px; border-radius: 44px; padding: 10px; background: #0b0a09; box-shadow: 0 30px 80px #0009, inset 0 0 0 2px #2a2622; }
+  .screen { position: relative; width: 100%; height: 100%; border-radius: 35px; overflow: hidden; color: var(--text); isolation: isolate; }
+  .screen::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--bg); transition: background .5s var(--ease); }
+  .status { height: 34px; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font: 600 12px system-ui; color: var(--text); opacity: .85; }
+  .gesture { position: absolute; left: 50%; bottom: 7px; width: 120px; height: 4px; margin-left: -60px; border-radius: 4px; background: var(--text); opacity: .5; z-index: 9; }
+  .sysbar { position: absolute; left: 0; right: 0; bottom: 0; height: 20px; z-index: 8; }
+
+  [data-theme="sand"]   { --text: #2a211a; --dim: #6b5d52; --acc: #d4501b; --acc2: #4f7194; --glass: rgba(255,255,255,.42); --glass2: rgba(255,255,255,.66); --border: rgba(255,255,255,.75); --hi: rgba(255,255,255,.8); --shadow: rgba(120,80,40,.18); --track: rgba(42,33,26,.12); --dock: rgba(255,255,255,.55);
+    --bg: radial-gradient(70% 45% at 10% -5%, rgba(247,160,100,.75), transparent 70%), radial-gradient(60% 40% at 105% 25%, rgba(255,220,178,.85), transparent 70%), radial-gradient(70% 40% at 40% 108%, rgba(196,140,98,.55), transparent 70%), #e8ddd0; }
+  [data-theme="aqua"]   { --text: #eef6ff; --dim: #94a8c0; --acc: #5eead4; --acc2: #7aa7ff; --glass: rgba(255,255,255,.07); --glass2: rgba(255,255,255,.13); --border: rgba(255,255,255,.16); --hi: rgba(255,255,255,.12); --shadow: rgba(0,0,0,.3); --track: rgba(255,255,255,.12); --dock: rgba(14,20,32,.5);
+    --bg: radial-gradient(70% 45% at 10% -5%, rgba(94,234,212,.45), transparent 70%), radial-gradient(60% 40% at 105% 25%, rgba(122,167,255,.4), transparent 70%), radial-gradient(70% 40% at 40% 108%, rgba(79,124,255,.4), transparent 70%), #060b14; }
+  [data-theme="violet"] { --text: #f4f0ff; --dim: #a79fc4; --acc: #c4b5fd; --acc2: #67e8f9; --glass: rgba(255,255,255,.07); --glass2: rgba(255,255,255,.13); --border: rgba(255,255,255,.16); --hi: rgba(255,255,255,.12); --shadow: rgba(0,0,0,.3); --track: rgba(255,255,255,.12); --dock: rgba(18,12,36,.5);
+    --bg: radial-gradient(70% 45% at 10% -5%, rgba(196,181,253,.45), transparent 70%), radial-gradient(60% 40% at 105% 25%, rgba(103,232,249,.35), transparent 70%), radial-gradient(70% 40% at 40% 108%, rgba(124,92,255,.45), transparent 70%), #090714; }
+  /* "Your photo": a stand-in landscape painted with gradients, the way a wallpaper would sit behind the glass */
+  [data-theme="photo"]  { --text: #ffffff; --dim: #e4ecf5; --acc: #ffd27a; --acc2: #8fd3ff; --glass: rgba(255,255,255,.14); --glass2: rgba(255,255,255,.24); --border: rgba(255,255,255,.32); --hi: rgba(255,255,255,.3); --shadow: rgba(0,0,0,.25); --track: rgba(255,255,255,.22); --dock: rgba(20,24,40,.35);
+    --bg: radial-gradient(18% 9% at 72% 30%, #fff3c4 0, #ffd27a 40%, transparent 72%),
+          linear-gradient(160deg, transparent 58%, #1d2b4a 58.2%, #1d2b4a 100%),
+          linear-gradient(200deg, transparent 50%, #2e3f66 50.2%, #2e3f66 100%),
+          linear-gradient(170deg, transparent 66%, #152038 66.2%),
+          linear-gradient(180deg, #ff9f6e 0%, #f7719a 30%, #8a5cc7 55%, #34407a 75%, #141a30 100%); }
+  [data-theme="photo"] .glass, [data-theme="photo"] .tile, [data-theme="photo"] .qa, [data-theme="photo"] .dock { text-shadow: 0 1px 2px #0005; }
+
+  .glass { background: var(--glass); border: 1px solid var(--border); border-radius: 22px; -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); box-shadow: 0 10px 30px var(--shadow), inset 0 1px 0 var(--hi); }
+  .body { position: absolute; top: 34px; left: 0; right: 0; bottom: 0; padding: 6px 16px 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .body::-webkit-scrollbar { display: none; }
+  .head { display: flex; justify-content: space-between; align-items: center; margin: 4px 2px 12px; }
+  .head b { font-size: 24px; letter-spacing: -.01em; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 99px; font: 600 12px system-ui; background: var(--glass); border: 1px solid var(--border); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+  .pill i { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+  .label { display: flex; justify-content: space-between; align-items: center; margin: 16px 4px 8px; font: 600 13px system-ui; color: var(--dim); }
+  .label button { background: none; border: 0; color: var(--acc); font: 600 13px system-ui; cursor: pointer; padding: 4px; }
+
+  /* stats strip */
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); padding: 12px 6px; }
+  .stats div { display: grid; justify-items: center; gap: 2px; }
+  .stats div + div { border-left: 1px solid var(--track); }
+  .stats b { font: 700 22px/1 system-ui; } .stats small { color: var(--dim); font-size: 11.5px; }
+  .meter { width: 54px; height: 4px; border-radius: 4px; background: var(--track); overflow: hidden; margin-top: 4px; }
+  .meter u { display: block; height: 100%; background: linear-gradient(90deg, var(--acc), var(--acc2)); border-radius: 4px; }
+
+  /* quick actions (laptop apps) */
+  .qas { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .qa { display: grid; justify-items: center; gap: 5px; padding: 0; background: none; border: 0; color: var(--text); font: 500 11px system-ui; cursor: pointer; transition: transform .18s var(--ease); }
+  .qa .ic { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; color: #fff; font: 800 18px system-ui; box-shadow: 0 6px 16px var(--shadow), inset 0 1px 0 #ffffff55; position: relative; }
+  .qa.add .ic { background: var(--glass); border: 1.5px dashed var(--border); color: var(--text); font-weight: 400; font-size: 26px; box-shadow: none; }
+  .qa:active { transform: scale(.9); }
+  .editing .qa:not(.add) .ic { animation: jig .28s ease-in-out infinite alternate; }
+  .editing .qa:not(.add) .ic::after { content: '✕'; position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; background: #1f1a16; color: #fff; font: 700 10px/20px system-ui; text-align: center; border: 1.5px solid #fff; }
+  .editing .qa:nth-child(2n) .ic { animation-delay: -.14s; }
+  @keyframes jig { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+
+  /* section tiles */
+  .grid { display: grid; gap: 10px; }
+  .g4 { grid-template-columns: repeat(4, 1fr); } .g3 { grid-template-columns: repeat(3, 1fr); } .g2 { grid-template-columns: repeat(2, 1fr); }
+  .tile { position: relative; overflow: hidden; display: grid; justify-items: center; align-content: center; gap: 6px; aspect-ratio: 1; padding: 6px; color: var(--text); font: 600 11.5px system-ui; cursor: pointer;
+    background: var(--glass); border: 1px solid var(--border); border-radius: 20px; -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); box-shadow: 0 8px 22px var(--shadow), inset 0 1px 0 var(--hi);
+    transition: transform .2s var(--ease), background .2s var(--ease), box-shadow .2s var(--ease); }
+  .tile svg { width: 26px; height: 26px; fill: var(--acc); transition: transform .3s var(--ease); }
+  .tile:active { transform: scale(.93); background: var(--glass2); box-shadow: 0 3px 10px var(--shadow), inset 0 1px 0 var(--hi); }
+  .tile:active svg { transform: scale(1.12); }
+  .tile.wide { aspect-ratio: auto; grid-column: span 2; justify-items: start; align-content: start; text-align: left; padding: 14px; gap: 4px; min-height: 104px; }
+  .tile.wide svg { width: 22px; height: 22px; } .tile.wide b { font-size: 14px; } .tile.wide small { color: var(--dim); font: 500 12px/1.3 system-ui; }
+  .tile.big { aspect-ratio: auto; justify-items: start; align-content: start; text-align: left; padding: 14px; gap: 4px; min-height: 112px; }
+  .tile.big b { font-size: 14px; } .tile.big small { color: var(--dim); font: 500 12px/1.3 system-ui; }
+  .ripple { position: absolute; border-radius: 50%; background: var(--acc); opacity: .35; transform: scale(0); pointer-events: none; animation: rip .6s var(--ease) forwards; }
+  @keyframes rip { to { transform: scale(1); opacity: 0; } }
+  .badge { position: absolute; top: 8px; right: 8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--acc); color: #fff; font: 700 10.5px/18px system-ui; text-align: center; }
+
+  /* dock (A) */
+  .dock { position: absolute; z-index: 7; left: 12px; right: 12px; bottom: 26px; display: grid; grid-template-columns: repeat(5, 1fr); padding: 7px; border-radius: 26px;
+    background: var(--dock); border: 1px solid var(--border); -webkit-backdrop-filter: blur(26px) saturate(1.6); backdrop-filter: blur(26px) saturate(1.6); box-shadow: 0 12px 30px var(--shadow), inset 0 1px 0 var(--hi); }
+  .dock .hl { position: absolute; top: 7px; bottom: 7px; left: 7px; width: calc((100% - 14px) / 5); border-radius: 20px; background: var(--glass2); box-shadow: inset 0 1px 0 var(--hi); transition: transform .4s var(--ease); }
+  .dock button { position: relative; display: grid; justify-items: center; gap: 3px; padding: 7px 0 5px; background: none; border: 0; color: var(--dim); font: 600 10.5px system-ui; cursor: pointer; transition: color .2s; }
+  .dock button svg { width: 22px; height: 22px; fill: currentColor; transition: transform .25s var(--ease); }
+  [data-theme="photo"] .dock .hl { background: rgba(255,255,255,.16); }
+  .dock button.on { color: var(--text); } .dock button.on svg { fill: var(--acc); transform: translateY(-1px); }
+  .dock button:active svg { transform: scale(.85); }
+  .spacer { height: 120px; }
+
+  /* B: floating home */
+  .fab { position: absolute; z-index: 7; left: 50%; bottom: 28px; transform: translateX(-50%); height: 50px; padding: 0 20px; border-radius: 99px; display: flex; align-items: center; gap: 10px; color: var(--text); font: 600 13px system-ui;
+    background: var(--dock); border: 1px solid var(--border); -webkit-backdrop-filter: blur(26px); backdrop-filter: blur(26px); box-shadow: 0 12px 30px var(--shadow), inset 0 1px 0 var(--hi); cursor: pointer; transition: transform .2s var(--ease); }
+  .fab:active { transform: translateX(-50%) scale(.94); }
+  .fab svg { width: 20px; height: 20px; fill: var(--acc); }
+  .rings { display: flex; align-items: center; gap: 14px; padding: 14px; }
+  .ring { width: 92px; height: 92px; flex: none; border-radius: 50%; display: grid; place-items: center;
+    background: radial-gradient(closest-side, transparent 78%, transparent 79% 100%), conic-gradient(var(--acc) 0 34%, var(--track) 0); -webkit-mask: radial-gradient(closest-side, transparent 76%, #000 77%); mask: radial-gradient(closest-side, transparent 76%, #000 77%); }
+  .ringwrap { position: relative; width: 92px; height: 92px; flex: none; }
+  .ringwrap .in { position: absolute; inset: 12px; border-radius: 50%; background: conic-gradient(var(--acc2) 0 52%, var(--track) 0); -webkit-mask: radial-gradient(closest-side, transparent 72%, #000 73%); mask: radial-gradient(closest-side, transparent 72%, #000 73%); }
+  .ringwrap .mid { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font: 700 15px/1.1 system-ui; }
+  .ringwrap .mid small { display: block; color: var(--dim); font: 500 10px system-ui; }
+  .rings ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; flex: 1; }
+  .rings li { display: flex; justify-content: space-between; } .rings li span { color: var(--dim); }
+
+  /* C: background picker sheet */
+  .sheet { position: absolute; z-index: 7; left: 0; right: 0; bottom: 0; padding: 10px 16px 34px; border-radius: 28px 28px 0 0;
+    background: var(--dock); border-top: 1px solid var(--border); -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6); box-shadow: 0 -10px 30px var(--shadow); }
+  .grab { width: 40px; height: 5px; border-radius: 5px; background: var(--text); opacity: .3; margin: 0 auto 12px; }
+  .sheet h3 { margin: 0 0 10px; font-size: 15px; }
+  .bgs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .bgs button { aspect-ratio: 9 / 14; border-radius: 12px; border: 2px solid transparent; cursor: pointer; padding: 0; position: relative; transition: transform .18s var(--ease); }
+  .bgs button:active { transform: scale(.92); }
+  .bgs button.on { border-color: var(--acc); box-shadow: 0 0 0 2px #0000, 0 4px 14px var(--shadow); }
+  .bgs .addp { background: var(--glass); border: 1.5px dashed var(--border); color: var(--text); font-size: 22px; }
+  .slider { margin-top: 12px; display: grid; gap: 6px; font-size: 12.5px; color: var(--dim); }
+  .slider .tr { height: 6px; border-radius: 6px; background: var(--track); position: relative; }
+  .slider .tr u { position: absolute; left: 0; top: 0; bottom: 0; width: 62%; border-radius: 6px; background: linear-gradient(90deg, var(--acc), var(--acc2)); }
+  .slider .tr i { position: absolute; left: 62%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px #0004; }
+
+  .notes { margin: 40px auto 0; max-width: 900px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .note { padding: 16px; border-radius: 16px; background: #ffffff0c; border: 1px solid #ffffff1c; }
+  .note h3 { margin: 0 0 6px; font-size: 15px; } .note p, .note li { margin: 0; color: #c7b9ab; font-size: 14px; } .note ul { margin: 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>New Home: three directions</h1>
+  <p class="sub">Tap the cards and buttons to feel the press animations. Switch the background below: every option uses see-through glass cards, so the theme or your own photo shows through. In option A, tap <b>Edit</b> on Quick Actions to see edit mode, and tap the dock icons to see the sliding highlight.</p>
+
+  <div class="switch" id="switch">
+    <span>Background:</span>
+    <button data-t="sand" class="on"><i style="background:#f7a064"></i>Sand glass</button>
+    <button data-t="aqua"><i style="background:#5eead4"></i>Aqua glass</button>
+    <button data-t="violet"><i style="background:#c4b5fd"></i>Violet glass</button>
+    <button data-t="photo"><i style="background:linear-gradient(#ff9f6e,#8a5cc7)"></i>Your photo</button>
+  </div>
+
+  <div class="row">
+    <!-- ================= A ================= -->
+    <div class="opt">
+      <h2>A · Launcher + dock</h2>
+      <div class="phone"><div class="screen" data-theme="sand">
+        <div class="status"><span>9:41</span><span>▴ ◼ 82%</span></div>
+        <div class="body">
+          <div class="head"><b>Dashy</b><span class="pill"><i></i>Online</span></div>
+          <div class="glass stats">
+            <div><b>34%</b><small>CPU</small><span class="meter"><u style="width:34%"></u></span></div>
+            <div><b>52%</b><small>GPU</small><span class="meter"><u style="width:52%"></u></span></div>
+            <div><b>61°</b><small>Temp</small><span class="meter"><u style="width:61%"></u></span></div>
+          </div>
+
+          <div class="label">Quick actions <button class="edit">Edit</button></div>
+          <div class="qas">
+            <button class="qa"><span class="ic" style="background:linear-gradient(#4f8ef7,#2a5fd6)">C</span>Chrome</button>
+            <button class="qa"><span class="ic" style="background:linear-gradient(#2fd36b,#16a34a)">S</span>Spotify</button>
+            <button class="qa"><span class="ic" style="background:linear-gradient(#3ba3f0,#1170c4)">VS</span>Code</button>
+            <button class="qa"><span class="ic" style="background:linear-gradient(#7c87f5,#5160e0)">D</span>Discord</button>
+            <button class="qa add"><span class="ic">+</span>Add</button>
+          </div>
+
+          <div class="label">Everything</div>
+          <div class="grid g4">
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4v9zm0 7h6v-5H4v5zm8 0h8v-9h-8v9zm0-16v5h8V4h-8z"/></svg>Stats</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>Media</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7L8 5z"/></svg>YouTube</button>
+            <button class="tile"><span class="badge">3</span><svg viewBox="0 0 24 24"><path d="M16 4h-1.2A3 3 0 0 0 12 2a3 3 0 0 0-2.8 2H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-4 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"/></svg>Clipboard</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M3 3h18v4H3V3zm0 7h18v4H3v-4zm0 7h18v4H3v-4z"/></svg>Tasks</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z"/></svg>Apps</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M12 2a6 6 0 0 0-6 6v8a6 6 0 0 0 12 0V8a6 6 0 0 0-6-6zm-1 2.1V9H8V8a4 4 0 0 1 3-3.9zM16 16a4 4 0 0 1-8 0v-5h8v5zm0-7h-3V4.1A4 4 0 0 1 16 8v1z"/></svg>Touchpad</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 7V3.5L18.5 9H13z"/></svg>Files</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M3 4h18v12H3V4zm8 13h2v3h4v1H7v-1h4v-3zM10 7v6l5-3-5-3z"/></svg>Present</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H4V5zm0 13h16v2H4v-2zm8-10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>Peek</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.8 2.2-1.4 1.4A6 6 0 1 1 7.6 6.6L6.2 5.2A8 8 0 1 0 17.8 5.2z"/></svg>Power</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>Settings</button>
+          </div>
+          <div class="spacer"></div>
+        </div>
+        <nav class="dock">
+          <span class="hl"></span>
+          <button class="on"><svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>Home</button>
+          <button><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>Media</button>
+          <button><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7L8 5z"/></svg>YouTube</button>
+          <button><svg viewBox="0 0 24 24"><path d="M12 2a6 6 0 0 0-6 6v8a6 6 0 0 0 12 0V8a6 6 0 0 0-6-6zm-1 2.1V9H8V8a4 4 0 0 1 3-3.9zM16 16a4 4 0 0 1-8 0v-5h8v5zm0-7h-3V4.1A4 4 0 0 1 16 8v1z"/></svg>Touchpad</button>
+          <button><svg viewBox="0 0 24 24"><path d="M3 3h18v4H3V3zm0 7h18v4H3v-4zm0 7h18v4H3v-4z"/></svg>Tasks</button>
+        </nav>
+        <span class="sysbar"></span><span class="gesture"></span>
+      </div></div>
+      <p>Home is a grid of glass cards for every section. A small dock holds your 4 favourite sections plus Home; you choose which. The dock always sits above Android's own buttons.</p>
+    </div>
+
+    <!-- ================= B ================= -->
+    <div class="opt">
+      <h2>B · Live cards, no dock</h2>
+      <div class="phone"><div class="screen" data-theme="sand">
+        <div class="status"><span>9:41</span><span>▴ ◼ 82%</span></div>
+        <div class="body">
+          <div class="head"><b>Dashy</b><span class="pill"><i></i>Online</span></div>
+          <div class="glass rings">
+            <div class="ringwrap"><div class="ring"></div><div class="in"></div><div class="mid">Calm<small>34% · 52%</small></div></div>
+            <ul><li><span>CPU</span><b>34%</b></li><li><span>GPU</span><b>52%</b></li><li><span>Temp</span><b>61°C</b></li><li><span>Memory</span><b>9.8 / 16 GB</b></li></ul>
+          </div>
+          <div class="label">Quick actions</div>
+          <div class="qas">
+            <button class="qa"><span class="ic" style="background:linear-gradient(#4f8ef7,#2a5fd6)">C</span>Chrome</button>
+            <button class="qa"><span class="ic" style="background:linear-gradient(#2fd36b,#16a34a)">S</span>Spotify</button>
+            <button class="qa"><span class="ic" style="background:linear-gradient(#3ba3f0,#1170c4)">VS</span>Code</button>
+            <button class="qa"><span class="ic" style="background:linear-gradient(#7c87f5,#5160e0)">D</span>Discord</button>
+            <button class="qa add"><span class="ic">+</span>Add</button>
+          </div>
+          <div class="label">Your laptop</div>
+          <div class="grid g2">
+            <button class="tile big"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg><b>Media</b><small>Blinding Lights · The Weeknd</small></button>
+            <button class="tile big"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7L8 5z"/></svg><b>YouTube</b><small>2 in Up next</small></button>
+            <button class="tile big"><svg viewBox="0 0 24 24"><path d="M3 3h18v4H3V3zm0 7h18v4H3v-4zm0 7h18v4H3v-4z"/></svg><b>Tasks</b><small>84 running · Chrome uses most</small></button>
+            <button class="tile big"><svg viewBox="0 0 24 24"><path d="M16 4h-1.2A3 3 0 0 0 12 2a3 3 0 0 0-2.8 2H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-4 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"/></svg><b>Clipboard</b><small>"meeting at 5 pm…"</small></button>
+          </div>
+          <div class="grid g4" style="margin-top:10px">
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z"/></svg>Apps</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M12 2a6 6 0 0 0-6 6v8a6 6 0 0 0 12 0V8a6 6 0 0 0-6-6zm-1 2.1V9H8V8a4 4 0 0 1 3-3.9zM16 16a4 4 0 0 1-8 0v-5h8v5zm0-7h-3V4.1A4 4 0 0 1 16 8v1z"/></svg>Touchpad</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 7V3.5L18.5 9H13z"/></svg>Files</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M3 4h18v12H3V4zm8 13h2v3h4v1H7v-1h4v-3zM10 7v6l5-3-5-3z"/></svg>Present</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H4V5zm0 13h16v2H4v-2zm8-10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>Peek</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.8 2.2-1.4 1.4A6 6 0 1 1 7.6 6.6L6.2 5.2A8 8 0 1 0 17.8 5.2z"/></svg>Power</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4v9zm0 7h6v-5H4v5zm8 0h8v-9h-8v9zm0-16v5h8V4h-8z"/></svg>History</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>Settings</button>
+          </div>
+          <div class="spacer"></div>
+        </div>
+        <button class="fab"><svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>Home</button>
+        <span class="sysbar"></span><span class="gesture"></span>
+      </div></div>
+      <p>The cards show live info (the song, how many apps run, the last copied text), so you often don't need to open them. No menu bar: one floating Home button brings you back from any section.</p>
+    </div>
+
+    <!-- ================= C ================= -->
+    <div class="opt">
+      <h2>C · Choosing a background</h2>
+      <div class="phone"><div class="screen" data-theme="photo" data-fixed="1">
+        <div class="status"><span>9:41</span><span>▴ ◼ 82%</span></div>
+        <div class="body">
+          <div class="head"><b>Dashy</b><span class="pill"><i></i>Online</span></div>
+          <div class="glass stats">
+            <div><b>34%</b><small>CPU</small><span class="meter"><u style="width:34%"></u></span></div>
+            <div><b>52%</b><small>GPU</small><span class="meter"><u style="width:52%"></u></span></div>
+            <div><b>61°</b><small>Temp</small><span class="meter"><u style="width:61%"></u></span></div>
+          </div>
+          <div class="label">Everything</div>
+          <div class="grid g4">
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>Media</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7L8 5z"/></svg>YouTube</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M3 3h18v4H3V3zm0 7h18v4H3v-4zm0 7h18v4H3v-4z"/></svg>Tasks</button>
+            <button class="tile"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z"/></svg>Apps</button>
+          </div>
+        </div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <h3>Background</h3>
+          <div class="bgs" id="bgs">
+            <button data-t="sand" style="background:linear-gradient(160deg,#f7a064,#e8ddd0)"></button>
+            <button data-t="aqua" style="background:linear-gradient(160deg,#5eead4,#060b14)"></button>
+            <button data-t="violet" style="background:linear-gradient(160deg,#c4b5fd,#090714)"></button>
+            <button data-t="photo" class="on" style="background:linear-gradient(180deg,#ff9f6e,#f7719a 30%,#8a5cc7 55%,#141a30)"></button>
+            <button class="addp">+</button>
+          </div>
+          <div class="slider"><span>Blur behind cards</span><div class="tr"><u></u><i></i></div></div>
+          <div class="slider"><span>Darken photo (keeps text readable)</span><div class="tr"><u style="width:35%"></u><i style="left:35%"></i></div></div>
+        </div>
+        <span class="gesture"></span>
+      </div></div>
+      <p>Controls → Appearance opens this sheet. Pick a theme, or tap <b>+</b> to choose a photo from your phone. The app picks matching accent colours from the photo, and the two sliders keep text readable on busy pictures.</p>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note"><h3>Same in all three</h3><ul><li>Cards at least 48 px tall, equal 10 px gaps, 16 px side margins.</li><li>Press: card shrinks to 93%, its icon grows a little, then springs back, with a ripple.</li><li>Long lists scroll inside their card, never moving the page.</li></ul></div>
+    <div class="note"><h3>Inside a section</h3><p>Opening a card zooms it into the full screen; Back (or swiping back) shrinks it into its card again. Android's Back button always works.</p></div>
+    <div class="note"><h3>Tell me in chat</h3><p>Which layout, A or B (or a mix)? Anything to add to or remove from the cards? Which background do you like best?</p></div>
+  </div>
+</div>
+
+<script>
+  // background switcher (option C keeps its own until you tap in its sheet)
+  const screens = [...document.querySelectorAll('.screen')];
+  const setTheme = (t, all) => {
+    screens.forEach((s) => { if (all || s.dataset.fixed) s.dataset.theme = t; });
+    document.querySelectorAll('#switch button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+    document.querySelectorAll('#bgs button[data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+  };
+  document.querySelectorAll('#switch button').forEach((b) => b.onclick = () => setTheme(b.dataset.t, true));
+  document.querySelectorAll('#bgs button[data-t]').forEach((b) => b.onclick = () => setTheme(b.dataset.t, true));
+
+  // ripple on cards
+  document.querySelectorAll('.tile').forEach((el) => el.addEventListener('pointerdown', (e) => {
+    const r = el.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2.2;
+    const s = document.createElement('span'); s.className = 'ripple';
+    s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+    el.appendChild(s); setTimeout(() => s.remove(), 650);
+  }));
+
+  // dock sliding highlight
+  document.querySelectorAll('.dock').forEach((dock) => {
+    const btns = [...dock.querySelectorAll('button')], hl = dock.querySelector('.hl');
+    btns.forEach((b, i) => b.onclick = () => { btns.forEach((x) => x.classList.toggle('on', x === b)); hl.style.transform = `translateX(${i * 100}%)`; });
+  });
+
+  // quick actions edit mode
+  document.querySelectorAll('.edit').forEach((btn) => btn.onclick = () => {
+    const qas = btn.closest('.body').querySelector('.qas');
+    const on = qas.classList.toggle('editing'); btn.textContent = on ? 'Done' : 'Edit';
+  });
+</script>
+</body>
+</html>

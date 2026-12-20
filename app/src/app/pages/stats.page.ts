@@ -1,6 +1,7 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { PageHead } from '../page-head';
 import { bytes, pct, rate } from '../format';
+import { PowerState } from '../power-state';
 import { Rings } from '../rings';
 import { Session } from '../session';
 import { statusOf } from '../status';
@@ -69,7 +70,8 @@ export class StatsPage {
   protected readonly bytes = bytes;
   protected readonly rate = rate;
   protected readonly pct = pct;
-  protected readonly boosting = signal(false);
+  private readonly power = inject(PowerState);
+  protected readonly boosting = this.power.boosting;
   protected readonly status = computed(() => { const s = this.conn.stats(); return s ? statusOf(s) : null; });
   protected readonly cpuHist = computed(() => this.conn.history().map((s) => s.cpu.load));
   protected readonly gpuHist = computed(() => (this.conn.stats()?.gpu ? this.conn.history().map((s) => s.gpu?.load ?? 0) : null));

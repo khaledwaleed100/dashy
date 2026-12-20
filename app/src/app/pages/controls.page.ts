@@ -2,6 +2,7 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { Fader } from '../fader';
 import { HoldButton } from '../hold-button';
 import { PageHead } from '../page-head';
+import { PowerState } from '../power-state';
 import { Session } from '../session';
 import { throttle } from '../throttle';
 
@@ -40,8 +41,8 @@ import { throttle } from '../throttle';
 export class ControlsPage {
   private readonly session = inject(Session);
   private readonly conn = this.session.conn;
-  protected readonly shutdownPending = signal(false);
-  private shutdownTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly power = inject(PowerState);
+  protected readonly shutdownPending = this.power.shutdownPending;
   protected readonly volume = signal(50);
   protected readonly muted = signal(false);
   protected readonly brightness = signal<number | null>(null);
@@ -65,14 +66,12 @@ export class ControlsPage {
   protected async shutdown(): Promise<void> {
     if (!(await this.run('pc.shutdown')).ok) return;
     this.session.say('Shutting down in 10 seconds');
-    this.shutdownPending.set(true);
-    if (this.shutdownTimer) clearTimeout(this.shutdownTimer);
-    this.shutdownTimer = setTimeout(() => this.shutdownPending.set(false), 10_000);
+    this.power.startShutdownWindow();
   }
 
   protected async cancelShutdown(): Promise<void> {
     if (!(await this.run('pc.cancelShutdown')).ok) return;
-    this.shutdownPending.set(false);
+    this.power.clearShutdownWindow();
     this.session.say('Shutdown cancelled');
   }
 

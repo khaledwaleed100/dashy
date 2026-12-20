@@ -6,7 +6,7 @@ import { Session } from '../session';
 @Component({
   selector: 'app-pair-page',
   template: `
-    <main class="pair">
+    <section class="pair">
       <div class="tile" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" /></svg></div>
       <h1>Dashy</h1>
       <p class="lead">See and control your Windows laptop from your phone.</p>
@@ -26,12 +26,12 @@ import { Session } from '../session';
           <button class="btn" [class.ghost]="canScan" (click)="submit(code.value)">Connect</button>
         }
       </div>
-    </main>`,
+    </section>`,
   styles: `
     :host { display: block; }
     h1 { margin: 0; font: 600 26px/1 Barlow, sans-serif; letter-spacing: -.01em; }
     /* Pairing / entry screen */
-    .pair { text-align: center; padding-top: calc(9dvh + env(safe-area-inset-top)); padding-bottom: var(--s6);
+    .pair { padding-inline: var(--s4); max-width: 560px; margin-inline: auto; text-align: center; padding-top: calc(9dvh + env(safe-area-inset-top)); padding-bottom: var(--s6);
       .tile { width: 76px; height: 76px; margin: 0 auto var(--s4); display: grid; place-items: center; border-radius: 24px; background: var(--glass-strong); border: 1px solid var(--glass-border);
         box-shadow: 0 12px 40px -8px color-mix(in srgb, var(--mint) 50%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18);
         -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); svg { width: 38px; height: 38px; fill: var(--mint); } }

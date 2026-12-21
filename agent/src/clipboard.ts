@@ -175,9 +175,11 @@ export function createClipboardHub(o: { source: ClipSource; files: ClipFiles; em
     },
     async use(id: number): Promise<void> {
       const e = find(id);
-      if (e.item.kind === 'text') await source.writeText(e.item.text);
-      else await source.writeImage(e.files!.file); // the full picture, never the preview
-      lastSeq = await source.seq();
+      try {
+        if (e.item.kind === 'text') await source.writeText(e.item.text);
+        else await source.writeImage(e.files!.file); // the full picture, never the preview
+        lastSeq = await source.seq();
+      } catch { throw new Error('That clipboard item is gone.'); } // the helper's own text (.NET errors, temp paths) never reaches the phone
     },
     // The full picture as a data URL: PNG when its data URL fits in one message, else a full-resolution JPEG.
     async get(id: number): Promise<{ image: string }> {

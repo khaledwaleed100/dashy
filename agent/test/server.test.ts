@@ -106,3 +106,55 @@ test('broadcast reaches every logged-in phone', async () => {
   assert.equal(idle.msgs.length, 0);
   a.ws.close(); b.ws.close(); idle.ws.close(); await s.close();
 });
+
+// --- per-command timeouts ---
+async function cmdResult(s: { port: number }, cmd: string): Promise<any> {
+  const c = await open(s.port);
+  c.ws.send(JSON.stringify({ type: 'hello', token: 'secret' }));
+  c.ws.send(JSON.stringify({ type: 'cmd', id: 1, cmd, args: cmd === 'yt.setBrowser' ? { id: 'chrome' } : undefined }));
+  for (let i = 0; i < 100 && !c.msgs.some((m) => m.type === 'result'); i++) await wait(10);
+  c.ws.close();
+  return c.msgs.find((m) => m.type === 'result');
+}
+for (const cmd of ['yt.setBrowser', 'yt.signin', 'clip.get']) {
+  test(`${cmd} gets its own timeout: slower than the normal one succeeds, beyond its own limit is cut off`, async () => {
+    const timeouts = { normalMs: 50, slowMs: 400, perCommandMs: { 'yt.setBrowser': 300, 'yt.signin': 300, 'clip.get': 300 } };
+    const slow = await startServer({ ...opts, timeouts, dispatch: async () => { await wait(150); return 'done'; } });
+    const okR = await cmdResult(slow, cmd);
+    assert.deepEqual([okR.ok, okR.data], [true, 'done']);
+    await slow.close();
+    const stuck = await startServer({ ...opts, timeouts, dispatch: async () => { await wait(700); return 'late'; } });
+    const bad = await cmdResult(stuck, cmd);
+    assert.equal(bad.ok, false);
+    assert.match(bad.error, /took too long/);
+    await stuck.close();
+  });
+}
+
+test('an ordinary command is still cut off at the normal timeout', async () => {
+  const s = await startServer({ ...opts, timeouts: { normalMs: 50 }, dispatch: async () => { await wait(200); return 1; } });
+  const r = await cmdResult(s, 'pc.lock');
+  assert.match(r.error, /took too long/);
+  await s.close();
+});
+
+test('the real defaults: setBrowser 12 s, signin 15 s, clip.get 25 s', async () => {
+  const { COMMAND_TIMEOUTS_MS } = await import('../src/server.ts');
+  assert.deepEqual(COMMAND_TIMEOUTS_MS, { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000 });
+});
+
+// --- starting a second agent must not wipe the running agent's picture files ---
+function countingFiles() {
+  let cleared = 0;
+  const files: any = { clearAll: async () => { cleared++; }, size: async () => 0, read: async () => Buffer.alloc(0), write: async () => 'x', remove: async () => {} };
+  return { files, cleared: () => cleared };
+}
+test('a second agent on a used port is refused and leaves the running one\'s picture files alone', async () => {
+  const first = countingFiles();
+  const s = await startServer({ ...opts, clipFiles: first.files });
+  assert.equal(first.cleared(), 1);
+  const second = countingFiles();
+  await assert.rejects(startServer({ ...opts, port: s.port, clipFiles: second.files }), /PORT_IN_USE/);
+  assert.equal(second.cleared(), 0);
+  await s.close();
+});

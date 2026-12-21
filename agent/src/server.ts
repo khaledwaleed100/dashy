@@ -6,14 +6,17 @@ import { createLyricsFetcher } from './lyrics.ts';
 import { createMediaHub, noMedia, type MediaSource } from './mediaHub.ts';
 import { parseClientMsg, type Cmd, type CmdArgs, type Lyrics, type NowPlaying, type ServerMsg, type Stats } from './protocol.ts';
 
-export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown> };
+export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown> };
 
-const SLOW_COMMANDS = new Set(['pc.boost']); // trimming every app's memory takes many seconds on a real laptop
+const SLOW_COMMANDS = new Set<Cmd>(['pc.boost']); // trimming every app's memory takes many seconds on a real laptop
+// Commands with their own limit. Each is shorter than what the phone waits (setBrowser 15 s, signin 20 s, clip.get 30 s), so the laptop's own message always arrives first.
+export const COMMAND_TIMEOUTS_MS: Partial<Record<Cmd, number>> = { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000 };
 const MAX_AUTHED_MESSAGE = 16_000_000; // clipboard pictures; before login only 4 KB is accepted
 
 export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; broadcast(m: ServerMsg): void }> {
   const { token, intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
-  const { normalMs = 5000, slowMs = 35_000 } = o.timeouts ?? {};
+  const { normalMs = 5000, slowMs = 35_000, perCommandMs = COMMAND_TIMEOUTS_MS } = o.timeouts ?? {};
+  const limitFor = (cmd: Cmd) => perCommandMs[cmd] ?? (SLOW_COMMANDS.has(cmd) ? slowMs : normalMs);
   return new Promise((resolve, reject) => {
     const wss = new WebSocketServer({ port: o.port, maxPayload: MAX_AUTHED_MESSAGE });
     const authed = new Set<WebSocket>();
@@ -21,7 +24,6 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
 
     const hub = createMediaHub({ source: media, lyrics, emit: (m) => authed.forEach((ws) => send(ws, m)) });
     const clipFiles = o.clipFiles ?? memoryClipFiles().files; // picture files; in memory unless the laptop provides a temp folder
-    clipFiles.clearAll().catch((e) => console.error('clipboard clean-up failed:', (e as Error).message)); // pictures left from an earlier run
     const clip = createClipboardHub({ source: clipboard, files: clipFiles, emit: (m) => authed.forEach((ws) => send(ws, m)), readTimeoutMs: o.clipReadTimeoutMs, log: (m) => console.warn(`[${new Date().toLocaleTimeString()}] ${m}`) });
     const dispatch = o.dispatchFor ? o.dispatchFor(clip) : (o.dispatch ?? createDispatcher(fakeControls(), { clipboard: clip }));
     let clipBusy = false;
@@ -64,7 +66,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
           try {
             const result = await Promise.race([
               dispatch(msg.cmd, msg.args),
-              new Promise<never>((_, rej) => setTimeout(() => rej(new Error('The laptop took too long to respond.')), SLOW_COMMANDS.has(msg.cmd) ? slowMs : normalMs).unref()),
+              new Promise<never>((_, rej) => setTimeout(() => rej(new Error('The laptop took too long to respond.')), limitFor(msg.cmd)).unref()),
             ]);
             send(ws, { type: 'result', id: msg.id, ok: true, data: result });
           } catch (e) {
@@ -81,7 +83,9 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         send(ws, clip.snapshot());
       });
     });
-    wss.on('listening', () =>
+    wss.on('listening', () => {
+      // only once we own the port: a second agent that fails with PORT_IN_USE must not delete the running agent's pictures
+      clipFiles.clearAll().catch((e) => console.error('clipboard clean-up failed:', (e as Error).message)); // pictures left from an earlier run
       resolve({
         port: (wss.address() as { port: number }).port,
         phones: () => authed.size,
@@ -91,7 +95,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
           wss.clients.forEach((c) => c.terminate());
           wss.close(() => r());
         }),
-      }),
-    );
+      });
+    });
   });
 }

@@ -390,3 +390,14 @@ test('switch account: baseline read off YouTube counts as signed out', async () 
   await sleep(100);
   assert.deepEqual(pushed, [[me(A), false]]);
 });
+
+test('setBrowser: dropping the old browser stops a running sign-in watch (no late timedOut push for the new one)', async () => {
+  const cdp = fakeCdp(() => ({ signedIn: false, avatar: null, name: null }));
+  const pushed: any[] = [];
+  const choice: any = { browsers: async () => [], setBrowser: async (_id: string, drop: () => void) => { drop(); } };
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 60, choice, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn();
+  await yt.setBrowser('edge' as any);
+  await sleep(250);
+  assert.deepEqual(pushed, []);
+});

@@ -44,7 +44,7 @@ For you, on your real phone and laptop. It takes about 25 minutes. For each step
 15. Tap **Sign in with Google**.
     You should see: the card shows "Sign-in page opened on your laptop" and "Finish signing in there", and Google's sign-in page opens on the laptop in the separate Dashy window. Sign in there.
 16. When you finish signing in.
-    You should see: the card changes by itself to **Signed in ✓** with your picture and name.
+    You should see: the card changes by itself to **Signed in ✓** with your picture.
 17. Tap **Switch account**, but do not switch yet. Wait about 20 seconds.
     You should see: the card keeps showing the steps, and does not say "Signed in ✓" while you are still the same account. Now sign in with a different account on the laptop: the card then shows the new account.
 18. Tap **Switch account** again and sign in to the same account you already use.

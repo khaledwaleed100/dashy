@@ -358,3 +358,18 @@ test('hub: a picture file that vanishes during get says the item is gone, withou
   await fake.files.clearAll(); // the folder was emptied under us
   await assert.rejects(hub.get(adds(out)[0].item.id), { message: 'That clipboard item is gone.' });
 });
+
+test('hub: use() hides helper failures (raw .NET text, temp paths) behind a plain message', async () => {
+  const fake = createFakeClipboard();
+  let fail = false;
+  const raw = new Error('Exception calling "FromFile" C:\\Users\\me\\AppData\\Local\\Temp\\dashy-clips\\abc.png: out of memory');
+  const source = { ...fake.source, writeImage: async (f: string) => { if (fail) throw raw; return fake.source.writeImage(f); }, writeText: async (t: string) => { if (fail) throw raw; return fake.source.writeText(t); } };
+  const out: ServerMsg[] = [];
+  const hub = createClipboardHub({ source, files: fake.files, emit: (m) => out.push(m) });
+  await hub.send({ kind: 'text', text: 'hi' });
+  await hub.send({ kind: 'image', image: IMG });
+  const [t, i] = adds(out).map((m) => m.item.id);
+  fail = true;
+  await assert.rejects(hub.use(t), (e: Error) => e.message === 'That clipboard item is gone.');
+  await assert.rejects(hub.use(i), (e: Error) => e.message === 'That clipboard item is gone.');
+});

@@ -157,7 +157,10 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
     browsers: async () => opts.choice?.browsers() ?? [],
     setBrowser: async (id) => {
       if (!opts.choice) throw new Error('Choosing a browser is not available on this laptop.');
-      await opts.choice.setBrowser(id, () => { const c = cdp; cdp = null; try { c?.close(); } catch { /* already closed */ } });
+      await opts.choice.setBrowser(id, () => {
+        if (signInWatch) { clearInterval(signInWatch); signInWatch = null; } // a watcher for the old browser must not report on the new one
+        const c = cdp; cdp = null; try { c?.close(); } catch { /* already closed */ }
+      });
     },
     prev: () => ok(clickJs('.ytp-prev-button'), "There's no previous video here."),
   };

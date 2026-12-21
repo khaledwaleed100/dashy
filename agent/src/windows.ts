@@ -9,7 +9,7 @@ import type { MediaSource } from './mediaHub.ts';
 import type { NowPlaying } from './protocol.ts';
 import { execFile } from 'node:child_process';
 import { boostScript, parseBoost } from './boost.ts';
-import { createWorker } from './worker.ts';
+import { createWorker, type Worker } from './worker.ts';
 import { WORKER_PS1 } from './winScript.ts';
 
 // Where clipboard pictures live; the helper uses the same folder (%TEMP%\dashy-clips).
@@ -20,6 +20,22 @@ export function createWindowsWorker() {
   const file = join(tmpdir(), 'laptop-dashboard-worker.ps1');
   writeFileSync(file, '\uFEFF' + WORKER_PS1, 'utf8'); // BOM so Windows PowerShell reads it as UTF-8
   return createWorker('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', file]);
+}
+
+// A phone picture becomes a file in the temp folder plus a preview made by the helper.
+// Whatever goes wrong inside (disk, .NET text with temp paths) reaches the phone as one plain sentence.
+export async function importPicture(w: Pick<Worker, 'call'>, dataUrl: string): Promise<{ file: string; preview: string }> {
+  const type = /^data:image\/(png|jpeg)[;,]/.exec(dataUrl)?.[1]; // Windows PowerShell can't decode WebP
+  if (!type) throw new Error("That picture type isn't supported.");
+  const file = join(CLIP_DIR, `${randomUUID()}.${type.replace('jpeg', 'jpg')}`);
+  try {
+    await mkdir(CLIP_DIR, { recursive: true });
+    await writeFile(file, Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'));
+    return { file, preview: await w.call('clipPreview', undefined, { file }) };
+  } catch {
+    await rm(file, { force: true }).catch(() => {});
+    throw new Error("Couldn't read that picture.");
+  }
 }
 
 export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource } {
@@ -50,16 +66,7 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
       read: async () => (await w.call('clipGet')) ?? null,
       writeText: async (text) => { await w.call('clipSetText', undefined, { text }); },
       writeImage: async (file) => { await w.call('clipSetImageFile', undefined, { file }); },
-      importImage: async (dataUrl) => {
-        const type = /^data:image\/(png|jpeg)[;,]/.exec(dataUrl)?.[1]; // Windows PowerShell can't decode WebP
-        if (!type) throw new Error("That picture type isn't supported.");
-        const ext = type.replace('jpeg', 'jpg');
-        const file = join(CLIP_DIR, `${randomUUID()}.${ext}`);
-        await mkdir(CLIP_DIR, { recursive: true });
-        await writeFile(file, Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'));
-        try { return { file, preview: await w.call('clipPreview', undefined, { file }) }; }
-        catch (e) { await rm(file, { force: true }); throw e; }
-      },
+      importImage: (dataUrl) => importPicture(w, dataUrl),
       jpegOf: async (file) => w.call('clipJpeg', undefined, { file }),
     },
     media: {

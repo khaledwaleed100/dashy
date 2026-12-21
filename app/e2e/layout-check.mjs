@@ -117,10 +117,49 @@ const PAGE_HELPERS = () => {
   };
 };
 
+async function initPhone(context, pairing) {
+  await context.addInitScript(({ pairing, top, bottom }) => {
+    localStorage.setItem('pairing', pairing);
+    // emulate a gesture-bar phone: the insets Capacitor's SystemBars would publish on <html>
+    const apply = () => {
+      document.documentElement.style.setProperty('--safe-area-inset-top', `${top}px`);
+      document.documentElement.style.setProperty('--safe-area-inset-bottom', `${bottom}px`);
+    };
+    if (document.documentElement) apply();
+    else new MutationObserver((_, mo) => { if (document.documentElement) { apply(); mo.disconnect(); } }).observe(document, { childList: true });
+  }, { pairing, top: INSET_TOP, bottom: INSET_BOTTOM });
+  await context.addInitScript(PAGE_HELPERS);
+}
+
 async function settle(page, ms = 400) {
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
   await sleep(ms);
 }
+
+// 8. touch-scroll: a finger swipe must scroll the page. (A wheel or scrollTo can work while touch does not: touch scrolling
+//    starts at the innermost scroll container, and one with overscroll-behavior: none stops it from reaching the viewport.)
+//    A tall spacer makes the page scrollable on every phone size.
+async function checkTouchScroll(browser, base, pairing, fail) {
+  const route = 'home';
+  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  try {
+    await initPhone(context, pairing);
+    const page = await context.newPage();
+    await page.goto(`${base}#/${route}`);
+    await page.locator('.pill.online').waitFor({ timeout: 15000 }).catch(() => fail(route, 'setup', 'touch-scroll: never showed Online'));
+    await settle(page, 800);
+    await page.evaluate(() => { const d = document.createElement('div'); d.id = 'touch-spacer'; d.style.cssText = 'height:2000px'; document.querySelector('main').appendChild(d); });
+    const cdp = await context.newCDPSession(page);
+    const x = Math.round(VIEWPORT.width / 2), y0 = Math.round(VIEWPORT.height * 0.75), y1 = Math.round(VIEWPORT.height * 0.25);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
+    for (let i = 1; i <= 12; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + ((y1 - y0) * i) / 12 }] }); await sleep(16); }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(600);
+    const moved = await page.evaluate(() => Math.round(window.scrollY));
+    if (moved <= 0) fail(route, 'touch-scroll', 'a finger swipe did not scroll the page (check overscroll-behavior / overflow on html and body)');
+  } finally { await context.close(); }
+}
+
 
 async function checkRoute(page, route, fail) {
   // 5. header-clear (at the top of the page): the header's content starts below the top inset.
@@ -304,17 +343,7 @@ async function main() {
 
     browser = await chromium.launch();
     const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'reduce' });
-    await context.addInitScript(({ pairing, top, bottom }) => {
-      localStorage.setItem('pairing', pairing);
-      // emulate a gesture-bar phone: the insets Capacitor's SystemBars would publish on <html>
-      const apply = () => {
-        document.documentElement.style.setProperty('--safe-area-inset-top', `${top}px`);
-        document.documentElement.style.setProperty('--safe-area-inset-bottom', `${bottom}px`);
-      };
-      if (document.documentElement) apply();
-      else new MutationObserver((_, mo) => { if (document.documentElement) { apply(); mo.disconnect(); } }).observe(document, { childList: true });
-    }, { pairing, top: INSET_TOP, bottom: INSET_BOTTOM });
-    await context.addInitScript(PAGE_HELPERS);
+    await initPhone(context, pairing);
 
     let lists = 0;
     for (const route of ROUTES) {
@@ -345,6 +374,7 @@ async function main() {
       if (route === 'settings') await checkSheet(page, route, fail);
       await page.close();
     }
+    await checkTouchScroll(browser, base, pairing, fail);
     if (agent.exitCode !== null) throw new Error(`the agent stopped during the run:\n${agentLog()}`);
     console.log(`checked ${ROUTES.length} routes, ${lists} scrolling lists; screenshots in ${SHOTS}`);
   } catch (e) {

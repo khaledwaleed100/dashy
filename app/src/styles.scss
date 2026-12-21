@@ -25,7 +25,10 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { background: var(--ink); }
 html, body { overflow-x: hidden; max-width: 100%; }
-html, body { overscroll-behavior-y: none; }
+/* No pull-to-refresh bounce on the page itself. Only on <html> (the viewport): <body> is also a scroll container
+   (its overflow-x is hidden), and overscroll-behavior: none there stops a finger swipe from ever reaching the viewport,
+   so the page could not be scrolled by touch at all. */
+html { overscroll-behavior-y: none; }
 /* the viewport scrolls with <html> (its overflow-x isn't visible, so body's overflow doesn't reach the viewport): lock both */
 html.sheet-open, html.sheet-open body { overflow: hidden; }
 body { margin: 0; min-height: 100dvh; color: var(--text); font: 400 16px/1.45 Barlow, system-ui, sans-serif; font-variant-numeric: tabular-nums;

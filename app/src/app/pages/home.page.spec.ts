@@ -161,7 +161,7 @@ describe('HomePage', () => {
     click(el.querySelector('.edit')!);
     f.detectChanges();
     tiles(el).forEach((t, i) => (t.getBoundingClientRect = () => ({ left: i * 100, top: 0, right: i * 100 + 90, bottom: 90 }) as DOMRect));
-    const ev = (t: Element, type: string, x: number) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: 10 }));
+    const ev = (t: Element, type: string, x: number, init: PointerEventInit = {}) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: 10, isPrimary: true, pointerId: 1, ...init }));
     ev(tiles(el)[0].querySelector('.go')!, 'pointerdown', 10);
     ev(tiles(el)[2], 'pointerup', 210);
     f.detectChanges();
@@ -212,5 +212,52 @@ describe('HomePage', () => {
     const { el } = render();
     expect(tiles(el).length).toBe(8);
     expect(el.querySelector('.addtile')).toBeNull();
+  });
+
+  it('the letter tile does not carry the Everything grid\'s tile class', () => {
+    save(1);
+    const { el } = render();
+    const l = el.querySelector('.qa[data-index="0"] [aria-hidden="true"]')!;
+    expect(l.classList.contains('tile')).toBe(false);
+    expect(l.classList.contains('letter')).toBe(true);
+  });
+
+  it('the empty + tile spans the whole row and has no label that differs from its text', () => {
+    const { el } = render();
+    const a = el.querySelector('.addtile')!;
+    expect(a.classList.contains('empty')).toBe(true);
+    expect(a.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it('the dragged tile follows the pointer and the drop target is highlighted; nothing reorders until release', () => {
+    save(3);
+    const { f, el } = render();
+    click(el.querySelector('.edit')!);
+    f.detectChanges();
+    tiles(el).forEach((t, i) => (t.getBoundingClientRect = () => ({ left: i * 100, top: 0, right: i * 100 + 90, bottom: 90 }) as DOMRect));
+    const ev = (t: Element, type: string, x: number, init: PointerEventInit = {}) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: 10, isPrimary: true, pointerId: 1, ...init }));
+    ev(tiles(el)[0].querySelector('.go')!, 'pointerdown', 10);
+    ev(tiles(el)[0], 'pointermove', 110);
+    f.detectChanges();
+    expect(tiles(el)[0].style.transform).toContain('translate(100px');
+    expect(tiles(el)[1].classList.contains('target')).toBe(true);
+    expect(TestBed.inject(QuickActions).items().map((a) => a.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('a cancelled drag leaves no stale state, so a later tap cannot reorder; non-primary pointers are ignored', () => {
+    save(3);
+    const { f, el } = render();
+    click(el.querySelector('.edit')!);
+    f.detectChanges();
+    tiles(el).forEach((t, i) => (t.getBoundingClientRect = () => ({ left: i * 100, top: 0, right: i * 100 + 90, bottom: 90 }) as DOMRect));
+    const ev = (t: Element, type: string, x: number, init: PointerEventInit = {}) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: 10, isPrimary: true, pointerId: 1, ...init }));
+    ev(tiles(el)[0].querySelector('.go')!, 'pointerdown', 10, { isPrimary: false });
+    ev(tiles(el)[2], 'pointerup', 210);
+    expect(TestBed.inject(QuickActions).items().map((a) => a.id)).toEqual(['a', 'b', 'c']);
+    ev(tiles(el)[0].querySelector('.go')!, 'pointerdown', 10);
+    ev(tiles(el)[0], 'pointercancel', 10);
+    ev(tiles(el)[2], 'pointerup', 210);
+    f.detectChanges();
+    expect(TestBed.inject(QuickActions).items().map((a) => a.id)).toEqual(['a', 'b', 'c']);
   });
 });

@@ -37,15 +37,16 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
         <button class="btn ghost edit" type="button" (click)="editing.set(!editing())">{{ editing() ? 'Done' : 'Edit' }}</button>
       }
     </div>
-    <div class="qas" [class.editing]="editing()" (pointerup)="dragEnd($event)" (pointercancel)="dragFrom = -1">
+    <div class="qas" [class.editing]="editing()" (pointermove)="dragMove($event)" (pointerup)="dragEnd($event)" (pointercancel)="dragReset()" (lostpointercapture)="dragReset()">
       @for (a of items(); track a.id; let i = $index) {
-        <div class="qa" [class.drag]="dragFrom === i" [attr.data-index]="i"
+        <div class="qa" [class.drag]="dragFrom() === i" [class.target]="dragFrom() >= 0 && dragTo() === i && dragFrom() !== i" [attr.data-index]="i"
+          [style.transform]="dragFrom() === i ? 'translate(' + dragDx() + 'px,' + dragDy() + 'px) scale(1.08)' : null"
           (pointerdown)="dragStart($event, i)">
           <button class="go" type="button" [attr.aria-label]="editing() ? a.name + ' (editing)' : a.name" (click)="tap(a)">
             @if (icon(a.id); as src) {
               <img class="ico" [src]="src" alt="" width="48" height="48" />
             } @else {
-              <span class="ico tile" aria-hidden="true">{{ a.name.charAt(0).toUpperCase() }}</span>
+              <span class="ico letter" aria-hidden="true">{{ a.name.charAt(0).toUpperCase() }}</span>
             }
             <span class="nm">{{ a.name }}</span>
           </button>
@@ -55,7 +56,7 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
         </div>
       }
       @if (items().length < max) {
-        <a class="qa addtile" routerLink="/apps" aria-label="Add programs" (click)="open('apps')">
+        <a class="qa addtile" [class.empty]="!items().length" routerLink="/apps" (click)="open('apps')">
           <span class="ico plus" aria-hidden="true">+</span>
           <span class="nm">{{ items().length ? 'Add' : 'Add your favourite programs' }}</span>
         </a>
@@ -91,15 +92,18 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
       &:active { background: var(--glass-strong); }
       &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } }
     .addtile { grid-column: span 1; }
+    .addtile.empty { grid-column: 1 / -1; grid-auto-flow: column; justify-content: start; align-items: center; gap: var(--s3); padding: var(--s3); text-align: left; }
+    .addtile.empty .nm { display: block; -webkit-line-clamp: unset; text-align: left; color: var(--dim); font-size: 14px; }
     .ico { width: 48px; height: 48px; border-radius: 14px; object-fit: contain; }
-    .tile { display: grid; place-items: center; background: var(--glass-strong); font: 700 22px Barlow, sans-serif; }
+    .letter { display: grid; place-items: center; background: var(--glass-strong); font: 700 22px Barlow, sans-serif; }
     .plus { display: grid; place-items: center; border: 1.5px dashed var(--glass-border); background: var(--glass); font-size: 26px; }
     .nm { max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-align: center; overflow-wrap: anywhere; }
     .editing .qa:not(.addtile) { touch-action: none; animation: wiggle 0.3s ease-in-out infinite alternate; }
-    .editing .qa.drag { animation: none; opacity: 0.7; transform: scale(1.08); z-index: 1; }
+    .editing .qa.drag { animation: none; opacity: 0.8; z-index: 2; pointer-events: none; }
+    .editing .qa.target .go { background: var(--glass-strong); outline: 2px dashed var(--mint); outline-offset: -2px; }
     @keyframes wiggle { from { transform: rotate(-2deg); } to { transform: rotate(2deg); } }
     @media (prefers-reduced-motion: reduce) { .editing .qa:not(.addtile) { animation: none; } }
-    .rm { position: absolute; top: -8px; right: -8px; width: var(--tap); height: var(--tap); display: grid; place-items: center; border: 0; background: none; color: var(--text); cursor: pointer;
+    .rm { position: absolute; top: -24px; right: -10px; width: var(--tap); height: var(--tap); display: grid; place-items: center; border: 0; background: none; color: var(--text); cursor: pointer;
       span { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--glass-strong); border: 1px solid var(--glass-border); font-size: 12px; }
       &:focus-visible { outline: 2px solid var(--mint); outline-offset: -4px; } }
     .grid { display: grid; gap: var(--grid-gap); grid-template-columns: repeat(4, 1fr); }
@@ -117,7 +121,14 @@ export class HomePage {
   protected readonly items = this.quick.items;
   protected readonly max = QUICK_MAX;
   protected readonly editing = signal(false);
-  protected dragFrom = -1;
+  protected readonly dragFrom = signal(-1);
+  protected readonly dragTo = signal(-1);
+  protected readonly dragDx = signal(0);
+  protected readonly dragDy = signal(0);
+  private dragX = 0;
+  private dragY = 0;
+  private dragEl: HTMLElement | null = null;
+  private dragId = -1;
   private readonly asked = new Set<string>();
   protected readonly ids = HOME_GRID;
   protected readonly sections = SECTIONS;
@@ -143,7 +154,8 @@ export class HomePage {
     for (const appIds of batches(need, 24)) {
       try {
         const got = await this.conn.send('apps.icons', { appIds }, 20_000);
-        if (this.dead || !got || typeof got !== 'object') continue;
+        if (this.dead) return;
+        if (!got || typeof got !== 'object') continue;
         const clean: Record<string, string | null> = {};
         for (const [k, v] of Object.entries(got)) clean[k] = typeof v === 'string' && v.startsWith('data:image/') ? v : null;
         this.quick.setIcons(clean);
@@ -169,18 +181,42 @@ export class HomePage {
   }
 
   protected dragStart(e: PointerEvent, i: number): void {
-    if (!this.editing() || (e.target as HTMLElement).closest('.rm')) return;
-    this.dragFrom = i;
+    if (!this.editing() || !e.isPrimary || e.button !== 0 || (e.target as HTMLElement).closest('.rm')) return;
+    this.dragReset();
+    const el = e.currentTarget as HTMLElement;
+    try { el.setPointerCapture?.(e.pointerId); } catch { /* the pointer is already gone */ }
+    this.dragEl = el; this.dragId = e.pointerId;
+    this.dragX = e.clientX; this.dragY = e.clientY;
+    this.dragDx.set(0); this.dragDy.set(0);
+    this.dragTo.set(i);
+    this.dragFrom.set(i);
+  }
+
+  private rects(host: HTMLElement) {
+    return [...host.querySelectorAll<HTMLElement>('.qa[data-index]')].map((t) => t.getBoundingClientRect());
+  }
+
+  protected dragMove(e: PointerEvent): void {
+    if (this.dragFrom() < 0 || e.pointerId !== this.dragId) return;
+    this.dragDx.set(e.clientX - this.dragX);
+    this.dragDy.set(e.clientY - this.dragY);
+    this.dragTo.set(dropIndex(e.clientX, e.clientY, this.rects(e.currentTarget as HTMLElement)));
   }
 
   protected dragEnd(e: PointerEvent): void {
-    const from = this.dragFrom;
-    this.dragFrom = -1;
-    if (from < 0 || !this.editing()) return;
-    const host = e.currentTarget as HTMLElement;
-    const tiles = [...host.querySelectorAll<HTMLElement>('.qa[data-index]')];
-    const to = dropIndex(e.clientX, e.clientY, tiles.map((t) => t.getBoundingClientRect()));
-    if (to >= 0 && to !== from) this.quick.move(from, to);
+    const from = this.dragFrom();
+    const ok = from >= 0 && e.pointerId === this.dragId && this.editing();
+    const to = ok ? dropIndex(e.clientX, e.clientY, this.rects(e.currentTarget as HTMLElement)) : -1;
+    this.dragReset();
+    if (ok && to >= 0 && to !== from) this.quick.move(from, to);
+  }
+
+  protected dragReset(): void {
+    const el = this.dragEl;
+    this.dragEl = null;
+    if (el) { try { el.releasePointerCapture?.(this.dragId); } catch { /* already released */ } }
+    this.dragFrom.set(-1); this.dragTo.set(-1);
+    this.dragDx.set(0); this.dragDy.set(0);
   }
 
   /** A card opens its page with a zoom from the card; the stats strip just slides forward. */

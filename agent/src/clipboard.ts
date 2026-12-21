@@ -145,7 +145,7 @@ export function createClipboardHub(o: { source: ClipSource; files: ClipFiles; em
       // lastSeq stays, so the next poll retries, but only a few times: a picture the helper can't read must not be retried forever
       fails = failSeq === s ? fails + 1 : 1;
       failSeq = s;
-      if (fails >= GIVE_UP_AFTER) { lastSeq = s; failSeq = null; fails = 0; log(`clipboard picture skipped after ${GIVE_UP_AFTER} failures`); }
+      if (fails >= GIVE_UP_AFTER) { if (lastSeq === before) lastSeq = s; failSeq = null; fails = 0; log(`clipboard picture skipped after ${GIVE_UP_AFTER} failures`); }
       throw e;
     }
   };

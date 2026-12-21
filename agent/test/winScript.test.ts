@@ -47,3 +47,9 @@ test('worker script knows clipSetImageFile, clipPreview and clipJpeg; preview lo
   assert.match(WORKER_PS1, /HighQualityBicubic/);
   for (const op of ['clipGet', 'clipPreview', 'clipJpeg', 'clipSetImageFile']) assert.ok(!block(op).includes('ToBase64String'), op);
 });
+
+test('worker script: picture ops only accept files inside the clipboard folder; a failed preview removes the PNG', () => {
+  assert.match(WORKER_PS1, /function Assert-InClipDir[\s\S]*GetFullPath[\s\S]*StartsWith\([^)]*OrdinalIgnoreCase/);
+  for (const op of ['clipSetImageFile', 'clipPreview', 'clipJpeg']) assert.match(block(op), /Assert-InClipDir \$r\.file/, op);
+  assert.match(block('clipGet'), /catch \{ Remove-Item -LiteralPath \$png/);
+});

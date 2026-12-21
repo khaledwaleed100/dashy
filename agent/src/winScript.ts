@@ -93,6 +93,12 @@ function Get-ClipDir {
   if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d | Out-Null }
   return $d
 }
+# Only files inside the clipboard folder may be read or put on the clipboard.
+function Assert-InClipDir($path) {
+  $root = [System.IO.Path]::GetFullPath((Get-ClipDir)).TrimEnd('\') + '\'
+  $full = [System.IO.Path]::GetFullPath([string]$path)
+  if (-not $full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'That picture is not available.' }
+}
 # Read a picture file without keeping it locked.
 function Open-Img($path) {
   $bytes = [System.IO.File]::ReadAllBytes($path)
@@ -166,7 +172,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
               $dir = Get-ClipDir; $g = [guid]::NewGuid().ToString('N')
               $png = Join-Path $dir ($g + '.png'); $prev = Join-Path $dir ($g + '-p.jpg')
               $img.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
-              Save-Scaled $img $prev 1024 85
+              try { Save-Scaled $img $prev 1024 85 } catch { Remove-Item -LiteralPath $png -Force -ErrorAction SilentlyContinue; throw }
               $data = @{ kind = 'image'; file = $png; preview = $prev }
             } finally { $img.Dispose() }
           } elseif ([Windows.Forms.Clipboard]::ContainsText()) {
@@ -176,16 +182,19 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       }
       'clipSetText'  { [Windows.Forms.Clipboard]::SetText([string]$r.text) }
       'clipSetImageFile' {
+        Assert-InClipDir $r.file
         $img = Open-Img ([string]$r.file)
         try { [Windows.Forms.Clipboard]::SetImage($img) } finally { $img.Dispose() }
       }
       'clipPreview' {
+        Assert-InClipDir $r.file
         $src = [string]$r.file; $out = Join-Path (Get-ClipDir) ([System.IO.Path]::GetFileNameWithoutExtension($src) + '-p.jpg')
         $img = Open-Img $src
         try { Save-Scaled $img $out 1024 85 } finally { $img.Dispose() }
         $data = $out
       }
       'clipJpeg' {
+        Assert-InClipDir $r.file
         $src = [string]$r.file; $out = Join-Path (Get-ClipDir) ([System.IO.Path]::GetFileNameWithoutExtension($src) + '-full.jpg')
         $img = Open-Img $src
         try { Save-Scaled $img $out 0 92 } finally { $img.Dispose() }

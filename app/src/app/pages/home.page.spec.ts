@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 import { HOME_GRID, SECTIONS } from '../sections';
 import { Session } from '../session';
 import type { ClipItem, Stats } from '../protocol';
+import { QuickActions } from '../quick-actions';
 import { HomePage } from './home.page';
 
 const stats = (over: Partial<Stats> = {}): Stats => ({
@@ -15,13 +16,20 @@ const stats = (over: Partial<Stats> = {}): Stats => ({
 describe('HomePage', () => {
   const st = signal<Stats | null>(null);
   const clips = signal<ClipItem[]>([]);
+  const state = signal('online');
+  let send: ReturnType<typeof vi.fn>;
+  let session: { conn: unknown; say: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     localStorage.clear();
     st.set(null);
     clips.set([]);
+    state.set('online');
+    send = vi.fn(async (cmd: string, args?: Record<string, unknown>) =>
+      cmd === 'apps.icons' ? Object.fromEntries((args!['appIds'] as string[]).map((id) => [id, id === 'a' ? 'data:image/png;base64,AAA' : null])) : {});
+    session = { conn: { stats: st, clips, state, send }, say: vi.fn() };
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: Session, useValue: { conn: { stats: st, clips } } }],
+      providers: [provideRouter([]), { provide: Session, useValue: session }],
     });
   });
 
@@ -96,13 +104,113 @@ describe('HomePage', () => {
     expect(el.querySelector('.stats')!.getAttribute('aria-label')).toBe('Stats: CPU 34%, GPU 52%, temperature 55°');
   });
 
-  it('shows the coming-soon placeholder, not a button', () => {
+  const save = (n: number) => localStorage.setItem('quick-actions-v1', JSON.stringify(Array.from({ length: n }, (_, i) => ({ id: String.fromCharCode(97 + i), name: `App ${String.fromCharCode(97 + i)}` }))));
+  const tiles = (el: HTMLElement) => [...el.querySelectorAll('.qa[data-index]')] as HTMLElement[];
+  const settle = async (f: { detectChanges(): void; whenStable(): Promise<unknown> }) => { await Promise.resolve(); await Promise.resolve(); f.detectChanges(); await f.whenStable(); f.detectChanges(); };
+  const calls = (cmd: string) => send.mock.calls.filter((c) => c[0] === cmd);
+  const click = (e: Element) => (e as HTMLElement).click();
+
+  it('shows the saved programs, a + tile that goes to /apps, and no "coming soon" placeholder', () => {
+    save(2);
     const { el } = render();
-    const qa = el.querySelector('.qas')!;
-    expect(qa.textContent).toContain('Add apps (coming soon)');
-    expect(qa.querySelector('button')).toBeNull();
-    const add = qa.querySelector('.qa.add')!;
-    expect(add.getAttribute('aria-disabled')).toBe('true');
-    expect(add.hasAttribute('tabindex')).toBe(false);
+    expect(tiles(el).map((t) => t.querySelector('.nm')!.textContent!.trim())).toEqual(['App a', 'App b']);
+    expect(el.querySelector('.addtile')!.getAttribute('href')).toBe('/apps');
+    expect(el.textContent).not.toContain('coming soon');
+  });
+
+  it('an empty list shows "Add your favourite programs" and the + tile', () => {
+    const { el } = render();
+    expect(el.querySelector('.qas')!.textContent).toContain('Add your favourite programs');
+    expect(el.querySelector('.addtile')).toBeTruthy();
+    expect(el.querySelector('.edit')).toBeNull();
+  });
+
+  it('tapping a program sends apps.open with its appId', async () => {
+    save(2);
+    const { f, el } = render();
+    click(tiles(el)[1].querySelector('.go')!);
+    await settle(f);
+    expect(send).toHaveBeenCalledWith('apps.open', { appId: 'b' });
+    expect(session.say).toHaveBeenCalledWith('Opening App b on your laptop');
+  });
+
+  it('Edit shows ✕ on each tile, removing works, tapping does not open while editing, and Done leaves edit mode', async () => {
+    save(3);
+    const { f, el } = render();
+    expect(el.querySelector('.rm')).toBeNull();
+    click(el.querySelector('.edit')!);
+    f.detectChanges();
+    expect(el.querySelector('.edit')!.textContent!.trim()).toBe('Done');
+    expect(el.querySelectorAll('.rm').length).toBe(3);
+    click(tiles(el)[0].querySelector('.go')!);
+    await settle(f);
+    expect(calls('apps.open').length).toBe(0);
+    click(tiles(el)[1].querySelector('.rm')!);
+    f.detectChanges();
+    expect(tiles(el).length).toBe(2);
+    expect(TestBed.inject(QuickActions).items().map((a) => a.id)).toEqual(['a', 'c']);
+    click(el.querySelector('.edit')!);
+    f.detectChanges();
+    expect(el.querySelector('.rm')).toBeNull();
+    expect(el.querySelector('.edit')!.textContent!.trim()).toBe('Edit');
+  });
+
+  it('dragging a tile onto another reorders the saved list', () => {
+    save(3);
+    const { f, el } = render();
+    click(el.querySelector('.edit')!);
+    f.detectChanges();
+    tiles(el).forEach((t, i) => (t.getBoundingClientRect = () => ({ left: i * 100, top: 0, right: i * 100 + 90, bottom: 90 }) as DOMRect));
+    const ev = (t: Element, type: string, x: number) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: 10 }));
+    ev(tiles(el)[0].querySelector('.go')!, 'pointerdown', 10);
+    ev(tiles(el)[2], 'pointerup', 210);
+    f.detectChanges();
+    expect(TestBed.inject(QuickActions).items().map((a) => a.id)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('asks for missing icons once, in batches of 24, and shows them', async () => {
+    save(3);
+    TestBed.inject(QuickActions).setIcons({ c: null });
+    const { f, el } = render();
+    await settle(f);
+    expect(calls('apps.icons')).toEqual([['apps.icons', { appIds: ['a', 'b'] }, 20000]]);
+    expect(el.querySelector('.qa[data-index="0"] img')!.getAttribute('src')).toBe('data:image/png;base64,AAA');
+    f.detectChanges();
+    await settle(f);
+    expect(calls('apps.icons').length).toBe(1);
+  });
+
+  it('does not render a stored icon that is not an image data URL', () => {
+    save(1);
+    TestBed.inject(QuickActions).setIcons({ a: 'javascript:alert(1)' });
+    const { el } = render();
+    expect(el.querySelector('.qa[data-index="0"] img')).toBeNull();
+  });
+
+  it('a "not in the list" failure toasts "That program isn\'t on this laptop any more." and enters edit mode', async () => {
+    save(1);
+    const { f, el } = render();
+    send.mockImplementation(async (cmd: string) => { if (cmd === 'apps.open') throw new Error("That program isn't in the list. Refresh and try again."); return {}; });
+    click(tiles(el)[0].querySelector('.go')!);
+    await settle(f);
+    expect(session.say).toHaveBeenCalledWith("That program isn't on this laptop any more.", true);
+    expect(el.querySelectorAll('.rm').length).toBe(1);
+  });
+
+  it('any other failure shows the agent\'s message as it is', async () => {
+    save(1);
+    const { f, el } = render();
+    send.mockImplementation(async (cmd: string) => { if (cmd === 'apps.open') throw new Error('Nope.'); return {}; });
+    click(tiles(el)[0].querySelector('.go')!);
+    await settle(f);
+    expect(session.say).toHaveBeenCalledWith('Nope.', true);
+    expect(el.querySelector('.rm')).toBeNull();
+  });
+
+  it('with eight saved programs the + tile is not shown', () => {
+    save(8);
+    const { el } = render();
+    expect(tiles(el).length).toBe(8);
+    expect(el.querySelector('.addtile')).toBeNull();
   });
 });

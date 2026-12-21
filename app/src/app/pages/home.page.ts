@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { readClipSeen, unseenClips } from '../home-util';
 import { HOME_GRID, SECTIONS } from '../sections';
@@ -6,6 +6,10 @@ import { Session } from '../session';
 import { Zoom, setNav, zoomName } from '../motion';
 import type { SectionId } from '../sections';
 import { Skeleton } from '../skeleton';
+import { QUICK_MAX, QuickActions, batches } from '../quick-actions';
+import { dropIndex } from '../quick-reorder';
+
+const NOT_LISTED = "That program isn't in the list. Refresh and try again.";
 
 const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
 
@@ -27,12 +31,35 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
       }
     </a>
 
-    <h2>Quick actions</h2>
-    <div class="qas">
-      <div class="qa add" aria-disabled="true">
-        <span class="ic" aria-hidden="true">+</span>
-        <span>Add apps (coming soon)</span>
-      </div>
+    <div class="qhead">
+      <h2>Quick actions</h2>
+      @if (items().length) {
+        <button class="btn ghost edit" type="button" (click)="editing.set(!editing())">{{ editing() ? 'Done' : 'Edit' }}</button>
+      }
+    </div>
+    <div class="qas" [class.editing]="editing()" (pointerup)="dragEnd($event)" (pointercancel)="dragFrom = -1">
+      @for (a of items(); track a.id; let i = $index) {
+        <div class="qa" [class.drag]="dragFrom === i" [attr.data-index]="i"
+          (pointerdown)="dragStart($event, i)">
+          <button class="go" type="button" [attr.aria-label]="editing() ? a.name + ' (editing)' : a.name" (click)="tap(a)">
+            @if (icon(a.id); as src) {
+              <img class="ico" [src]="src" alt="" width="48" height="48" />
+            } @else {
+              <span class="ico tile" aria-hidden="true">{{ a.name.charAt(0).toUpperCase() }}</span>
+            }
+            <span class="nm">{{ a.name }}</span>
+          </button>
+          @if (editing()) {
+            <button class="rm" type="button" [attr.aria-label]="'Remove ' + a.name" (click)="quick.remove(a.id)"><span aria-hidden="true">✕</span></button>
+          }
+        </div>
+      }
+      @if (items().length < max) {
+        <a class="qa addtile" routerLink="/apps" aria-label="Add programs" (click)="open('apps')">
+          <span class="ico plus" aria-hidden="true">+</span>
+          <span class="nm">{{ items().length ? 'Add' : 'Add your favourite programs' }}</span>
+        </a>
+      }
     </div>
 
     <h2>Everything</h2>
@@ -56,9 +83,25 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
     .col small { color: var(--dim); font-size: 12px; }
     .meter { width: 54px; height: 4px; border-radius: 4px; background: var(--track); overflow: hidden; margin-top: 4px; }
     .meter u { display: block; height: 100%; background: linear-gradient(90deg, var(--mint), var(--sky)); border-radius: 4px; }
+    .qhead { display: flex; align-items: center; justify-content: space-between; }
+    .edit { min-height: var(--tap); min-width: var(--tap); padding: 0 var(--s4); }
     .qas { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s2); }
-    .qa { display: grid; grid-template-columns: auto 1fr; align-items: center; grid-column: span 5; gap: var(--s2); padding: var(--s3); min-height: 64px; color: var(--dim); font: 500 14px/1.2 Barlow, sans-serif; }
-    .qa .ic { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: var(--glass); border: 1.5px dashed var(--glass-border); color: var(--text); font-size: 26px; }
+    .qa { position: relative; display: grid; justify-items: center; align-content: start; min-width: 0; color: var(--text); text-decoration: none; }
+    .go, .addtile { display: grid; justify-items: center; align-content: start; gap: 6px; width: 100%; min-height: var(--tap); padding: var(--s2) 2px; border: 0; border-radius: 16px; background: none; color: inherit; font: 500 12px/1.2 Barlow, sans-serif; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+      &:active { background: var(--glass-strong); }
+      &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } }
+    .addtile { grid-column: span 1; }
+    .ico { width: 48px; height: 48px; border-radius: 14px; object-fit: contain; }
+    .tile { display: grid; place-items: center; background: var(--glass-strong); font: 700 22px Barlow, sans-serif; }
+    .plus { display: grid; place-items: center; border: 1.5px dashed var(--glass-border); background: var(--glass); font-size: 26px; }
+    .nm { max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-align: center; overflow-wrap: anywhere; }
+    .editing .qa:not(.addtile) { touch-action: none; animation: wiggle 0.3s ease-in-out infinite alternate; }
+    .editing .qa.drag { animation: none; opacity: 0.7; transform: scale(1.08); z-index: 1; }
+    @keyframes wiggle { from { transform: rotate(-2deg); } to { transform: rotate(2deg); } }
+    @media (prefers-reduced-motion: reduce) { .editing .qa:not(.addtile) { animation: none; } }
+    .rm { position: absolute; top: -8px; right: -8px; width: var(--tap); height: var(--tap); display: grid; place-items: center; border: 0; background: none; color: var(--text); cursor: pointer;
+      span { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--glass-strong); border: 1px solid var(--glass-border); font-size: 12px; }
+      &:focus-visible { outline: 2px solid var(--mint); outline-offset: -4px; } }
     .grid { display: grid; gap: var(--grid-gap); grid-template-columns: repeat(4, 1fr); }
     .tile { position: relative; overflow: hidden; display: grid; justify-items: center; align-content: center; gap: 6px; aspect-ratio: 1; min-width: var(--tap); min-height: var(--tap); padding: 6px; color: var(--text); text-decoration: none; font: 600 12px Barlow, sans-serif;
       background: var(--glass); border: 1px solid var(--glass-border); border-radius: 20px; box-shadow: 0 8px 22px var(--shadow), inset 0 1px 0 var(--glass-hi); -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(1.5); backdrop-filter: blur(var(--glass-blur, 24px)) saturate(1.5); }
@@ -68,13 +111,77 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
     .badge { position: absolute; top: 8px; right: 8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--mint); color: var(--ink); font: 700 11px/18px Barlow, sans-serif; text-align: center; }`,
 })
 export class HomePage {
-  private readonly conn = inject(Session).conn;
+  private readonly session = inject(Session);
+  private readonly conn = this.session.conn;
+  protected readonly quick = inject(QuickActions);
+  protected readonly items = this.quick.items;
+  protected readonly max = QUICK_MAX;
+  protected readonly editing = signal(false);
+  protected dragFrom = -1;
+  private readonly asked = new Set<string>();
   protected readonly ids = HOME_GRID;
   protected readonly sections = SECTIONS;
   protected readonly zoom = inject(Zoom);
   protected readonly zoomName = zoomName;
   private readonly seen = readClipSeen(this.conn.clips());
   protected readonly unseen = computed(() => unseenClips(this.conn.clips(), this.seen));
+
+  constructor() {
+    // When online, ask once for the icons of saved programs that have none yet.
+    effect(() => {
+      if (this.conn.state() !== 'online') return;
+      const icons = this.quick.icons();
+      const need = this.items().map((a) => a.id).filter((id) => icons[id] === undefined && !this.asked.has(id));
+      if (need.length) untracked(() => void this.fetchIcons(need));
+    });
+    inject(DestroyRef).onDestroy(() => { this.dead = true; });
+  }
+  private dead = false;
+
+  private async fetchIcons(need: string[]): Promise<void> {
+    need.forEach((id) => this.asked.add(id));
+    for (const appIds of batches(need, 24)) {
+      try {
+        const got = await this.conn.send('apps.icons', { appIds }, 20_000);
+        if (this.dead || !got || typeof got !== 'object') continue;
+        const clean: Record<string, string | null> = {};
+        for (const [k, v] of Object.entries(got)) clean[k] = typeof v === 'string' && v.startsWith('data:image/') ? v : null;
+        this.quick.setIcons(clean);
+      } catch { /* letter tiles stay */ }
+    }
+  }
+
+  protected icon(id: string): string | null {
+    const v = this.quick.icons()[id];
+    return typeof v === 'string' && v.startsWith('data:image/') ? v : null;
+  }
+
+  protected async tap(a: { id: string; name: string }): Promise<void> {
+    if (this.editing()) return;
+    try {
+      await this.conn.send('apps.open', { appId: a.id });
+      this.session.say(`Opening ${a.name} on your laptop`);
+    } catch (e) {
+      const m = (e as Error).message;
+      if (m === NOT_LISTED) { this.session.say("That program isn't on this laptop any more.", true); this.editing.set(true); }
+      else this.session.say(m, true);
+    }
+  }
+
+  protected dragStart(e: PointerEvent, i: number): void {
+    if (!this.editing() || (e.target as HTMLElement).closest('.rm')) return;
+    this.dragFrom = i;
+  }
+
+  protected dragEnd(e: PointerEvent): void {
+    const from = this.dragFrom;
+    this.dragFrom = -1;
+    if (from < 0 || !this.editing()) return;
+    const host = e.currentTarget as HTMLElement;
+    const tiles = [...host.querySelectorAll<HTMLElement>('.qa[data-index]')];
+    const to = dropIndex(e.clientX, e.clientY, tiles.map((t) => t.getBoundingClientRect()));
+    if (to >= 0 && to !== from) this.quick.move(from, to);
+  }
 
   /** A card opens its page with a zoom from the card; the stats strip just slides forward. */
   protected open(id: SectionId | null): void {

@@ -8,7 +8,7 @@ import { Session } from '../session';
 import { Sheet } from '../sheet';
 import { Skeleton } from '../skeleton';
 
-const LIST_MS = 20_000, ICON_MS = 20_000, BATCH = 24, ROW_PX = 104, COLS = 4;
+const LIST_MS = 20_000, ICON_MS = 20_000, BATCH = 24, ROW_PX = 104, COLS = 4, COAST_MS = 150;
 
 @Component({
   selector: 'app-apps-page',
@@ -28,7 +28,7 @@ const LIST_MS = 20_000, ICON_MS = 20_000, BATCH = 24, ROW_PX = 104, COLS = 4;
       } @else {
         <div #grid class="grid" (contextmenu)="$event.preventDefault()">
           @for (a of shown(); track a.id) {
-            <button class="app" type="button" [attr.data-id]="a.id" [attr.aria-label]="a.name" (click)="key($event, a)">
+            <button class="app" type="button" [attr.data-id]="a.id" [attr.aria-label]="a.name" (click)="key($event, a)" (keydown)="menuKey($event, a)">
               @if (icons()[a.id]; as src) {
                 <img class="ico" [src]="src" alt="" width="48" height="48" />
               } @else {
@@ -83,6 +83,9 @@ export class AppsPage {
   private readonly scrolled = signal(0);
   private readonly asked = new Set<string>(); // ids already requested: never ask twice
   private pressed: AppEntry | null = null;
+  private lastScroll = -Infinity;
+  private scrollAtDown = 0;
+  private coasting = false;
   private cleanup: (() => void) | null = null;
 
   protected readonly shown = computed(() => {
@@ -105,9 +108,17 @@ export class AppsPage {
       const el = this.grid()?.nativeElement;
       this.cleanup?.(); this.cleanup = null;
       if (!el) return;
-      const off1 = (e: Event) => { this.pressed = this.entryAt(e.target); };
+      const off1 = (e: Event) => {
+        this.pressed = this.entryAt(e.target);
+        const top = this.area()?.nativeElement.scrollTop ?? 0;
+        this.scrollAtDown = top;
+        this.coasting = Date.now() - this.lastScroll < COAST_MS; // a touch that stops a fling is not a tap
+      };
       el.addEventListener('pointerdown', off1);
-      const off2 = longPress(el, () => { if (this.pressed) this.pick(this.pressed); }, () => { if (this.pressed) void this.open(this.pressed); });
+      const off2 = longPress(el, () => { if (this.pressed) this.pick(this.pressed); }, () => {
+        const moved = (this.area()?.nativeElement.scrollTop ?? 0) !== this.scrollAtDown;
+        if (this.pressed && !this.coasting && !moved) void this.open(this.pressed);
+      });
       this.cleanup = () => { el.removeEventListener('pointerdown', off1); off2(); };
     });
     inject(DestroyRef).onDestroy(() => this.cleanup?.());
@@ -118,7 +129,7 @@ export class AppsPage {
     return this.all().find((a) => a.id === id) ?? null;
   }
 
-  protected onScroll(): void { this.scrolled.set(this.area()?.nativeElement.scrollTop ?? 0); }
+  protected onScroll(): void { this.lastScroll = Date.now(); this.scrolled.set(this.area()?.nativeElement.scrollTop ?? 0); }
 
   protected async load(refresh: boolean): Promise<void> {
     this.loading.set(true);
@@ -151,6 +162,11 @@ export class AppsPage {
 
   /** Keyboard "click" (detail 0); real taps arrive through the pointer handler. */
   protected key(e: MouseEvent, a: AppEntry): void { if (e.detail === 0) void this.open(a); }
+
+  /** Keyboard and screen-reader route to the same sheet as a long-press: the Menu key or Shift+F10. */
+  protected menuKey(e: KeyboardEvent, a: AppEntry): void {
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); this.pick(a); }
+  }
 
   protected async open(a: AppEntry): Promise<void> {
     if ((await this.session.run('apps.open', { appId: a.id })).ok) this.session.say(`Opening ${a.name} on your laptop`);

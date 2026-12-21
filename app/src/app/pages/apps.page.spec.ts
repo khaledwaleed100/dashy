@@ -136,4 +136,39 @@ describe('AppsPage', () => {
     const { el } = await render();
     expect(el.textContent).toContain("Couldn't read the program list");
   });
+
+  it('a touch right after a scroll (stopping a fling) or one that moved the list does not open a program', async () => {
+    const { el } = await render();
+    const area = el.querySelector('.scroll-area') as HTMLElement;
+    area.dispatchEvent(new Event('scroll'));
+    await vi.advanceTimersByTimeAsync(50);
+    tap(tiles(el)[1]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('apps.open').length).toBe(0);
+    await vi.advanceTimersByTimeAsync(1000);
+    tap(tiles(el)[1]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('apps.open').length).toBe(1);
+    ptr(tiles(el)[1], 'pointerdown');
+    area.scrollTop = 40; area.dispatchEvent(new Event('scroll'));
+    ptr(tiles(el)[1], 'pointerup');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('apps.open').length).toBe(1);
+  });
+
+  it('the Menu key or Shift+F10 on a focused tile opens the sheet without opening the program', async () => {
+    const { f, el } = await render();
+    tiles(el)[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }));
+    f.detectChanges();
+    expect(el.querySelector('[role="dialog"]')!.getAttribute('aria-label')).toBe('Notepad');
+    expect(calls('apps.open').length).toBe(0);
+    (el.querySelector('.backdrop') as HTMLElement).click();
+    f.detectChanges();
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+    const ev = new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true });
+    tiles(el)[0].dispatchEvent(ev);
+    f.detectChanges();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(el.querySelector('[role="dialog"]')!.getAttribute('aria-label')).toBe('calculator');
+  });
 });

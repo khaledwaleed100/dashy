@@ -39,10 +39,18 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
             try { resolve(parseBoost(out)); } catch (e) { reject(e); }
           })),
     },
+    // Interim adapter: text works as before; pictures as temp files arrive with the helper's file support (next task).
     clipboard: {
       seq: async () => Number(await w.call('clipSeq')),
-      read: async () => (await w.call('clipGet')) ?? null,
-      write: async (c) => { await (c.kind === 'text' ? w.call('clipSetText', undefined, { text: c.text }) : w.call('clipSetImage', undefined, { image: c.image })); },
+      read: async () => {
+        const c = (await w.call('clipGet')) ?? null;
+        if (c?.kind === 'image') throw new Error('Not available yet.');
+        return c;
+      },
+      writeText: async (text) => { await w.call('clipSetText', undefined, { text }); },
+      writeImage: async () => { throw new Error('Not available yet.'); },
+      importImage: async () => { throw new Error('Not available yet.'); },
+      jpegOf: async () => { throw new Error('Not available yet.'); },
     },
     media: {
       read: async (): Promise<NowPlaying | null> => {

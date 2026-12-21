@@ -89,6 +89,7 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       }
       case 'clip.use': { const id = Number.isInteger(args?.id) ? args!.id! : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().use(id); }
       case 'clip.delete': { const id = Number.isInteger(args?.id) ? args!.id! : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().remove(id); }
+      case 'clip.get': { const id = Number.isInteger(args?.id) ? args!.id! : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().get(id); }
       case 'yt.state': return yt().state();
       case 'yt.playPause': return yt().playPause();
       case 'yt.fullscreen': return yt().fullscreen();

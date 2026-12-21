@@ -77,7 +77,7 @@ import { ytInput } from './ytinput';
         }
       </ul></div>
     } @else if (!state() && !searching()) {
-      <p class="hint">Search for a video or paste a link. It opens in Chrome on your laptop, and this screen becomes its remote.</p>
+      <p class="hint">Search for a video or paste a link. It opens in a Dashy window of your chosen browser on your laptop, and this screen becomes its remote.</p>
     }
 
     <section class="account glass" aria-live="polite">
@@ -110,7 +110,7 @@ import { ytInput } from './ytinput';
     <app-sheet [(open)]="browserOpen" title="Browser">
       <div class="brs" role="radiogroup" aria-label="Browser">
         @for (b of browsers() ?? []; track b.id) {
-          <button class="rip" role="radio" [attr.aria-checked]="b.current" [class.on]="b.current" [disabled]="switching()" (click)="pick(b)"><i aria-hidden="true"></i>{{ b.name }}</button>
+          <button class="rip" role="radio" [attr.aria-checked]="b.current" [class.on]="b.current" [attr.aria-disabled]="switching() || null" (click)="pick(b)"><i aria-hidden="true"></i>{{ b.name }}</button>
         }
       </div>
       <p class="hint">Firefox can't be controlled this way, so it isn't listed.</p>
@@ -236,12 +236,12 @@ export class YoutubeTab {
     effect(() => {
       const p = this.conn().ytAccount();
       if (!p) return;
-      untracked(() => { this.account.set(p.account); this.timedOut.set(p.timedOut && !p.account.signedIn); this.waiting.set(false); });
+      untracked(() => { this.account.set(p.account); this.timedOut.set(p.timedOut); this.waiting.set(false); });
     });
     // Read the account and browser list once when the page opens, and again when the connection comes back.
     effect(() => {
       if (this.conn().state() !== 'online') return;
-      untracked(() => { void this.readAccount(true); void this.readBrowsers(); });
+      untracked(() => { void this.readAccount(); void this.readBrowsers(); });
     });
   }
 
@@ -295,23 +295,33 @@ export class YoutubeTab {
     this.sendVolume(level);
   }
 
+  private signinBusy = false;
   protected async signin(): Promise<void> {
-    const r = await this.cmd('yt.signin');
-    if (r.ok) { this.waiting.set(true); this.timedOut.set(false); }
+    if (this.signinBusy) return;
+    this.signinBusy = true;
+    try {
+      const r = await this.cmd('yt.signin');
+      if (r.ok) { this.waiting.set(true); this.timedOut.set(false); }
+    } finally { this.signinBusy = false; }
   }
 
-  private async readAccount(initial = false): Promise<boolean> {
+  /** Read the laptop's account. A push that lands while the read is in flight is newer, so it wins. Returns the account, or null when nothing was applied. */
+  private async readAccount(keepTimeout = false): Promise<YtAccount | null> {
     try {
+      const before = this.conn().ytAccount();
       const a = (await this.conn().send('yt.account')) as YtAccount;
-      if (initial && this.conn().ytAccount()) return true; // a push already told us more recently
+      if (this.conn().ytAccount() !== before) return a;
       this.account.set(a);
       if (a.signedIn) { this.timedOut.set(false); this.waiting.set(false); }
-      return true;
-    } catch { return false; }
+      else if (!keepTimeout) this.timedOut.set(false);
+      return a;
+    } catch { return null; }
   }
 
   protected async check(): Promise<void> {
-    if (!(await this.readAccount())) this.session.say("Couldn't check yet. Try again.", true);
+    const a = await this.readAccount(true);
+    if (!a) this.session.say("Couldn't check yet. Try again.", true);
+    else if (!a.signedIn) this.session.say('Still not signed in.', false);
   }
 
   private async readBrowsers(): Promise<void> {
@@ -326,6 +336,10 @@ export class YoutubeTab {
     if (!r.ok) return; // the error is on screen; the old choice stays selected
     this.browsers.update((l) => l && l.map((x) => ({ ...x, current: x.id === b.id })));
     this.changedTo.set(b.name);
+    // the new browser has its own Google profile: forget the old browser's account and ask again
+    this.conn().ytAccount.set(null);
+    this.account.set(null); this.timedOut.set(false); this.waiting.set(false);
+    void this.readAccount();
   }
 
   protected async cmd(name: string, args?: Record<string, unknown>, okText?: string, timeoutMs?: number): Promise<{ ok: boolean; data?: unknown }> {

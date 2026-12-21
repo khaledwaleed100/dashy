@@ -61,7 +61,7 @@ describe('YoutubeTab account card', () => {
   });
 
   it('shows a push that arrived before the page opened', async () => {
-    const t = setup({ push: { account: { signedIn: true, avatar: null, name: 'Pat' }, timedOut: false } });
+    const t = setup({ push: { account: { signedIn: true, avatar: null, name: 'Pat' }, timedOut: false }, account: { signedIn: true, avatar: null, name: 'Pat' } });
     await t.settle();
     expect(t.el.textContent).toContain('Pat');
   });
@@ -87,6 +87,65 @@ describe('YoutubeTab account card', () => {
     const t = setup();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(t.send.mock.calls.filter((c) => c[0] === 'yt.account').length).toBe(1);
+  });
+});
+
+describe('YoutubeTab account freshness', () => {
+  it('a read newer than a stored timeout push shows Signed in', async () => {
+    const t = setup({ push: { account: OUT, timedOut: true }, account: { signedIn: true, avatar: null, name: 'Lee' } });
+    await t.settle();
+    expect(t.el.textContent).toContain('Signed in ✓');
+  });
+  it('a read newer than a stored signed-in push shows Sign in', async () => {
+    const t = setup({ push: { account: { signedIn: true, avatar: null, name: 'Lee' }, timedOut: false }, account: OUT });
+    await t.settle();
+    expect(t.el.textContent).not.toContain('Signed in ✓');
+    expect(t.btn('Sign in with Google')).toBeTruthy();
+  });
+  it('a push arriving during a read wins', async () => {
+    const t = setup();
+    await t.settle();
+    let release!: (v: unknown) => void;
+    t.send.mockImplementation(((cmd: string) => (cmd === 'yt.account' ? new Promise((r) => (release = r)) : Promise.resolve(cmd === 'yt.queue' ? [] : null))) as never);
+    t.fixture.componentInstance['check']();
+    t.ytAccount.set({ account: { signedIn: true, avatar: null, name: 'Zed' }, timedOut: false });
+    release(OUT);
+    await t.settle();
+    expect(t.el.textContent).toContain('Zed');
+  });
+  it('shows Signed in when the push says signedIn even with timedOut', async () => {
+    const t = setup({ push: { account: { signedIn: true, avatar: null, name: 'Q' }, timedOut: true }, account: { signedIn: true, avatar: null, name: 'Q' } });
+    await t.settle();
+    expect(t.el.textContent).toContain('Signed in ✓');
+  });
+  it('Check again says so when still signed out', async () => {
+    const t = setup({ push: { account: OUT, timedOut: true } });
+    await t.settle();
+    t.ytAccount.set({ account: OUT, timedOut: true });
+    await t.settle();
+    t.btn('Check again')!.click();
+    await t.settle();
+    expect(t.say).toHaveBeenCalledWith('Still not signed in.', false);
+  });
+  it('sends yt.signin once for a double tap', async () => {
+    const t = setup();
+    await t.settle();
+    const b = t.btn('Sign in with Google')!;
+    b.click(); b.click();
+    await t.settle();
+    expect(t.send.mock.calls.filter((c) => c[0] === 'yt.signin').length).toBe(1);
+  });
+  it('after a browser change forgets the old account and reads again', async () => {
+    const t = setup({ account: { signedIn: true, avatar: null, name: 'Old' } });
+    await t.settle();
+    expect(t.el.textContent).toContain('Old');
+    t.send.mockImplementation(async (cmd: string) => (cmd === 'yt.account' ? OUT : cmd === 'yt.queue' ? [] : null));
+    t.btn('Change')!.click();
+    await t.settle();
+    (document.body.querySelectorAll('[role="radiogroup"] [role="radio"]')[1] as HTMLButtonElement).click();
+    await t.settle();
+    expect(t.el.textContent).not.toContain('Old');
+    expect(t.btn('Sign in with Google')).toBeTruthy();
   });
 });
 

@@ -75,11 +75,12 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
   };
   let deadline = 0;
   let signInWatch: ReturnType<typeof setInterval> | null = null;
-  const watchSignIn = () => {
+  const watchSignIn = (base: YtAccount) => {
     deadline = Date.now() + signInTimeoutMs;
     if (signInWatch) return;
     let busy = false;
     let seenAt = 0; // when signed-in first showed without a picture
+    let sawOut = false; // a signed-out state (e.g. the account chooser) was seen during this watch
     const timer = signInWatch = setInterval(async () => {
       if (busy) return;
       busy = true;
@@ -91,8 +92,12 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
           seenAt ||= Date.now();
           if (Date.now() - seenAt < avatarGraceMs) return;
         }
-        const timedOut = !a.signedIn && Date.now() >= deadline;
-        if (!a.signedIn && !timedOut) return;
+        if (!a.signedIn) sawOut = true;
+        // already signed in when the watch began (Switch account): the old account doesn't count as success
+        const changed = (n: string | null, o: string | null) => n !== null && n !== o;
+        const qualifies = a.signedIn && (!base.signedIn || sawOut || changed(a.avatar, base.avatar) || changed(a.name, base.name));
+        const timedOut = !qualifies && Date.now() >= deadline;
+        if (!qualifies && !timedOut) return;
         clearInterval(timer); signInWatch = null;
         opts.onAccount?.(a, timedOut);
       } finally { busy = false; }
@@ -135,7 +140,12 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
     queueRemove: async (id) => { q.remove(id); },
     queueClear: async () => { q.clear(); },
     jump: (id) => ok(jumpJs(id), "Couldn't jump to that video."),
-    signIn: async () => { await use((c) => c.navigate(SIGNIN_URL)); watchSignIn(); },
+    signIn: async () => {
+      // a fresh watch first notes who is signed in now (never launching a browser); a re-entry only re-navigates
+      const base = signInWatch ? SIGNED_OUT : await readAccount().catch(() => ({ ...SIGNED_OUT }));
+      await use((c) => c.navigate(SIGNIN_URL));
+      watchSignIn(base);
+    },
     account: readAccount,
     browsers: async () => opts.choice?.browsers() ?? [],
     setBrowser: async (id) => {

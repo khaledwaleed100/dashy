@@ -1,5 +1,6 @@
 import type { Cmd, CmdArgs, ControlsState } from './protocol.ts';
 import type { ClipboardHub } from './clipboard.ts';
+import type { TasksHub } from './tasks.ts';
 import type { YouTube } from './youtube.ts';
 import { isBrowserId } from './browsers.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
@@ -42,16 +43,21 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks } = opts;
+  const taskHub = () => { if (!tasks) throw new Error('Tasks are not available on this laptop.'); return tasks; };
+  const progName = (a?: CmdArgs) => {
+    if (typeof a?.name !== 'string' || a.name.length < 1 || a.name.length > 200) throw new Error('Which program?');
+    return a.name;
+  };
   const clip = () => { if (!clipboard) throw new Error('The clipboard is not available on this laptop.'); return clipboard; };
   const yt = () => { if (!youtube) throw new Error('YouTube control is not available on this laptop.'); return youtube; };
   const last = new Map<string, number>();
-  const guarded = async (name: string, fn: () => Promise<void>) => {
+  const guarded = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
     const t = now();
     if (t - (last.get(name) ?? -Infinity) < cooldownMs) throw new Error('Please wait a few seconds before doing that again.');
     last.set(name, t);
-    await fn();
+    return fn();
   };
   return async (cmd: Cmd, args?: CmdArgs): Promise<unknown> => {
     switch (cmd) {
@@ -91,6 +97,9 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'clip.use': { const id = Number.isInteger(args?.id) ? args!.id! : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().use(id); }
       case 'clip.delete': { const id = Number.isInteger(args?.id) ? args!.id! : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().remove(id); }
       case 'clip.get': { const id = Number.isInteger(args?.id) ? args!.id! : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().get(id); }
+      case 'tasks.list': return taskHub().list();
+      case 'tasks.focus': { const h = taskHub(); return h.focus(progName(args)); }
+      case 'tasks.end': { const h = taskHub(), n = progName(args); return guarded(`end:${n.toLowerCase()}`, () => h.end(n)); }
       case 'yt.state': return yt().state();
       case 'yt.playPause': return yt().playPause();
       case 'yt.fullscreen': return yt().fullscreen();

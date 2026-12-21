@@ -51,6 +51,10 @@ describe('routes', () => {
     expect(TestBed.inject(Router).url).toBe('/home');
   });
 
+  it('HOME_GRID lists eight cards in the agreed order', () => {
+    expect(HOME_GRID).toEqual(['stats', 'media', 'youtube', 'clipboard', 'tasks', 'apps', 'controls', 'settings']);
+  });
+
   for (const id of HOME_GRID) {
     it(`lazy-loads the ${id} page`, async () => {
       const h = await open(true);

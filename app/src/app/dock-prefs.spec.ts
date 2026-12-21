@@ -10,6 +10,11 @@ describe('dock prefs', () => {
     expect(loadDock()).toEqual(['media', 'youtube', 'clipboard', 'controls']);
     expect(DOCK_DEFAULT).toEqual(['media', 'youtube', 'clipboard', 'controls']);
   });
+  it('the dock can hold Tasks or Apps', () => {
+    const ids: SectionId[] = ['tasks', 'apps', 'clipboard', 'controls'];
+    expect(saveDock(ids)).toBe(true);
+    expect(loadDock()).toEqual(ids);
+  });
   it('keeps a valid saved choice', () => {
     const ids: SectionId[] = ['stats', 'media', 'clipboard', 'controls'];
     expect(saveDock(ids)).toBe(true);

@@ -23,6 +23,8 @@ export const routes: Routes = [
       { path: 'media', loadComponent: () => import('./pages/media.page').then((m) => m.MediaPage) },
       { path: 'youtube', loadComponent: () => import('./pages/youtube.page').then((m) => m.YoutubePage) },
       { path: 'clipboard', loadComponent: () => import('./pages/clipboard.page').then((m) => m.ClipboardPage) },
+      { path: 'tasks', loadComponent: () => import('./pages/tasks.page').then((m) => m.TasksPage) },
+      { path: 'apps', loadComponent: () => import('./pages/apps.page').then((m) => m.AppsPage) },
       { path: 'controls', loadComponent: () => import('./pages/controls.page').then((m) => m.ControlsPage) },
       { path: 'settings', loadComponent: () => import('./pages/settings.page').then((m) => m.SettingsPage) },
       { path: '**', redirectTo: 'home' },

@@ -31,3 +31,6 @@ export type ClipItem = { id: number; at: number; from: 'laptop' | 'phone' } & ({
 export type YtAccount = { signedIn: boolean; avatar: string | null; name: string | null };
 /** One entry of `yt.browsers`. */
 export type YtBrowser = { id: string; name: string; current: boolean };
+
+/** One entry of `tasks.list`: every process of a program, grouped (cpu in %, mem in bytes). */
+export type TaskGroup = { name: string; count: number; cpu: number; mem: number; canEnd: boolean };

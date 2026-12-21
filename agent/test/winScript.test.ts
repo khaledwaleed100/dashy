@@ -53,3 +53,23 @@ test('worker script: picture ops only accept files inside the clipboard folder; 
   for (const op of ['clipSetImageFile', 'clipPreview', 'clipJpeg']) assert.match(block(op), /Assert-InClipDir \$r\.file/, op);
   assert.match(block('clipGet'), /catch \{ Remove-Item -LiteralPath \$png/);
 });
+
+test('worker script has a focus op that restores a minimised window, taps Alt and calls SetForegroundWindow, and returns true/false', () => {
+  const b = block('focus');
+  assert.ok(b.startsWith("'focus'"), 'op exists');
+  assert.match(WORKER_PS1, /DllImport\("user32\.dll"\)\][^\n]*SetForegroundWindow/);
+  assert.match(WORKER_PS1, /DllImport\("user32\.dll"\)\][^\n]*IsIconic/);
+  assert.match(WORKER_PS1, /DllImport\("user32\.dll"\)\][^\n]*ShowWindowAsync/);
+  // only the pids it was given, as whole numbers
+  assert.match(b, /foreach \(\$p in @\(\$r\.pids\)\)/);
+  assert.match(b, /Get-Process -Id \(\[int\]\$p\)/);
+  assert.match(b, /MainWindowHandle -ne \[IntPtr\]::Zero/);
+  // restore if minimised (SW_RESTORE = 9), tap Alt (0x12), then raise
+  const iconic = b.indexOf('IsIconic'), alt = b.indexOf('[Keys]::Tap(0x12)'), fg = b.indexOf('SetForegroundWindow');
+  assert.ok(iconic > -1 && alt > iconic && fg > alt, 'restore, then Alt, then SetForegroundWindow');
+  assert.match(b, /ShowWindowAsync\(\$h, 9\)/);
+  // never throws out of the loop: starts false, any failure stays false
+  assert.match(b, /\$data = \$false/);
+  assert.match(b, /try \{[\s\S]*\} catch \{ \$data = \$false \}/);
+  assert.match(b, /\$data = \[bool\]\[Win\]::SetForegroundWindow\(\$h\)/);
+});

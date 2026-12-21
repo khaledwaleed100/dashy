@@ -50,6 +50,12 @@ public static class Keys {
     for (int i = k.Length - 1; i >= 0; i--) { keybd_event(k[i], (byte)MapVirtualKey(k[i], 0), Ext(k[i]) | 2u, UIntPtr.Zero); System.Threading.Thread.Sleep(30); }
   }
 }
+// Bringing a program to the front (the Tasks screen). Only ever given pids the agent itself listed.
+public static class Win {
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
 "@
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -157,6 +163,23 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         if (-not (Await ($s.TryChangeAutoRepeatModeAsync([Windows.Media.MediaPlaybackAutoRepeatMode]$next)) ([bool]))) { throw "This player doesn't support repeat." }
       }
       'pick'       { $script:pickApp = [string]$r.app }
+      'focus'      {
+        # first of the given pids that owns a window: restore if minimised, tap Alt (gets past Windows' foreground rule), raise.
+        # Never throws: no window, a closed process or Windows saying no all end as $false.
+        $data = $false
+        try {
+          foreach ($p in @($r.pids)) {
+            $proc = Get-Process -Id ([int]$p) -ErrorAction SilentlyContinue
+            if ($proc -and $proc.MainWindowHandle -ne [IntPtr]::Zero) {
+              $h = $proc.MainWindowHandle
+              if ([Win]::IsIconic($h)) { [void][Win]::ShowWindowAsync($h, 9) }
+              [Keys]::Tap(0x12)
+              $data = [bool][Win]::SetForegroundWindow($h)
+              break
+            }
+          }
+        } catch { $data = $false }
+      }
       'diag'       {
         $list = @()
         if ($mgr) { foreach ($x in @($mgr.GetSessions())) { $pp = Get-Props $x; $list += @{ app = [string]$x.SourceAppUserModelId; status = [string]$x.GetPlaybackInfo().PlaybackStatus; title = [string]$pp.Title; artist = [string]$pp.Artist; album = [string]$pp.AlbumTitle } } }

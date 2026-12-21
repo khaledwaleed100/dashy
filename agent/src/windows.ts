@@ -11,6 +11,9 @@ import { execFile } from 'node:child_process';
 import { boostScript, parseBoost } from './boost.ts';
 import { createWorker, type Worker } from './worker.ts';
 import { WORKER_PS1 } from './winScript.ts';
+import si from 'systeminformation';
+import type { TaskSource } from './tasks.ts';
+import { windowsTaskSource } from './windowsTasks.ts';
 
 // Where clipboard pictures live; the helper uses the same folder (%TEMP%\dashy-clips).
 export const CLIP_DIR = join(tmpdir(), 'dashy-clips');
@@ -38,9 +41,14 @@ export async function importPicture(w: Pick<Worker, 'call'>, dataUrl: string): P
   }
 }
 
-export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource } {
+export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource } {
   const w = createWindowsWorker();
   return {
+    // Reading is systeminformation (no helper work); ending is process.kill; only bringing to front uses the helper.
+    tasks: windowsTaskSource({
+      processes: async () => (await si.processes()).list,
+      focus: async (pids) => (await w.call('focus', undefined, { pids })) === true,
+    }),
     controls: {
       get: () => w.call('get'),
       setVolume: (l) => w.call('volume', l).then(() => {}),

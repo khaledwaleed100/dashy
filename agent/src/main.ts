@@ -18,6 +18,9 @@ import { nodeClipFiles } from './clipFiles.ts';
 import { closeBrowser, connectBrowser, portBusy } from './chrome.ts';
 import { fakeYouTube } from './fakeYouTube.ts';
 import { createYouTube } from './youtube.ts';
+import { createTasks, fakeTaskSource } from './tasks.ts';
+import { createApps, fakeAppSource } from './apps.ts';
+import { windowsAppSource } from './windowsApps.ts';
 import type { ServerMsg } from './protocol.ts';
 
 // One stray error must never take the whole agent down: log it in this window and keep serving.
@@ -48,6 +51,8 @@ const choice = createBrowserChoice({
 const win = real ? windowsBackend() : null;
 const fake = createFakeMedia();
 const fakeClip = createFakeClipboard();
+const tasks = createTasks({ source: win ? win.tasks : fakeTaskSource() });
+const apps = createApps({ source: win ? windowsAppSource() : fakeAppSource() });
 server = await startServer({
   port, token, info,
   getStats: process.env.FAKE ? undefined : createCollector(),
@@ -56,6 +61,8 @@ server = await startServer({
   dispatchFor: (clipboard) => createDispatcher(win ? win.controls : fakeControls(fake.control, fake.pick), {
     youtube: win ? createYouTube((launch) => choice.connect(launch), { choice, onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }) : fakeYouTube({ onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }),
     clipboard,
+    tasks,
+    apps,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async (t) => fakeLyrics(t),

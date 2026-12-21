@@ -42,4 +42,15 @@ describe('HoldButton', () => {
     vi.advanceTimersByTime(1001);
     expect(done).toHaveBeenCalledTimes(1);
   });
+  it('destroying mid-hold emits nothing and does not vibrate', () => {
+    const { f, done, btn } = mk();
+    const vib = vi.fn();
+    Object.defineProperty(navigator, 'vibrate', { value: vib, configurable: true });
+    btn.dispatchEvent(new Event('pointerdown'));
+    vib.mockClear();
+    f.destroy();
+    vi.advanceTimersByTime(2000);
+    expect(done).not.toHaveBeenCalled();
+    expect(vib).not.toHaveBeenCalled();
+  });
 });

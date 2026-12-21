@@ -75,10 +75,16 @@ Check each of these as before. Nothing about how they work was changed.
 25. **Clipboard, laptop to phone:** copy text on the laptop. You should see it on the phone. (Pictures from the laptop are not fixed yet; that comes in Phase 2.)
 26. **Clipboard, phone to laptop:** send text from the phone, then press Ctrl+V on the laptop. You should get the same text.
 27. **Controls:** change the volume and the brightness. You should see the laptop follow.
-28. **Boost** (on **Stats**): tap it. You should see a message at the bottom: "Freed … of memory", or "Memory is already lean. Nothing much to free." Either one means it worked.
+28. **Boost** (on **Stats**): tap it. You should see a message at the top of the screen: "Freed … of memory", or "Memory is already lean. Nothing much to free." Either one means it worked.
 29. **Lock, Sleep, Shut down:** **hold Shut down for one second.** You should see a 10-second countdown and a **Cancel shutdown** button; tap **Cancel shutdown** before it ends. Tap **Lock** if you want (the laptop locks). To test Sleep, **hold** it for one second, only if you are happy for the laptop to sleep.
 30. **Reset graphics driver:** hold the button for one second. You should see the laptop screen flicker for a moment, and the phone gives a short vibration when the hold completes (Shut down vibrates the same way).
 31. **Unpair:** only if you want to re-test pairing. **Settings → Unpair this laptop** returns you to the pairing screen; scan the QR again to pair.
+
+## I. Glass and sheet checks
+
+32. In **Settings → Background**, drag **Blur behind cards**. You should see the cards and tiles on Home get blurrier and clearer as you drag.
+33. In **Settings → Background**, tap **+** and pick a file that is not a readable picture. You should see a readable message above the open sheet, not dimmed behind it.
+34. Move between pages. You should see the header pill and the dock keep their blur the whole time.
 
 ## When you are done
 

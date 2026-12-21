@@ -82,6 +82,17 @@ describe('Backgrounds', () => {
     expect(html.dataset['theme']).toBe('sand');
   });
 
+  it('a storage error at startup shows the plain theme for this launch but keeps the chosen photo', async () => {
+    saveBg({ ...BG_DEFAULT, photo: true });
+    vi.spyOn(store, 'get').mockRejectedValue(new Error('idb busy'));
+    const bg = TestBed.inject(Backgrounds);
+    await bg.init();
+    expect(bg.photoShown()).toBe(false);
+    expect(html.dataset['theme']).toBe('sand');
+    expect(bg.prefs().photo).toBe(true);
+    expect(loadBg().photo).toBe(true);
+  });
+
   it('remove photo goes back to the theme', async () => {
     stubImages();
     const bg = TestBed.inject(Backgrounds);

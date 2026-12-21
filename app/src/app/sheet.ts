@@ -36,7 +36,7 @@ export class Sheets {
   template: `
     @if (open()) {
       <div class="backdrop" (click)="open.set(false)"></div>
-      <div #panel class="sheet" role="dialog" aria-modal="true" [attr.aria-label]="title()" tabindex="-1" (keydown.escape)="open.set(false)">
+      <div #panel class="sheet" role="dialog" aria-modal="true" [attr.aria-label]="title()" tabindex="-1" (keydown.escape)="open.set(false)" (keydown.tab)="trap($event)" (keydown.shift.tab)="trap($event)">
         <div class="grab" aria-hidden="true"></div>
         <h3>{{ title() }}</h3>
         <ng-content />
@@ -82,6 +82,19 @@ export class Sheet {
       }
     });
     inject(DestroyRef).onDestroy(() => this.release(false));
+  }
+
+  /** Keep Tab / Shift+Tab inside the open sheet: wrap from the last control to the first and back. */
+  protected trap(e: Event): void {
+    const panel = this.panel()?.nativeElement;
+    if (!panel) return;
+    const items = Array.from(panel.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter((el) => !(el as HTMLButtonElement).disabled);
+    if (!items.length) { e.preventDefault(); return; }
+    const back = (e as KeyboardEvent).shiftKey;
+    const at = document.activeElement;
+    const edge = back ? items[0] : items[items.length - 1];
+    if (at === panel && back) { e.preventDefault(); items[items.length - 1].focus(); }
+    else if (at === edge || !panel.contains(at)) { e.preventDefault(); (back ? items[items.length - 1] : items[0]).focus(); }
   }
 
   private release(restore = true): void {

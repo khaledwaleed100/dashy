@@ -36,7 +36,7 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
     </div>
 
     <h2>Everything</h2>
-    <nav class="grid g4" aria-label="Sections">
+    <nav class="grid g4" aria-label="All sections">
       @for (id of ids; track id) {
         <a class="tile rip" [routerLink]="sections[id].path" [style.view-transition-name]="zoomName(id, zoom.from())" (click)="open(id)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sections[id].icon" /></svg>
@@ -61,7 +61,7 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
     .qa .ic { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: var(--glass); border: 1.5px dashed var(--glass-border); color: var(--text); font-size: 26px; }
     .grid { display: grid; gap: var(--grid-gap); grid-template-columns: repeat(4, 1fr); }
     .tile { position: relative; overflow: hidden; display: grid; justify-items: center; align-content: center; gap: 6px; aspect-ratio: 1; min-width: var(--tap); min-height: var(--tap); padding: 6px; color: var(--text); text-decoration: none; font: 600 12px Barlow, sans-serif;
-      background: var(--glass); border: 1px solid var(--glass-border); border-radius: 20px; box-shadow: 0 8px 22px var(--shadow), inset 0 1px 0 var(--glass-hi); -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); }
+      background: var(--glass); border: 1px solid var(--glass-border); border-radius: 20px; box-shadow: 0 8px 22px var(--shadow), inset 0 1px 0 var(--glass-hi); -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(1.5); backdrop-filter: blur(var(--glass-blur, 24px)) saturate(1.5); }
     .tile svg { width: 26px; height: 26px; fill: var(--mint); }
     .tile:active { background: var(--glass-strong); }
     .tile:focus-visible, .stats:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }

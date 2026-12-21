@@ -4,7 +4,7 @@ import { Sheet, Sheets } from './sheet';
 
 @Component({
   imports: [Sheet],
-  template: `<button id="opener">open</button><app-sheet [(open)]="open" title="Background"><button id="inside">x</button></app-sheet>`,
+  template: `<button id="opener">open</button><app-sheet [(open)]="open" title="Background"><button id="inside">x</button><button id="last">y</button></app-sheet>`,
 })
 class Host {
   open = signal(false);
@@ -74,6 +74,29 @@ describe('app-sheet', () => {
     f.componentInstance.open.set(false);
     await settle(f);
     expect(document.activeElement).toBe(opener);
+    f.nativeElement.remove();
+  });
+
+  it('keeps Tab and Shift+Tab inside the sheet', async () => {
+    const f = await mount();
+    f.componentInstance.open.set(true);
+    await settle(f);
+    const dialog = f.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    const first = f.nativeElement.querySelector('#inside') as HTMLElement;
+    const last = f.nativeElement.querySelector('#last') as HTMLElement;
+    last.focus();
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    last.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(first);
+    const back = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
+    first.dispatchEvent(back);
+    expect(back.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(last);
+    dialog.focus();
+    const fromPanel = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
+    dialog.dispatchEvent(fromPanel);
+    expect(document.activeElement).toBe(last);
     f.nativeElement.remove();
   });
 });

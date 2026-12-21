@@ -1,4 +1,4 @@
-import { Component, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { tick } from './haptics';
 
 const HOLD_MS = 1000;
@@ -25,6 +25,8 @@ export class HoldButton {
   protected holding = signal(false);
   protected hold = HOLD_MS;
   private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor() { inject(DestroyRef).onDestroy(() => this.cancel()); }
 
   protected start(): void {
     if (this.timer) return;

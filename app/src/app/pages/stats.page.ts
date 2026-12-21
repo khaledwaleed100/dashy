@@ -5,12 +5,13 @@ import { PowerState } from '../power-state';
 import { Rings } from '../rings';
 import { ScrollFade } from '../scroll-fade';
 import { Session } from '../session';
+import { Skeleton } from '../skeleton';
 import { statusOf } from '../status';
 import { Trace } from '../trace';
 
 @Component({
   selector: 'app-stats-page',
-  imports: [PageHead, Rings, Trace, ScrollFade],
+  imports: [PageHead, Rings, Trace, ScrollFade, Skeleton],
   template: `
     <app-page-head section="stats" />
     @if (conn.stats(); as s) {
@@ -52,7 +53,9 @@ import { Trace } from '../trace';
         </section>
       }
     } @else {
-      <p class="wait">Connecting to your laptop…</p>
+      <p class="sr" role="status">Connecting to your laptop…</p>
+      <section class="glass wait" aria-hidden="true"><app-skeleton [rows]="4" /></section>
+      <section class="glass wait" aria-hidden="true"><app-skeleton [rows]="3" /></section>
     }`,
   styles: `
     :host { display: block; }
@@ -62,7 +65,8 @@ import { Trace } from '../trace';
       i { width: 9px; height: 9px; border-radius: 50%; }
       .cpu i { background: var(--mint); } .gpu i { background: var(--sky); } }
     .list h2 { margin-bottom: 0; }
-    .wait { color: var(--dim); text-align: center; margin-top: var(--s6); }
+    .wait { padding: var(--card-pad); }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
     .boost { margin-top: var(--s3); }`,
 })
 export class StatsPage {

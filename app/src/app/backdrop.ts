@@ -28,7 +28,12 @@ export class Backgrounds {
     // with a photo chosen, start in the photo theme (light text, light bar icons) so there's no flash of the plain theme
     if (this._prefs().photo) applyPhotoTheme(null, this._theme());
     else applyTheme(this._theme());
-    const blob = await this.store.get().catch(() => null);
+    let blob: Blob | null;
+    try { blob = await this.store.get(); } catch {
+      // storage hiccup: show the plain theme for this launch only; the saved choice stays so the photo is back next time
+      applyTheme(this._theme());
+      return;
+    }
     if (!blob) {
       if (this._prefs().photo) { this.update({ photo: false }); this.apply(); } // the photo is gone (storage cleared): back to the theme
       return;

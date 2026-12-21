@@ -19,7 +19,7 @@ Nothing else to install: the laptop download includes everything it needs. All v
 2. On the laptop, double-click **Start Dashy.bat**. A window opens and a browser tab shows a big **QR code**.
    - Windows Firewall may ask for permission: tick **Private networks** and click **Allow access**.
 3. On the phone, open **Dashy** and tap **Scan QR code**. Point the camera at the QR on your laptop screen.
-4. The dashboard appears. It remembers the pairing, so next time just start Dashy on the laptop and open the app.
+4. Home appears. It remembers the pairing, so next time just start Dashy on the laptop and open the app.
 
 Camera not working? In the browser tab, open **Can't scan? Paste this code instead**, copy the code, paste it in the app and tap **Connect**.
 

@@ -1,6 +1,6 @@
 import type { BrowserChoice, BrowserId } from './browsers.ts';
 import type { Cdp } from './cdp.ts';
-import type { YtResult, YtState } from './protocol.ts';
+import type { YtAccount, YtResult, YtState } from './protocol.ts';
 import { createQueue, type QueueItem } from './ytQueue.ts';
 import { ACCOUNT_JS, SIGNIN_URL, clickJs, jumpJs, FULLSCREEN_JS, PLAY_PAUSE_JS, searchJs, searchUrl, seekJs, STATE_JS, volumeJs, watchUrl } from './youtubeScripts.ts';
 
@@ -20,16 +20,17 @@ export interface YouTube {
   queueRemove(videoId: string): Promise<void>;
   queueClear(): Promise<void>;
   signIn(): Promise<void>;
-  account(): Promise<{ signedIn: boolean }>;
+  account(): Promise<YtAccount>;
   browsers(): Promise<{ id: BrowserId; name: string; current: boolean }[]>;
   setBrowser(id: BrowserId): Promise<void>;
 }
 
 const notRunning = <T>(v: T) => (e: Error) => { if (e.message === 'NOT_RUNNING') return v; throw e; };
+const SIGNED_OUT: YtAccount = { signedIn: false, avatar: null, name: null };
 const NOTHING = 'Nothing is playing on the laptop.';
 
-export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number; watchMs?: number; choice?: BrowserChoice } = {}): YouTube {
-  const { pollMs = 400, searchTimeoutMs = 8000, watchMs = 700 } = opts;
+export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number; watchMs?: number; choice?: BrowserChoice; onAccount?: (a: YtAccount, timedOut: boolean) => void; signInPollMs?: number; signInTimeoutMs?: number } = {}): YouTube {
+  const { pollMs = 400, searchTimeoutMs = 8000, watchMs = 700, signInPollMs = 1000, signInTimeoutMs = 300_000 } = opts;
   const q = createQueue();
   let watcher: ReturnType<typeof setInterval> | null = null;
   let advancedFrom = ''; // the video we already moved on from, so one ending never advances twice
@@ -66,6 +67,32 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
       }
     }
   }
+  // never launches a browser; "not running" counts as signed out
+  const readAccount = async (): Promise<YtAccount> => {
+    const r = await use((c) => c.evaluate<Partial<YtAccount> | null | undefined>(ACCOUNT_JS), false).catch(notRunning(null));
+    if (!r || typeof r !== 'object') return { ...SIGNED_OUT };
+    return { signedIn: r.signedIn === true, avatar: typeof r.avatar === 'string' ? r.avatar : null, name: typeof r.name === 'string' ? r.name : null };
+  };
+  let signInWatch: ReturnType<typeof setInterval> | null = null;
+  const watchSignIn = () => {
+    if (signInWatch) return;
+    const deadline = Date.now() + signInTimeoutMs;
+    let busy = false;
+    const timer = signInWatch = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        let a = { ...SIGNED_OUT };
+        try { a = await readAccount(); } catch { /* keep trying until the timeout */ }
+        if (signInWatch !== timer) return;
+        const timedOut = !a.signedIn && Date.now() >= deadline;
+        if (!a.signedIn && !timedOut) return;
+        clearInterval(timer); signInWatch = null;
+        opts.onAccount?.(a, timedOut);
+      } finally { busy = false; }
+    }, signInPollMs);
+    timer.unref?.();
+  };
   const ok = async (js: string, fail: string, gesture = false) => {
     if (!(await use((c) => c.evaluate<boolean>(js, gesture)))) throw new Error(fail);
   };
@@ -102,8 +129,8 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
     queueRemove: async (id) => { q.remove(id); },
     queueClear: async () => { q.clear(); },
     jump: (id) => ok(jumpJs(id), "Couldn't jump to that video."),
-    signIn: () => use((c) => c.navigate(SIGNIN_URL)),
-    account: async () => ({ signedIn: (await use((c) => c.evaluate<boolean | undefined>(ACCOUNT_JS), false).catch(notRunning(false))) === true }),
+    signIn: async () => { await use((c) => c.navigate(SIGNIN_URL)); watchSignIn(); },
+    account: readAccount,
     browsers: async () => opts.choice?.browsers() ?? [],
     setBrowser: async (id) => {
       if (!opts.choice) throw new Error('Choosing a browser is not available on this laptop.');

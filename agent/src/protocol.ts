@@ -31,6 +31,8 @@ export type NowPlaying = { key: string; title: string; artist: string; album: st
 export type LyricLine = { t: number; text: string };
 export type Lyrics = { synced: boolean; lines: LyricLine[] };
 
+export type YtAccount = { signedIn: boolean; avatar: string | null; name: string | null };
+
 export type ServerMsg =
   | { type: 'ready'; name?: string; version?: string }
   | ({ type: 'stats' } & Stats)
@@ -40,6 +42,7 @@ export type ServerMsg =
   | { type: 'clipAdd'; item: ClipItem }
   | { type: 'clipDel'; id: number }
   | ({ type: 'lyrics'; key: string } & { synced: boolean; lines: LyricLine[] | null })
+  | { type: 'ytAccount'; account: YtAccount; timedOut: boolean }
   | { type: 'result'; id: number; ok: boolean; data?: unknown; error?: string };
 
 export function parseClientMsg(raw: string, maxLen = 4096): ClientMsg | null {

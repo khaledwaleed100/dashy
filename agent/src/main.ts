@@ -18,6 +18,7 @@ import { nodeClipFiles } from './clipFiles.ts';
 import { closeBrowser, connectBrowser, portBusy } from './chrome.ts';
 import { fakeYouTube } from './fakeYouTube.ts';
 import { createYouTube } from './youtube.ts';
+import type { ServerMsg } from './protocol.ts';
 
 // One stray error must never take the whole agent down: log it in this window and keep serving.
 process.on('uncaughtException', (e) => console.error(`[${new Date().toLocaleTimeString()}] unexpected error:`, e));
@@ -33,6 +34,7 @@ let version = '0.0.0';
 try { version = JSON.parse(readFileSync(dirname(fileURLToPath(import.meta.url)) + '/../package.json', 'utf8')).version || version; } catch { /* keep 0.0.0 */ }
 const info = { name: hostname(), version };
 
+let push: (m: ServerMsg) => void = () => {};
 let server: Awaited<ReturnType<typeof startServer>>;
 try {
   const real = process.platform === 'win32' && !process.env.FAKE;
@@ -52,12 +54,13 @@ server = await startServer({
   clipboard: win ? win.clipboard : fakeClip.source,
   clipFiles: win ? nodeClipFiles(CLIP_DIR) : fakeClip.files, // the server empties it at start
   dispatchFor: (clipboard) => createDispatcher(win ? win.controls : fakeControls(fake.control, fake.pick), {
-    youtube: win ? createYouTube((launch) => choice.connect(launch), { choice }) : fakeYouTube(),
+    youtube: win ? createYouTube((launch) => choice.connect(launch), { choice, onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }) : fakeYouTube(),
     clipboard,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async (t) => fakeLyrics(t),
 });
+push = (m) => server.broadcast(m);
 } catch (e) {
   console.error((e as Error).message === 'PORT_IN_USE'
     ? `Port ${port} is already in use — is the agent already running?`

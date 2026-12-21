@@ -4,7 +4,7 @@ For you, on your real phone and laptop. It takes about 25 minutes. For each step
 
 ## A. Install the test build
 
-1. On the phone, open the test build's page on GitHub Releases (the newest one marked **Pre-release**) and download **dashy.apk**. Install it over the current Dashy. On the laptop, close Dashy first, then extract the new **dashy-windows.zip** over your existing Dashy folder (replace the files, keep `agent\config.json`) and start **Start Dashy.bat**. If you unzip into a new folder instead, you'll pair again (scan the QR code).
+1. On the phone, open the test build's page on GitHub Releases (the newest one marked **Pre-release**) and download **dashy.apk**. Install it over the current Dashy. On the laptop, close Dashy first, then extract the new **dashy-windows.zip** into the folder that contains your Dashy folder (for example Desktop or Documents, not into the Dashy folder itself) and choose "Replace the files in the destination", so the two Dashy folders merge and `agent\config.json` stays, and start **Start Dashy.bat**. If you unzip into a new folder instead, you'll pair again (scan the QR code).
    You should see: the app installs as an update. Open Dashy: you are still paired, with no QR scan.
 
 ## B. Pictures on the clipboard
@@ -28,7 +28,7 @@ For you, on your real phone and laptop. It takes about 25 minutes. For each step
    You should see: a **Connecting** card with **Laptop found**, then **Checking the code**, then **Connected ✓**, and then Home. The laptop's QR page changes to "Phone connected ✓ — you can close this tab".
 9. Open **Settings → Pairing**.
    You should see: **Laptop** with your laptop's name and **Address** with its address.
-10. Turn the phone's Wi‑Fi off (or join a different network). Open **Settings → Pairing → Re-pair**, tap **Scan QR code** and scan the QR on the laptop.
+10. Turn the phone's Wi‑Fi off (or join a different network). Open **Settings → Pairing → Re-pair**, tap **Scan QR code** and scan the QR on the laptop (the laptop's QR page must stay open: it is what you scan). With Wi‑Fi off, the phone can't reach the laptop.
     You should see: "Can't reach your laptop. Make sure Dashy is running on it and both are on the same Wi‑Fi…" and a **Try again** button. Turn Wi‑Fi back on and tap **Try again**: it checks the same scanned code again, without scanning, and connects.
 11. Go to **Settings → Pairing → Re-pair** and then press the back arrow at the top left without scanning.
     You should see: you are back in Settings and the pairing still works (Home still shows live stats).

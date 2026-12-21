@@ -1,6 +1,8 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { Router, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { Capacitor } from '@capacitor/core';
+import { filter, map } from 'rxjs';
 import { Backdrop, Backgrounds } from './backdrop';
 import { installBackButton } from './back';
 import { Dock } from './dock';
@@ -22,6 +24,8 @@ export class App {
   protected readonly paired = this.session.paired;
   protected readonly notice = this.session.notice;
   protected readonly messages = PAIR_MESSAGES;
+  // the pair screen (first pairing or re-pairing from Settings) is a screen of its own: no header, offline notice or dock around it
+  protected readonly onPair = toSignal(this.router.events.pipe(filter((e) => e instanceof NavigationEnd), map((e) => (e as NavigationEnd).urlAfterRedirects.startsWith('/pair'))), { initialValue: this.router.url.startsWith('/pair') });
   private readonly clock = signal(Date.now());
   // shown on every page once the laptop has been unreachable for a few seconds
   protected readonly offline = computed(() => (this.conn.state() === 'reconnecting' || this.conn.state() === 'connecting') && this.clock() - this.conn.offlineSince() > 4000);
@@ -37,8 +41,8 @@ export class App {
     if (Capacitor.isNativePlatform()) installBackButton(this.router, inject(Sheets));
   }
 
-  protected unpair(): void {
-    this.session.unpair();
-    void this.router.navigateByUrl('/pair');
+  // Keep the saved pairing: it is only replaced once a new code has actually been verified.
+  protected scanAgain(): void {
+    void this.router.navigateByUrl('/pair?again=1');
   }
 }

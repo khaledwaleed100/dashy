@@ -76,13 +76,12 @@ describe('Session', () => {
     expect(s.notice()).toBeNull();
   });
 
-  it('pairWith saves the laptop name; a failed probe never touches an existing pairing', () => {
+  it('pairWith saves the pairing and the laptop name, and connects once', () => {
     const { conn, make } = setup();
     const s = make();
     s.pairWith({ url: 'ws://1.2.3.4:8787', token: 't' }, 'DESK');
     expect(s.laptopName()).toBe('DESK');
     expect(localStorage.getItem('laptop-name')).toBe('DESK');
-    // nothing else is called by a failed probe: pairing and name stay as they were
     expect(JSON.parse(localStorage.getItem('pairing')!)).toEqual({ url: 'ws://1.2.3.4:8787', token: 't' });
     expect(s.paired()).toBe(true);
     expect(conn.connect).toHaveBeenCalledTimes(1);

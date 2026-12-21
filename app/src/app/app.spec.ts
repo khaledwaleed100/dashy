@@ -49,4 +49,54 @@ describe('App', () => {
     expect(f.nativeElement.textContent).toContain(PAIR_MESSAGES.badCode);
     expect(f.nativeElement.querySelector('app-dock')).toBeNull();
   });
+
+  describe('paired, with the laptop unreachable', () => {
+    const PAIRING = '{"url":"ws://1.2.3.4:8787","token":"t"}';
+    async function openPaired(url: string) {
+      localStorage.setItem('pairing', PAIRING);
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [provideRouter(routes), { provide: CONNECTION, useFactory: () => new Connection(() => ({ send() {}, close() {} }) as unknown as WebSocket) }],
+      });
+      const f = TestBed.createComponent(App);
+      await TestBed.inject(Router).navigateByUrl(url);
+      const conn = TestBed.inject(CONNECTION);
+      conn.state.set('reconnecting');
+      conn.offlineSince.set(0); // unreachable for ages
+      f.detectChanges();
+      await f.whenStable();
+      return f;
+    }
+
+    it('the offline notice has its own title (no repeat of the message) and its Scan QR again keeps the saved pairing', async () => {
+      const f = await openPaired('/home');
+      const notice = f.nativeElement.querySelector('.notice') as HTMLElement;
+      expect(notice.querySelector('b')?.textContent).toBe('Laptop not reachable');
+      expect(notice.textContent).toContain(PAIR_MESSAGES.unreachable);
+      const scan = [...notice.querySelectorAll('button')].find((b) => b.textContent?.includes('Scan QR again')) as HTMLButtonElement;
+      scan.click();
+      await f.whenStable();
+      expect(TestBed.inject(Router).url).toBe('/pair?again=1');
+      expect(localStorage.getItem('pairing')).toBe(PAIRING);
+    });
+
+    it('re-pairing is a screen of its own: no header, offline notice or dock around it', async () => {
+      const f = await openPaired('/pair?again=1');
+      const el = f.nativeElement as HTMLElement;
+      expect(el.querySelector('app-pair-page .back')).not.toBeNull();
+      expect(el.querySelector('header.top')).toBeNull();
+      expect(el.querySelector('.notice')).toBeNull();
+      expect(el.querySelector('app-dock')).toBeNull();
+      expect(el.querySelector('main')?.classList.contains('page')).toBe(false);
+    });
+
+    it('leaving the re-pair screen brings the shell back', async () => {
+      const f = await openPaired('/pair?again=1');
+      await TestBed.inject(Router).navigateByUrl('/settings');
+      f.detectChanges(); await f.whenStable();
+      const el = f.nativeElement as HTMLElement;
+      expect(el.querySelector('header.top')).not.toBeNull();
+      expect(el.querySelector('app-dock')).not.toBeNull();
+    });
+  });
 });

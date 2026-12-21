@@ -16,7 +16,10 @@ const AGENT = resolve(APP, '../agent');
 const DIST = join(APP, 'dist/app/browser');
 const SHOTS = resolve(APP, '../.superpowers/sdd/2026-12-20-dashy-v2-phase1-new-look/shots');
 
-const ROUTES = ['home', 'stats', 'media', 'youtube', 'clipboard', 'controls', 'settings'];
+const ROUTES = ['home', 'stats', 'media', 'youtube', 'clipboard', 'controls', 'settings', 'pair?again=1'];
+// The re-pair screen has no header, dock or tab content: it gets its own, smaller set of checks (checkPair).
+const isPair = (route) => route.startsWith('pair');
+const shotName = (route) => route.replace(/[^a-z0-9]+/gi, '-').replace(/-$/, '');
 // LAYOUT_HEIGHT=640 npm run check:layout tries a shorter phone; 780 is the reference and the default.
 // Known Phase 1 limit: at 640 px tall, media-fold fails (the Media page can't fit cover, chips, progress and transport
 // above the dock without targets under 48 px). Accepted as rare at today's phone sizes; the default run stays at 780.
@@ -213,6 +216,38 @@ async function checkRoute(page, route, fail) {
   return lists.length;
 }
 
+async function checkPair(page, route, fail) {
+  // no shell around the screen: no header, notice or dock (the toast may stay)
+  const shell = await page.evaluate(() => ['header.top', '.dock', '.notice'].filter((s) => document.querySelector(s)));
+  for (const s of shell) fail(route, 'no-shell', `${s} is still on the pair screen`);
+  const ov = await page.evaluate(() => ({ sw: document.scrollingElement.scrollWidth, iw: innerWidth }));
+  if (ov.sw > ov.iw) fail(route, 'no-overflow', `page is ${ov.sw} px wide in a ${ov.iw} px viewport`);
+  const small = await page.evaluate(() => [...document.querySelectorAll('button, a[href], [role=radio], [role=switch]')]
+    .filter((el) => window.__visible(el))
+    .map((el) => ({ r: el.getBoundingClientRect(), label: window.__label(el) }))
+    .filter(({ r }) => r.width < 47.5 || r.height < 47.5)
+    .map(({ r, label }) => `${label} is ${r.width.toFixed(1)} x ${r.height.toFixed(1)}`));
+  for (const s of small) fail(route, 'tap-48', s);
+  // the back arrow clears the top inset and overlaps no other visible control or text block
+  const arrow = await page.evaluate(() => {
+    const a = document.querySelector('app-pair-page .back');
+    if (!a || !window.__visible(a)) return null;
+    const r = a.getBoundingClientRect();
+    const hit = [...document.querySelectorAll('app-pair-page :is(h1, .lead, .tile, .card, button, textarea)')]
+      .filter((el) => window.__visible(el))
+      .filter((el) => { const b = el.getBoundingClientRect(); return b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top; })
+      .map(window.__label);
+    return { top: r.top, hit };
+  });
+  if (!arrow) fail(route, 'back-arrow', 'no visible back arrow');
+  else {
+    if (arrow.top < INSET_TOP) fail(route, 'header-clear', `back arrow starts at ${arrow.top.toFixed(1)} px, inside the ${INSET_TOP} px top inset`);
+    for (const h of arrow.hit) fail(route, 'overlap', `back arrow overlaps ${h}`);
+  }
+  const suffix = VIEWPORT.height === 780 ? '' : `-${VIEWPORT.height}`;
+  await page.screenshot({ path: join(SHOTS, `${shotName(route)}${suffix}.png`) });
+}
+
 async function checkSheet(page, route, fail) {
   // 7. sheet-lock: with the Background sheet open, the wheel over the backdrop leaves the page still.
   await page.evaluate(() => window.scrollTo(0, Math.floor(document.scrollingElement.scrollHeight / 3)));
@@ -287,6 +322,13 @@ async function main() {
       page.on('pageerror', (e) => warnings.push(`${route}: page error: ${e.message}`));
       page.on('console', (m) => { if (m.type() === 'error') warnings.push(`${route}: console error: ${m.text()}`); });
       await page.goto(`${base}#/${route}`);
+      if (isPair(route)) {
+        await page.locator('app-pair-page .back').waitFor({ timeout: 10000 }).catch(() => fail(route, 'setup', 'the pair screen never showed'));
+        await settle(page, 600);
+        await checkPair(page, route, fail);
+        await page.close();
+        continue;
+      }
       await page.locator('.pill.online').waitFor({ timeout: 15000 }).catch(() => fail(route, 'setup', 'never showed Online (agent not reached)'));
       await page.locator('main').locator(`app-${route}-page, [class*="${route}"]`).first().waitFor({ timeout: 5000 }).catch(() => {});
       await settle(page, 1200);

@@ -5,10 +5,11 @@ import { setNav } from './motion';
 
 export type BackAction = 'close-sheet' | 'exit' | 'back';
 
-/** What Android Back should do: close a sheet first, exit from Home or the pair screen, else go back a page. */
+/** What Android Back should do: close a sheet first, exit from Home or the first-time pair screen, else go back a page. */
 export function backAction(url: string, sheetOpen: boolean): BackAction {
   if (sheetOpen) return 'close-sheet';
-  const path = url.split(/[?#]/)[0];
+  const [path, query = ''] = url.split('#')[0].split('?');
+  if (path === '/pair' && new URLSearchParams(query).get('again') === '1') return 'back'; // re-pairing was opened from Settings: Back returns there
   return path === '/home' || path === '/pair' || path === '/' || path === '' ? 'exit' : 'back';
 }
 

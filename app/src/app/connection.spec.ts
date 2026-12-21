@@ -88,6 +88,20 @@ describe('Connection', () => {
     c.disconnect();
     expect(c.laptopName()).toBeNull();
   });
+  it('keeps the agent version from ready; older agents leave it null; connect and disconnect reset it', () => {
+    const c = mk(); c.connect(P);
+    expect(c.agentVersion()).toBeNull();
+    const s = FakeSocket.all[0]; s.open();
+    s.recv({ type: 'ready', name: 'DESK', version: '0.3.0' });
+    expect(c.agentVersion()).toBe('0.3.0');
+    s.recv({ type: 'ready' });
+    expect(c.agentVersion()).toBeNull();
+    s.recv({ type: 'ready', version: '0.3.0' });
+    c.disconnect();
+    expect(c.agentVersion()).toBeNull();
+    c.connect(P);
+    expect(c.agentVersion()).toBeNull();
+  });
   it('disconnect stops retries', async () => {
     const c = mk(); c.connect(P);
     c.disconnect();

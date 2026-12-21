@@ -59,5 +59,5 @@ For you, on your real phone and laptop. It takes about 25 minutes. For each step
 - **Picture saving on Windows:** the picture copy and the PowerShell helper only run on Windows. Try a very small and a very large screenshot (for example a full-screen or multi-monitor capture with Win + Shift + S, or PrtScn alone). Large ones should still arrive; one that is too large shows "That picture is too big to send." If a picture never arrives, check the Dashy window for `clipboard picture skipped after 3 failures`.
 - **Temp files:** open `%TEMP%\dashy-clips\`. It should be emptied when Dashy starts, and files should disappear when you remove a card (the ✕) or the history passes 20 items.
 - **Closing the old browser:** change browser while the old Dashy window is open. It should close and the new one open. If it doesn't, the phone should say "Close the Dashy window of Chrome and try again." and the old browser should keep working.
-- **Avatar:** after signing in, your Google picture should show next to "Signed in ✓". If only the name shows, tell me which browser it was.
+- **Avatar:** after signing in, your Google picture should show next to "Signed in ✓". If only the tick shows, tell me which browser it was.
 - **A second browser:** sign in once in each browser you try; each keeps its own Dashy profile.

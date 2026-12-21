@@ -238,6 +238,13 @@ export class YoutubeTab {
       if (!p) return;
       untracked(() => { this.account.set(p.account); this.timedOut.set(p.timedOut); this.waiting.set(false); });
     });
+    // An older agent never pushes the sign-in result: while the step card waits, ask for it every 3 s.
+    effect((onCleanup) => {
+      const c = this.conn();
+      if (!this.waiting() || c.state() !== 'online' || c.agentVersion() !== null) return;
+      const id = setInterval(() => void this.readAccount(true), 3000);
+      onCleanup(() => clearInterval(id));
+    });
     // Read the account and browser list once when the page opens, and again when the connection comes back.
     effect(() => {
       if (this.conn().state() !== 'online') return;
@@ -300,7 +307,7 @@ export class YoutubeTab {
     if (this.signinBusy) return;
     this.signinBusy = true;
     try {
-      const r = await this.cmd('yt.signin');
+      const r = await this.cmd('yt.signin', undefined, undefined, 20_000); // the laptop allows 15 s: a cold browser can be slow to start
       if (r.ok) { this.waiting.set(true); this.timedOut.set(false); }
     } finally { this.signinBusy = false; }
   }

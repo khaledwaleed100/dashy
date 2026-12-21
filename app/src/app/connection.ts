@@ -15,6 +15,7 @@ export class Connection {
   readonly history = signal<Stats[]>([]); // last 60 s, for sparklines
   readonly ytAccount = signal<{ account: YtAccount; timedOut: boolean } | null>(null); // last sign-in result pushed by the laptop
   readonly laptopName = signal<string | null>(null); // from the laptop's ready message; null for older agents
+  readonly agentVersion = signal<string | null>(null); // from the laptop's ready message; null for older agents (they never push the sign-in result)
   readonly badCode = signal(false); // the laptop refused our code (1008 unauthorized) before ready; reconnecting stops
   readonly offlineSince = signal(Date.now()); // when the link was last lost, for the "can't reach your laptop" notice
   private ws: WebSocket | null = null;
@@ -57,6 +58,7 @@ export class Connection {
     this.state.set('connecting');
     this.badCode.set(false);
     this.laptopName.set(null);
+    this.agentVersion.set(null);
     this.ytAccount.set(null);
     this.offlineSince.set(Date.now());
     this.open();
@@ -81,6 +83,7 @@ export class Connection {
   disconnect(): void {
     this.pairing = null;
     this.laptopName.set(null);
+    this.agentVersion.set(null);
     this.ytAccount.set(null);
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -106,6 +109,7 @@ export class Connection {
       if (m?.type === 'ready') {
         this.attempt = 0; this.lastMsg = Date.now();
         this.laptopName.set(typeof m.name === 'string' && m.name ? m.name : null);
+        this.agentVersion.set(typeof m.version === 'string' && m.version ? m.version : null);
         this.state.set('online');
       }
       else if (m?.type === 'result' && typeof m.id === 'number') {

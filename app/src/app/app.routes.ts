@@ -3,7 +3,6 @@ import { Router, type CanMatchFn, type Routes } from '@angular/router';
 import { Session } from './session';
 
 export const pairedGuard: CanMatchFn = () => inject(Session).paired() || inject(Router).createUrlTree(['/pair']);
-export const unpairedGuard: CanMatchFn = () => !inject(Session).paired() || inject(Router).createUrlTree(['/home']);
 /** /pair for new pairings; a paired user may open it only as /pair?again=1 (re-pair from Settings). */
 export const pairGuard: CanMatchFn = () => {
   const router = inject(Router);

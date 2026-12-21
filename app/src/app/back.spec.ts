@@ -8,6 +8,11 @@ describe('backAction', () => {
   });
   it('exits from Home', () => expect(backAction('/home', false)).toBe('exit'));
   it('exits from the pair screen', () => expect(backAction('/pair', false)).toBe('exit'));
+  it('goes back from the re-pair screen (/pair?again=1) to Settings', () => {
+    expect(backAction('/pair?again=1', false)).toBe('back');
+    expect(backAction('/pair?again=1&x=2', false)).toBe('back');
+    expect(backAction('/pair?x=1', false)).toBe('exit');
+  });
   it('ignores a query string when deciding', () => expect(backAction('/home?x=1', false)).toBe('exit'));
   it('goes back one page elsewhere', () => expect(backAction('/youtube', false)).toBe('back'));
 });

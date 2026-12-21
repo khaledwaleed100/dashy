@@ -1,6 +1,6 @@
 <app-backdrop />
 
-@if (paired()) {
+@if (paired() && !onPair()) {
   <header class="top">
     <div class="brand">Dashy</div>
     <div class="meta">
@@ -10,20 +10,20 @@
   </header>
 }
 
-<main [class.page]="paired()" [class.stale]="paired() && offline()">
+<main [class.page]="paired() && !onPair()" [class.stale]="paired() && !onPair() && offline()">
   @if (paired()) {
     @if (notice(); as n) { <div class="toast" [class.bad]="n.bad" role="status">{{ n.text }}</div> }
-    @if (offline()) {
+    @if (offline() && !onPair()) {
       <section class="notice glass" role="alert">
-        <b>Can't reach your laptop</b>
+        <b>Laptop not reachable</b>
         <span>{{ messages.unreachable }}</span>
-        <div class="acts"><button class="btn small" (click)="conn.retryNow()">Try now</button><button class="btn ghost small" (click)="unpair()">Scan QR again</button></div>
+        <div class="acts"><button class="btn small" (click)="conn.retryNow()">Try now</button><button class="btn ghost small" (click)="scanAgain()">Scan QR again</button></div>
       </section>
     }
   }
   <router-outlet />
 </main>
 
-@if (paired()) {
+@if (paired() && !onPair()) {
   <app-dock />
 }

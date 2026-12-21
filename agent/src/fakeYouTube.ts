@@ -22,7 +22,7 @@ const QUEUE = [
 // Simulated YouTube for development and non-Windows machines.
 export function fakeYouTube(): YouTube {
   let cur: { title: string; duration: number } | null = null;
-  let playing = false, pos = 0, last = Date.now(), volume = 80, signedIn = false;
+  let playing = false, pos = 0, last = Date.now(), volume = 80, signedIn = false, browser: 'chrome' | 'edge' = 'chrome';
   let queue: number | null = null; // index in QUEUE when a playlist is playing
   const mine = createQueue(); // the person's own up-next list
   const tick = () => { const n = Date.now(); if (playing && cur) pos = Math.min(cur.duration, pos + (n - last) / 1000); last = n; };
@@ -56,5 +56,7 @@ export function fakeYouTube(): YouTube {
     jump: async (id) => { const i = QUEUE.findIndex((q) => q.id === id); if (i < 0) throw new Error("Couldn't jump to that video."); play(i); },
     signIn: async () => { signedIn = true; },
     account: async () => ({ signedIn }),
+    browsers: async () => [{ id: 'chrome' as const, name: 'Chrome', current: browser === 'chrome' }, { id: 'edge' as const, name: 'Edge', current: browser === 'edge' }],
+    setBrowser: async (id) => { if (id !== 'chrome' && id !== 'edge') throw new Error("That browser isn't installed on this laptop."); browser = id; },
   };
 }

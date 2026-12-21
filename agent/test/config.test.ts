@@ -13,3 +13,15 @@ test('config persists token and defaults port 8787', () => {
   assert.equal(a.port, 8787);
   assert.deepEqual(a, b);
 });
+
+test('config: browser is saved and loaded; an unknown browser value is ignored', async () => {
+  const { saveConfig } = await import('../src/config.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  const a = loadOrCreateConfig(dir);
+  assert.equal(a.browser, undefined);
+  saveConfig(dir, { ...a, browser: 'brave' });
+  assert.equal(loadOrCreateConfig(dir).browser, 'brave');
+  assert.equal(loadOrCreateConfig(dir).token, a.token);
+  saveConfig(dir, { ...a, browser: 'netscape' as never });
+  assert.equal(loadOrCreateConfig(dir).browser, undefined);
+});

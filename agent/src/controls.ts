@@ -1,6 +1,7 @@
 import type { Cmd, CmdArgs, ControlsState } from './protocol.ts';
 import type { ClipboardHub } from './clipboard.ts';
 import type { YouTube } from './youtube.ts';
+import { isBrowserId } from './browsers.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
 
 export interface Controls {
@@ -102,6 +103,11 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'yt.queueAdd': {
         const t = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : ''); // whatever the phone sends is trimmed, never trusted
         return yt().queueAdd({ id: videoId(args), title: t(args?.title, 200), channel: t(args?.channel, 120), duration: t(args?.duration, 12) }, !!args?.next);
+      }
+      case 'yt.browsers': return yt().browsers();
+      case 'yt.setBrowser': {
+        if (!isBrowserId(args?.browser)) throw new Error('Pick a browser from the list.');
+        return yt().setBrowser(args!.browser as never);
       }
       case 'yt.signin': return yt().signIn();
       case 'yt.account': return yt().account();

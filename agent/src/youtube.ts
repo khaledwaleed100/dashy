@@ -1,3 +1,4 @@
+import type { BrowserChoice, BrowserId } from './browsers.ts';
 import type { Cdp } from './cdp.ts';
 import type { YtResult, YtState } from './protocol.ts';
 import { createQueue, type QueueItem } from './ytQueue.ts';
@@ -20,12 +21,14 @@ export interface YouTube {
   queueClear(): Promise<void>;
   signIn(): Promise<void>;
   account(): Promise<{ signedIn: boolean }>;
+  browsers(): Promise<{ id: BrowserId; name: string; current: boolean }[]>;
+  setBrowser(id: BrowserId): Promise<void>;
 }
 
 const notRunning = <T>(v: T) => (e: Error) => { if (e.message === 'NOT_RUNNING') return v; throw e; };
 const NOTHING = 'Nothing is playing on the laptop.';
 
-export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number; watchMs?: number } = {}): YouTube {
+export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number; watchMs?: number; choice?: BrowserChoice } = {}): YouTube {
   const { pollMs = 400, searchTimeoutMs = 8000, watchMs = 700 } = opts;
   const q = createQueue();
   let watcher: ReturnType<typeof setInterval> | null = null;
@@ -101,6 +104,11 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
     jump: (id) => ok(jumpJs(id), "Couldn't jump to that video."),
     signIn: () => use((c) => c.navigate(SIGNIN_URL)),
     account: async () => ({ signedIn: (await use((c) => c.evaluate<boolean | undefined>(ACCOUNT_JS), false).catch(notRunning(false))) === true }),
+    browsers: async () => opts.choice?.browsers() ?? [],
+    setBrowser: async (id) => {
+      if (!opts.choice) throw new Error('Choosing a browser is not available on this laptop.');
+      await opts.choice.setBrowser(id, () => { const c = cdp; cdp = null; try { c?.close(); } catch { /* already closed */ } });
+    },
     prev: () => ok(clickJs('.ytp-prev-button'), "There's no previous video here."),
   };
 }

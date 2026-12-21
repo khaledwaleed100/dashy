@@ -138,10 +138,26 @@ test('an ordinary command is still cut off at the normal timeout', async () => {
   await s.close();
 });
 
-test('the real defaults: setBrowser 12 s, signin 15 s, clip.get 25 s', async () => {
+test('COMMAND_TIMEOUTS_MS pins apps.list and apps.icons to 15000, with the earlier limits unchanged', async () => {
   const { COMMAND_TIMEOUTS_MS } = await import('../src/server.ts');
-  assert.deepEqual(COMMAND_TIMEOUTS_MS, { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000 });
+  assert.deepEqual(COMMAND_TIMEOUTS_MS, { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000, 'apps.list': 15_000, 'apps.icons': 15_000 });
 });
+
+for (const cmd of ['apps.list', 'apps.icons']) {
+  test(`server: ${cmd} gets its own limit while another command keeps the normal one (slow dispatch, small injected limits)`, async () => {
+    const timeouts = { normalMs: 50, perCommandMs: { 'apps.list': 300, 'apps.icons': 300 } };
+    const slow = await startServer({ ...opts, timeouts, dispatch: async () => { await wait(150); return 'done'; } });
+    const okR = await cmdResult(slow, cmd);
+    assert.deepEqual([okR.ok, okR.data], [true, 'done']);
+    assert.match((await cmdResult(slow, 'pc.lock')).error, /took too long/); // 150 ms > normal 50 ms
+    await slow.close();
+    const stuck = await startServer({ ...opts, timeouts, dispatch: async () => { await wait(700); return 'late'; } });
+    const bad = await cmdResult(stuck, cmd);
+    assert.equal(bad.ok, false);
+    assert.match(bad.error, /took too long/);
+    await stuck.close();
+  });
+}
 
 // --- starting a second agent must not wipe the running agent's picture files ---
 function countingFiles() {

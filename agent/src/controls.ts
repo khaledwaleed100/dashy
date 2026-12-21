@@ -1,5 +1,6 @@
 import type { Cmd, CmdArgs, ControlsState } from './protocol.ts';
 import type { ClipboardHub } from './clipboard.ts';
+import type { AppsHub } from './apps.ts';
 import type { TasksHub } from './tasks.ts';
 import type { YouTube } from './youtube.ts';
 import { isBrowserId } from './browsers.ts';
@@ -43,8 +44,10 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps } = opts;
+  const appHub = () => { if (!apps) throw new Error('Apps are not available on this laptop.'); return apps; };
+  const appStr = (v: unknown) => typeof v === 'string' && v.length >= 1 && v.length <= 300;
   const taskHub = () => { if (!tasks) throw new Error('Tasks are not available on this laptop.'); return tasks; };
   const progName = (a?: CmdArgs) => {
     if (typeof a?.name !== 'string' || a.name.length < 1 || a.name.length > 200) throw new Error('Which program?');
@@ -100,6 +103,17 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'tasks.list': return taskHub().list();
       case 'tasks.focus': { const h = taskHub(); return h.focus(progName(args)); }
       case 'tasks.end': { const h = taskHub(), n = progName(args); return guarded(`end:${n.toLowerCase()}`, () => h.end(n)); }
+      case 'apps.list': return appHub().list(args?.refresh === true);
+      case 'apps.icons': {
+        const h = appHub(), ids = args?.appIds;
+        if (!Array.isArray(ids) || ids.length < 1 || ids.length > 24 || !ids.every(appStr)) throw new Error('Which programs?');
+        return h.icons(ids);
+      }
+      case 'apps.open': {
+        const h = appHub();
+        if (!appStr(args?.appId)) throw new Error('Which program?');
+        return h.open(args!.appId!);
+      }
       case 'yt.state': return yt().state();
       case 'yt.playPause': return yt().playPause();
       case 'yt.fullscreen': return yt().fullscreen();

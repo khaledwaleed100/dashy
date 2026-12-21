@@ -14,9 +14,10 @@ export const CMDS = [
   'yt.open', 'yt.search', 'yt.state', 'yt.playPause', 'yt.seek', 'yt.volume', 'yt.fullscreen', 'yt.next', 'yt.prev', 'yt.signin', 'yt.account', 'yt.jump', 'yt.queue', 'yt.queueAdd', 'yt.queueRemove', 'yt.queueClear', 'yt.browsers', 'yt.setBrowser',
   'clip.send', 'clip.use', 'clip.delete', 'clip.get',
   'tasks.list', 'tasks.focus', 'tasks.end',
+  'apps.list', 'apps.icons', 'apps.open',
 ] as const;
 export type Cmd = (typeof CMDS)[number];
-export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number; videoId?: string; app?: string; title?: string; channel?: string; duration?: string; next?: boolean; browser?: string; name?: string };
+export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number; videoId?: string; app?: string; title?: string; channel?: string; duration?: string; next?: boolean; browser?: string; name?: string; appId?: string; appIds?: string[]; refresh?: boolean };
 export type ClipContent = { kind: 'text'; text: string } | { kind: 'image'; image: string }; // image = data URL
 export type ClipItem = { id: number; at: number; from: 'laptop' | 'phone' } & ({ kind: 'text'; text: string } | { kind: 'image'; image: string }); // image = the preview; the full picture comes from clip.get
 export type YtResult = { kind: 'video' | 'playlist'; id: string; title: string; channel: string; duration: string; thumb: string };

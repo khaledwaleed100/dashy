@@ -63,14 +63,15 @@ export function createFakeClipboard() {
 }
 
 const MAX_ITEMS = 20, MAX_BYTES = 40_000_000;
-const PNG_LIMIT = 12_000_000, SEND_LIMIT = 16_000_000; // full picture: PNG up to 12 MB, else JPEG up to 16 MB
+const MAX_DATA_URL = 16_000_000; // the message limit: a full picture's data URL must fit, as PNG or else as JPEG
+const dataUrlLength = (mime: string, bytes: number) => `data:${mime};base64,`.length + 4 * Math.ceil(bytes / 3);
 const GIVE_UP_AFTER = 3;
 
 type Files = { file: string; preview: string };
 type Entry = { item: ClipItem; size: number; files?: Files };
 
-export function createClipboardHub(o: { source: ClipSource; files: ClipFiles; emit: (m: ServerMsg) => void; now?: () => number; log?: (msg: string) => void }) {
-  const { source, files, emit, now = Date.now, log = (m: string) => console.warn(m) } = o;
+export function createClipboardHub(o: { source: ClipSource; files: ClipFiles; emit: (m: ServerMsg) => void; now?: () => number; log?: (msg: string) => void; readTimeoutMs?: number }) {
+  const { source, files, emit, now = Date.now, log = (m: string) => console.warn(m), readTimeoutMs = 10_000 } = o;
   let entries: Entry[] = []; // newest first
   let nextId = 1;
   let lastSeq: number | null = null;
@@ -118,13 +119,24 @@ export function createClipboardHub(o: { source: ClipSource; files: ClipFiles; em
     return e;
   };
 
+  // A read that hasn't settled in time counts as a failed try; if it settles later, its files are thrown away.
+  const readWithTimeout = () => {
+    const r = source.read();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, rej) => { timer = setTimeout(() => {
+      r.then((c) => { if (c?.kind === 'image') dropFiles(c); }, () => {});
+      rej(new Error('The clipboard took too long to read.'));
+    }, readTimeoutMs); });
+    return Promise.race([r, late]).finally(() => clearTimeout(timer));
+  };
+
   const pollOnce = async () => {
     const s = await source.seq();
     if (lastSeq === null) { lastSeq = s; return; }
     if (s === lastSeq) return;
     const before = lastSeq;
     try {
-      const c = await source.read();
+      const c = await readWithTimeout();
       if (lastSeq !== before) { if (c?.kind === 'image') dropFiles(c); return; } // a phone write landed meanwhile: this copy is stale
       if (c) await addRaw(c, 'laptop');
       lastSeq = s;
@@ -167,15 +179,15 @@ export function createClipboardHub(o: { source: ClipSource; files: ClipFiles; em
       else await source.writeImage(e.files!.file); // the full picture, never the preview
       lastSeq = await source.seq();
     },
-    // The full picture as a data URL: PNG when small enough, else a full-resolution JPEG.
+    // The full picture as a data URL: PNG when its data URL fits in one message, else a full-resolution JPEG.
     async get(id: number): Promise<{ image: string }> {
       const e = find(id);
       if (!e.files) throw new Error("That item isn't a picture.");
       const { file } = e.files;
-      if ((await files.size(file)) <= PNG_LIMIT) return { image: await asDataUrl(file) };
+      if (dataUrlLength(mimeOf(file), await files.size(file)) <= MAX_DATA_URL) return { image: await asDataUrl(file) };
       const jpeg = await source.jpegOf(file);
       try {
-        if ((await files.size(jpeg)) > SEND_LIMIT) throw new Error('That picture is too big to send.');
+        if (dataUrlLength('image/jpeg', await files.size(jpeg)) > MAX_DATA_URL) throw new Error('That picture is too big to send.');
         return { image: `data:image/jpeg;base64,${(await files.read(jpeg)).toString('base64')}` };
       } finally { files.remove(jpeg).catch(() => {}); }
     },

@@ -100,7 +100,7 @@ test('hub: a laptop picture arrives as its preview; the full file stays on the a
   assert.ok(!JSON.stringify(hub.snapshot()).includes(raw.file));
 });
 
-test('hub: get(id) returns the full picture; JPEG when the file is over 12 MB; error over 16 MB', async () => {
+test('hub: get(id) returns PNG when its data URL fits in 16,000,000 chars, else JPEG; refused when the JPEG data URL is over too', async () => {
   const fake = createFakeClipboard();
   const sizes = new Map<string, number>();
   const jpegs: string[] = [];
@@ -113,22 +113,21 @@ test('hub: get(id) returns the full picture; JPEG when the file is over 12 MB; e
   await hub.poll();
 
   fake.copy({ kind: 'image', image: IMG }); await hub.poll();
-  sizes.set(last.file, 5e6);
+  sizes.set(last.file, 11_900_000); // data URL ≈ 15.87 M chars: fits
   const small = adds(out)[0].item.id;
   assert.deepEqual(await hub.get(small), { image: 'data:image/png;base64,' + b64(IMG) });
   assert.equal(jpegs.length, 0);
 
   fake.copy({ kind: 'image', image: IMG2 }); await hub.poll();
-  sizes.set(last.file, 13e6);
+  sizes.set(last.file, 12_500_000); // data URL ≈ 16.67 M chars: too long as PNG
   const big = adds(out)[1].item.id;
   const got = await hub.get(big);
   assert.equal(jpegs.length, 1);
   assert.equal(got.image, 'data:image/jpeg;base64,' + b64(IMG2));
   assert.ok(fake.removed.includes(jpegs[0]), 'the temporary JPEG is removed after sending');
 
-  sizes.set(last.file, 13e6);
   const jpegOf = source.jpegOf;
-  source.jpegOf = async (f: string) => { const j = await jpegOf(f); sizes.set(j, 17e6); return j; };
+  source.jpegOf = async (f: string) => { const j = await jpegOf(f); sizes.set(j, 12_500_000); return j; }; // JPEG data URL also over 16,000,000 chars
   await assert.rejects(hub.get(big), { message: 'That picture is too big to send.' });
   assert.ok(fake.removed.includes(jpegs[1]));
   await assert.rejects(hub.get(999), { message: 'That clipboard item is gone.' });
@@ -166,13 +165,14 @@ test('hub: a read that never settles does not stop later polls from returning', 
   const fake = createFakeClipboard();
   let reads = 0;
   const source = { ...fake.source, read: () => { reads++; return new Promise<never>(() => {}); } };
-  const hub = createClipboardHub({ source, files: fake.files, emit: () => {} });
+  const hub = createClipboardHub({ source, files: fake.files, emit: () => {}, readTimeoutMs: 400 });
   await hub.poll();
   fake.copy({ kind: 'image', image: IMG });
-  void hub.poll(); // stuck forever
+  const first = hub.poll().then(() => 'ok', (e: Error) => e.message); // stuck until the hub's read timeout
   const second = await Promise.race([hub.poll().then(() => 'returned'), wait(200).then(() => 'stuck')]);
   assert.equal(second, 'returned');
   assert.equal(reads, 1, 'no second read piles up behind the stuck one');
+  assert.match(await first, /took too long/);
 
   const s = await startServer({ port: 0, token: 't', intervalMs: 20, clipboard: source, clipFiles: fake.files });
   try {
@@ -187,6 +187,26 @@ test('hub: a read that never settles does not stop later polls from returning', 
     assert.ok(Date.now() - t0 < 1000);
     a.ws.close();
   } finally { await s.close(); }
+});
+
+test('hub: reads that never settle time out, count as failed tries, and polling carries on', async () => {
+  const fake = createFakeClipboard();
+  const logs: string[] = [];
+  let stuck = true, reads = 0;
+  const source = { ...fake.source, read: () => { reads++; return stuck ? new Promise<never>(() => {}) : fake.source.read(); } };
+  const out: ServerMsg[] = [];
+  const hub = createClipboardHub({ source, files: fake.files, emit: (m) => out.push(m), log: (m) => logs.push(m), readTimeoutMs: 30 });
+  await hub.poll();
+  fake.copy({ kind: 'image', image: IMG });
+  for (let i = 0; i < 3; i++) await assert.rejects(hub.poll(), /took too long/);
+  assert.equal(reads, 3);
+  assert.deepEqual(logs, ['clipboard picture skipped after 3 failures']);
+  await hub.poll();
+  assert.equal(reads, 3, 'the skipped sequence is not read again');
+  stuck = false;
+  fake.copy({ kind: 'text', text: 'after' });
+  await hub.poll();
+  assert.deepEqual(adds(out).map((m) => (m.item as any).text), ['after']);
 });
 
 test('hub: three failed reads of the same sequence skip it and log once; the next copy still arrives', async () => {

@@ -434,7 +434,7 @@ git commit -m "agent: watch YouTube sign-in and push the result to the phone"
 - Produces:
   - `Connection.ytAccount: Signal<{ account: YtAccount; timedOut: boolean } | null>`.
   - Account card states: signed out → **Sign in with Google**; after tapping → step card ("Sign-in page opened on your laptop" ✓, "Finish signing in there" with a spinner); on push with `signedIn` → "Signed in ✓" with the avatar (and name when known) and **Switch account**; on `timedOut` and still signed out → the timeout copy with **Check again** (calls `yt.account`).
-  - "Plays in: *{name}*" with **Change**, opening an `app-sheet` titled "Browser": a radio list of `yt.browsers`, the Firefox line, and after a change the "Opens in a separate Dashy window…" line. Errors from `yt.setBrowser` show as a red toast; the previous choice stays selected.
+  - "Plays in: *{name}*" with **Change**, opening an `app-sheet` titled "Browser": a radio list of `yt.browsers`, the Firefox line, and after a change the "Opens in a separate Dashy window…" line. Errors from `yt.setBrowser` show as a red toast; the previous choice stays selected. The command argument is named `browser` (`yt.setBrowser { browser: id }`, not `id`), and the phone sends it with a **15 000 ms** timeout, because closing the old browser and waiting for the port can take about 9 s.
   - The 3-second `yt.account` polling is removed; the page reads `yt.account` once on open.
 
 - [ ] **Step 1: Write the failing tests**

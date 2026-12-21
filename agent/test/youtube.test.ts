@@ -140,10 +140,10 @@ test('ACCOUNT_JS: signed-in flag plus avatar; name null when not on the page', (
   const { document } = parseHTML('<html><body><button id="avatar-btn"><img src="https://yt3.ggpht.com/a.jpg"></button></body></html>');
   const on = { yt: { config_: { LOGGED_IN: true } } };
   assert.deepEqual(run(ACCOUNT_JS, document, on, {}), { signedIn: true, avatar: 'https://yt3.ggpht.com/a.jpg', name: null, onYt: true });
-  assert.deepEqual(run(ACCOUNT_JS, document, { yt: { config_: { LOGGED_IN: false } } }, {}), { signedIn: false, avatar: null, name: null, onYt: false });
-  assert.deepEqual(run(ACCOUNT_JS, document, {}, {}), { signedIn: false, avatar: null, name: null });
+  assert.deepEqual(run(ACCOUNT_JS, document, { yt: { config_: { LOGGED_IN: false } } }, {}), { signedIn: false, avatar: null, name: null, onYt: true });
+  assert.deepEqual(run(ACCOUNT_JS, document, {}, {}), { signedIn: false, avatar: null, name: null, onYt: false });
   const bare = parseHTML('<html><body></body></html>').document;
-  assert.deepEqual(run(ACCOUNT_JS, bare, on, {}), { signedIn: true, avatar: null, name: null });
+  assert.deepEqual(run(ACCOUNT_JS, bare, on, {}), { signedIn: true, avatar: null, name: null, onYt: true });
   const http = parseHTML('<html><body><button id="avatar-btn"><img src="http://x/a.jpg"></button></body></html>').document;
   assert.equal(run(ACCOUNT_JS, http, on, {}).avatar, null);
 });

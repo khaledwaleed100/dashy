@@ -260,4 +260,18 @@ describe('HomePage', () => {
     f.detectChanges();
     expect(TestBed.inject(QuickActions).items().map((a) => a.id)).toEqual(['a', 'b', 'c']);
   });
+
+  it('in edit mode the ✕ box stays inside the grid sideways and inside reserved space above, never reaching Edit/Done or other tiles', () => {
+    save(2);
+    const { f, el } = render();
+    document.body.appendChild(el);
+    click(el.querySelector('.edit')!);
+    f.detectChanges();
+    const rm = getComputedStyle(el.querySelector('.rm')!);
+    const qas = getComputedStyle(el.querySelector('.qas')!);
+    expect(parseFloat(rm.right)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(rm.top)).toBeGreaterThanOrEqual(-parseFloat(qas.paddingTop));
+    expect(parseFloat(rm.top)).toBeGreaterThanOrEqual(-parseFloat(qas.rowGap));
+    el.remove();
+  });
 });

@@ -98,12 +98,13 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
     .letter { display: grid; place-items: center; background: var(--glass-strong); font: 700 22px Barlow, sans-serif; }
     .plus { display: grid; place-items: center; border: 1.5px dashed var(--glass-border); background: var(--glass); font-size: 26px; }
     .nm { max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-align: center; overflow-wrap: anywhere; }
+    .qas.editing { padding-top: 24px; row-gap: 24px; }
     .editing .qa:not(.addtile) { touch-action: none; animation: wiggle 0.3s ease-in-out infinite alternate; }
     .editing .qa.drag { animation: none; opacity: 0.8; z-index: 2; pointer-events: none; }
     .editing .qa.target .go { background: var(--glass-strong); outline: 2px dashed var(--mint); outline-offset: -2px; }
     @keyframes wiggle { from { transform: rotate(-2deg); } to { transform: rotate(2deg); } }
     @media (prefers-reduced-motion: reduce) { .editing .qa:not(.addtile) { animation: none; } }
-    .rm { position: absolute; top: -24px; right: -10px; width: var(--tap); height: var(--tap); display: grid; place-items: center; border: 0; background: none; color: var(--text); cursor: pointer;
+    .rm { position: absolute; top: -24px; right: 0; width: var(--tap); height: var(--tap); display: grid; place-items: center; border: 0; background: none; color: var(--text); cursor: pointer;
       span { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--glass-strong); border: 1px solid var(--glass-border); font-size: 12px; }
       &:focus-visible { outline: 2px solid var(--mint); outline-offset: -4px; } }
     .grid { display: grid; gap: var(--grid-gap); grid-template-columns: repeat(4, 1fr); }

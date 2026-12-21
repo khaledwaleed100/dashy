@@ -4,6 +4,7 @@ import { fitWithin, timeAgo } from './cliputil';
 import type { ClipFull, ClipItem } from './protocol';
 import { Session } from './session';
 
+const FULL_TIMEOUT_MS = 30_000; // a big full picture takes longer than a normal command over Wi-Fi
 const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
 
 @Component({
@@ -141,7 +142,7 @@ export class ClipboardTab {
     this.busyId.set(id);
     try {
       let full: ClipFull;
-      try { full = (await this.conn().send('clip.get', { id })) as ClipFull; }
+      try { full = (await this.conn().send('clip.get', { id }, FULL_TIMEOUT_MS)) as ClipFull; }
       catch (e) { this.tell((e as Error).message, true); return; }
       await then(full.image);
     } finally {
@@ -155,13 +156,15 @@ export class ClipboardTab {
   protected async save(it: ClipItem): Promise<void> {
     if (it.kind !== 'image') return;
     await this.withFull(it.id, async (full) => {
-      const blob = await (await fetch(full)).blob();
-      const file = new File([blob], `dashy-${it.id}.${blob.type.split('/')[1] ?? 'png'}`, { type: blob.type });
       try {
+        const blob = await (await fetch(full)).blob();
+        const file = new File([blob], `dashy-${it.id}.${blob.type.split('/')[1] ?? 'png'}`, { type: blob.type });
         if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-      } catch { /* the person closed the share sheet */ }
+      } catch (e) {
+        if ((e as Error)?.name !== 'AbortError') this.tell("Couldn't save the picture.", true); // closing the share sheet is not an error
+      }
     });
   }
 

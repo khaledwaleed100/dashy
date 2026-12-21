@@ -43,7 +43,7 @@ describe('ClipboardTab full pictures', () => {
     t.send.mockReturnValue(new Promise((r) => (release = r)));
     t.btn(0, 'Copy to phone').click();
     t.fixture.detectChanges();
-    expect(t.send).toHaveBeenCalledWith('clip.get', { id: 1 });
+    expect(t.send).toHaveBeenCalledWith('clip.get', { id: 1 }, 30_000);
     expect(t.card(0).getAttribute('aria-busy')).toBe('true');
     expect(t.btn(0, 'Copy to phone').disabled).toBe(true);
     expect(t.card(1).getAttribute('aria-busy')).not.toBe('true');
@@ -66,7 +66,7 @@ describe('ClipboardTab full pictures', () => {
     t.send.mockResolvedValue({ image: 'data:image/png;base64,FULL' });
     t.btn(0, 'Save').click();
     await flush();
-    expect(t.send).toHaveBeenCalledWith('clip.get', { id: 1 });
+    expect(t.send).toHaveBeenCalledWith('clip.get', { id: 1 }, 30_000);
     expect(fetch).toHaveBeenCalledWith('data:image/png;base64,FULL');
     expect(share).toHaveBeenCalledTimes(1);
   });
@@ -89,5 +89,14 @@ describe('ClipboardTab full pictures', () => {
     await flush();
     expect(t.send).not.toHaveBeenCalled();
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('hello');
+  });
+
+  it('a failing save is toasted, not silent', async () => {
+    const t = setup();
+    t.send.mockResolvedValue({ image: 'data:image/png;base64,FULL' });
+    (fetch as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('boom'));
+    t.btn(0, 'Save').click();
+    await flush();
+    expect(t.say).toHaveBeenCalledWith("Couldn't save the picture.", true);
   });
 });

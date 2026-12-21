@@ -33,7 +33,17 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
       @if (picked().includes(null)) { <p class="hint lead" role="status">Turn on one more to update the dock.</p> }
     </section>
 
-    <button class="btn ghost unpair" (click)="unpair()">Unpair this laptop</button>
+    <section class="glass group">
+      <h2>Pairing</h2>
+      <dl class="pairing">
+        <div><dt>Laptop</dt><dd>{{ session.laptopName() }}</dd></div>
+        <div><dt>Address</dt><dd class="addr">{{ address() }}</dd></div>
+      </dl>
+      <div class="pair-acts">
+        <button class="btn ghost" (click)="repair()">Re-pair</button>
+        <button class="btn ghost" (click)="session.unpair()">Unpair this laptop</button>
+      </div>
+    </section>
 
     <app-sheet [(open)]="bgOpen" title="Background">
       <div class="bgs" role="radiogroup" aria-label="Background">
@@ -67,7 +77,10 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
     </app-sheet>`,
   styles: `
     :host { display: block; }
-    .unpair { margin-top: var(--s5); }
+    .pairing { margin: 0 0 var(--s3); display: grid; gap: var(--s2);
+      div { display: flex; justify-content: space-between; gap: var(--s3); } dt { color: var(--dim); } dd { margin: 0; min-width: 0; overflow-wrap: anywhere; text-align: end; }
+      .addr { font: 400 14px ui-monospace, monospace; user-select: text; -webkit-user-select: text; } }
+    .pair-acts { display: grid; gap: var(--s2); }
     .lead { margin: 0; }
     .bgbtn { display: flex; justify-content: space-between; align-items: center; padding: 0 var(--s4);
       small { color: var(--dim); font-weight: 400; font-size: 14px; } }
@@ -86,7 +99,7 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
     @media (prefers-reduced-motion: reduce) { .bgs button { transition: none; } }`,
 })
 export class SettingsPage {
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly dock = inject(DockSlots);
   protected readonly bg = inject(Backgrounds);
@@ -140,8 +153,13 @@ export class SettingsPage {
     if (!slots.includes(null)) this.dock.set(slots as SectionId[]);
   }
 
-  protected unpair(): void {
-    this.session.unpair();
-    void this.router.navigateByUrl('/pair');
-  }
+  protected readonly address = computed(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('pairing') ?? '') as { url?: string };
+      return new URL((raw.url ?? '').replace('ws://', 'http://')).host || '—';
+    } catch { return '—'; }
+  });
+
+  // the old pairing stays until a new one is confirmed on the pair screen
+  protected repair(): void { void this.router.navigateByUrl('/pair?again=1'); }
 }

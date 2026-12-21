@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
 import * as probe from '../pair-probe';
 import { PAIR_SCANNER } from '../scan';
@@ -94,5 +94,21 @@ describe('PairPage', () => {
     (f.componentInstance as unknown as { scan(): Promise<void> }).scan();
     await f.whenStable();
     expect(spy.mock.calls[0][0]).toEqual({ url: 'ws://9.9.9.9:1', token: 'x' });
+  });
+
+  it('in re-pair mode shows a back arrow to Settings', async () => {
+    TestBed.overrideProvider(ActivatedRoute, { useValue: { snapshot: { queryParamMap: convertToParamMap({ again: '1' }) } } });
+    const f = TestBed.createComponent(PairPage);
+    await f.whenStable();
+    const a = (f.nativeElement as HTMLElement).querySelector('a.back')!;
+    expect(a.getAttribute('aria-label')).toBe('Back to Settings');
+    expect(a.getAttribute('href')).toBe('/settings');
+    expect(pairWith).not.toHaveBeenCalled();
+  });
+
+  it('has no back arrow in the first pairing', async () => {
+    const f = TestBed.createComponent(PairPage);
+    await f.whenStable();
+    expect((f.nativeElement as HTMLElement).querySelector('a.back')).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { PAIR_MESSAGES, PAIR_PROBE, type ProbeStep } from '../pair-probe';
 import { parsePairing } from '../pairing';
 import type { Pairing } from '../protocol';
@@ -8,7 +8,9 @@ import { Session } from '../session';
 
 @Component({
   selector: 'app-pair-page',
+  imports: [RouterLink],
   template: `
+    @if (repair) { <a class="back" routerLink="/settings" aria-label="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z" /></svg></a> }
     <section class="pair">
       <div class="tile" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" /></svg></div>
       <h1>Dashy</h1>
@@ -70,12 +72,15 @@ import { Session } from '../session';
         -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
         &:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 18%, transparent); } }
       .stack { display: grid; gap: var(--s2); } }
+    .back { position: absolute; top: calc(var(--s2) + var(--sat)); inset-inline-start: var(--s2); width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; color: var(--text);
+      svg { width: 24px; height: 24px; fill: currentColor; } &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } }
     .err { color: var(--alert); margin: 0 0 var(--s3); }
     @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }`,
 })
 export class PairPage {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
+  protected readonly repair = inject(ActivatedRoute).snapshot.queryParamMap.get('again') === '1';
   protected readonly sessionError = this.session.error;
   protected readonly error = signal('');
   private readonly probe = inject(PAIR_PROBE);

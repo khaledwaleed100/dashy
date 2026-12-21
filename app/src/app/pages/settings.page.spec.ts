@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { PHOTO_STORE } from '../backdrop';
 import { DockSlots } from '../dock-prefs';
 import { memoryPhotoStore } from '../photo-store';
@@ -9,11 +9,13 @@ import { SettingsPage } from './settings.page';
 
 describe('Settings', () => {
   let say: ReturnType<typeof vi.fn>;
+  let unpair: ReturnType<typeof vi.fn>;
   beforeEach(() => {
     localStorage.clear();
     applyTheme('mint');
     say = vi.fn();
-    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: Session, useValue: { say, unpair: () => {} } }, { provide: PHOTO_STORE, useValue: memoryPhotoStore() }] });
+    unpair = vi.fn();
+    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: Session, useValue: { say, unpair, laptopName: () => 'LAPTOP' } }, { provide: PHOTO_STORE, useValue: memoryPhotoStore() }] });
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.documentElement.classList.remove('sheet-open'); });
 
@@ -57,5 +59,36 @@ describe('Settings', () => {
     expect(document.documentElement.dataset['theme']).toBe('mint');
     expect(localStorage.getItem('bg-v1')).toBeNull();
     expect(f.nativeElement.querySelector('.bgs .addp')).not.toBeNull();
+  });
+
+  it('shows the laptop name and address', async () => {
+    localStorage.setItem('pairing', '{"url":"ws://192.168.1.20:8787","token":"t"}');
+    const f = await open();
+    const text = f.nativeElement.textContent;
+    expect(text).toContain('Pairing');
+    expect(text).toContain('LAPTOP');
+    expect(text).toContain('192.168.1.20:8787');
+  });
+
+  it('shows a dash when the saved pairing cannot be read', async () => {
+    localStorage.setItem('pairing', 'garbage');
+    const f = await open();
+    expect(f.nativeElement.querySelector('.addr').textContent).toBe('—');
+  });
+
+  it('Re-pair opens the pair screen without forgetting the current pairing', async () => {
+    const nav = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const f = await open();
+    const b = [...f.nativeElement.querySelectorAll('button')].find((x) => (x as HTMLElement).textContent?.includes('Re-pair')) as HTMLButtonElement;
+    b.click();
+    expect(nav).toHaveBeenCalledWith('/pair?again=1');
+    expect(unpair).not.toHaveBeenCalled();
+  });
+
+  it('Unpair this laptop forgets the pairing', async () => {
+    const f = await open();
+    const b = [...f.nativeElement.querySelectorAll('button')].find((x) => (x as HTMLElement).textContent?.includes('Unpair this laptop')) as HTMLButtonElement;
+    b.click();
+    expect(unpair).toHaveBeenCalled();
   });
 });

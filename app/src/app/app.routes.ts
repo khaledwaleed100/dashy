@@ -4,9 +4,16 @@ import { Session } from './session';
 
 export const pairedGuard: CanMatchFn = () => inject(Session).paired() || inject(Router).createUrlTree(['/pair']);
 export const unpairedGuard: CanMatchFn = () => !inject(Session).paired() || inject(Router).createUrlTree(['/home']);
+/** /pair for new pairings; a paired user may open it only as /pair?again=1 (re-pair from Settings). */
+export const pairGuard: CanMatchFn = () => {
+  const router = inject(Router);
+  const nav = router.getCurrentNavigation();
+  const again = (nav?.finalUrl ?? nav?.extractedUrl)?.queryParams['again'] === '1';
+  return !inject(Session).paired() || again || router.createUrlTree(['/home']);
+};
 
 export const routes: Routes = [
-  { path: 'pair', canMatch: [unpairedGuard], loadComponent: () => import('./pages/pair.page').then((m) => m.PairPage) },
+  { path: 'pair', canMatch: [pairGuard], loadComponent: () => import('./pages/pair.page').then((m) => m.PairPage) },
   {
     path: '',
     canMatch: [pairedGuard],

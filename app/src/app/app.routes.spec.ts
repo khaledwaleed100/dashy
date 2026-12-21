@@ -12,7 +12,7 @@ function stubSession(paired: boolean) {
     clips: signal([]), track: signal(null), art: signal(null), lyrics: signal(null),
     send: () => Promise.resolve(null),
   };
-  return { paired: signal(paired), conn, error: signal(''), notice: signal(null), say: () => {}, run: () => Promise.resolve({ ok: false }), unpair: () => {}, pairFromText: () => false, pairWith: () => {} };
+  return { paired: signal(paired), laptopName: () => 'LAPTOP', conn, error: signal(''), notice: signal(null), say: () => {}, run: () => Promise.resolve({ ok: false }), unpair: () => {}, pairFromText: () => false, pairWith: () => {} };
 }
 
 async function open(paired: boolean) {
@@ -31,6 +31,12 @@ describe('routes', () => {
     const h = await open(true);
     await h.navigateByUrl('/pair');
     expect(TestBed.inject(Router).url).toBe('/home');
+  });
+
+  it('lets a paired visitor open /pair?again=1', async () => {
+    const h = await open(true);
+    await h.navigateByUrl('/pair?again=1');
+    expect(TestBed.inject(Router).url).toBe('/pair?again=1');
   });
 
   it('opens /home by default when paired', async () => {

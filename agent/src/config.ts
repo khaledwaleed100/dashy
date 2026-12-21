@@ -10,7 +10,7 @@ export function loadOrCreateConfig(dir: string): Config {
   if (existsSync(file)) {
     try {
       const c = JSON.parse(readFileSync(file, 'utf8'));
-      if (typeof c.token === 'string' && Number.isInteger(c.port)) return { token: c.token, port: c.port, ...(isBrowserId(c.browser) ? { browser: c.browser } : {}) };
+      if (typeof c.token === 'string' && Number.isInteger(c.port)) { const { browser, ...rest } = c; return { ...rest, ...(isBrowserId(browser) ? { browser } : {}) }; }
     } catch {}
   }
   const c: Config = { token: randomBytes(16).toString('hex'), port: 8787 };

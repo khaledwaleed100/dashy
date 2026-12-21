@@ -35,7 +35,7 @@ test('profileDir: chrome keeps chrome-profile; others get <id>-profile', () => {
   assert.equal(profileDir('/a', 'vivaldi'), join('/a', 'vivaldi-profile'));
 });
 
-function setup(opts: { saved?: BrowserId; found?: BrowserId[]; busyFor?: number } = {}) {
+function setup(opts: { saved?: BrowserId; found?: BrowserId[]; busyFor?: number; saveFails?: boolean; closeGate?: Promise<void>; cdp?: Cdp } = {}) {
   let t = 0;
   const log: string[] = [];
   const saved: BrowserId[] = [];
@@ -45,12 +45,12 @@ function setup(opts: { saved?: BrowserId; found?: BrowserId[]; busyFor?: number 
   const choice = createBrowserChoice({
     find: () => found,
     saved: () => opts.saved,
-    save: (id) => { saved.push(id); },
-    closeBrowser: async () => { log.push('close'); },
+    save: (id) => { if (opts.saveFails) throw new Error('ENOSPC: no space'); saved.push(id); },
+    closeBrowser: async () => { log.push('close'); await opts.closeGate; },
     portBusy: async () => { log.push('busy?'); return t < busyUntil; },
     now: () => t,
     sleep: async (ms) => { t += ms; },
-    connectBrowser: async (exe) => { launched.push(exe); return {} as Cdp; },
+    connectBrowser: async (exe) => { launched.push(exe); return opts.cdp ?? ({} as Cdp); },
     agentDir: '/agent',
   });
   return { choice, log, saved, launched, time: () => t };
@@ -117,6 +117,51 @@ test('dispatcher: yt.browsers and yt.setBrowser are routed and validated', async
   assert.deepEqual(list.map((b) => b.id), ['chrome', 'edge']);
   await d('yt.setBrowser', { browser: 'edge' });
   assert.equal(((await d('yt.browsers')) as { id: string; current: boolean }[]).find((b) => b.current)?.id, 'edge');
-  await assert.rejects(d('yt.setBrowser', { browser: 'firefox' }), /Pick a browser from the list\./);
+  await assert.rejects(d('yt.setBrowser', { browser: 'firefox' }), /That browser isn't installed on this laptop\./);
   await assert.rejects(d('yt.setBrowser'), /Pick a browser from the list\./);
+});
+
+test('while a switch is pending, connect(true) is refused and nothing launches; connect(false) is NOT_RUNNING', async () => {
+  let release!: () => void;
+  const s = setup({ closeGate: new Promise<void>((r) => { release = r; }) });
+  const sw = s.choice.setBrowser('edge', () => {});
+  await new Promise((r) => setImmediate(r));
+  await assert.rejects(s.choice.connect(true), /Switching browser… try again in a few seconds\./);
+  await assert.rejects(s.choice.connect(false), /NOT_RUNNING/);
+  assert.deepEqual(s.launched, []);
+  release();
+  await sw;
+  await s.choice.connect(true);
+  assert.deepEqual(s.launched, ['/x/edge.exe']);
+});
+
+test('in-flight command whose connection is dropped does not relaunch the old browser', async () => {
+  let release!: () => void;
+  let closed = false;
+  const cdp = { evaluate: async () => { if (closed) throw new Error('CDP_CLOSED'); return true; }, navigate: async () => {}, onClose: () => {}, close: () => {} } as unknown as Cdp;
+  const s = setup({ cdp, closeGate: new Promise<void>((r) => { release = r; }) });
+  const yt = createYouTube((l) => s.choice.connect(l), { choice: s.choice });
+  await yt.account(); // connects (one launch)
+  const sw = yt.setBrowser('edge');
+  closed = true;
+  await new Promise((r) => setImmediate(r));
+  await assert.rejects(yt.playPause(), /Switching browser/); // CDP_CLOSED retry would launch: refused instead
+  release(); await sw;
+  assert.deepEqual(s.launched, ['/x/chrome.exe']); // no second launch of the old browser
+});
+
+test('setBrowser calls run one at a time, in order', async () => {
+  const s = setup();
+  const a = s.choice.setBrowser('edge', () => {});
+  const b = s.choice.setBrowser('brave', () => {});
+  await Promise.all([a, b]);
+  assert.deepEqual(s.saved, ['edge', 'brave']);
+  assert.equal((await s.choice.browsers()).find((x) => x.current)?.id, 'brave');
+});
+
+test('save failing rolls back and hides the raw error', async () => {
+  const s = setup({ saveFails: true });
+  const orig = console.error; console.error = () => {};
+  try { await assert.rejects(s.choice.setBrowser('edge', () => {}), (e: Error) => e.message === "Couldn't save the browser choice."); } finally { console.error = orig; }
+  assert.equal((await s.choice.browsers()).find((x) => x.current)?.id, 'chrome');
 });

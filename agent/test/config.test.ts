@@ -25,3 +25,14 @@ test('config: browser is saved and loaded; an unknown browser value is ignored',
   saveConfig(dir, { ...a, browser: 'netscape' as never });
   assert.equal(loadOrCreateConfig(dir).browser, undefined);
 });
+
+test('config: unknown keys survive load and saveConfig', async () => {
+  const { saveConfig } = await import('../src/config.ts');
+  const { writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ token: 'a'.repeat(32), port: 9000, future: { x: 1 }, browser: 'edge' }));
+  const c = loadOrCreateConfig(dir) as Record<string, unknown>;
+  assert.deepEqual(c.future, { x: 1 });
+  saveConfig(dir, c as never);
+  assert.deepEqual((loadOrCreateConfig(dir) as Record<string, unknown>).future, { x: 1 });
+});

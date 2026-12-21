@@ -106,8 +106,9 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       }
       case 'yt.browsers': return yt().browsers();
       case 'yt.setBrowser': {
-        if (!isBrowserId(args?.browser)) throw new Error('Pick a browser from the list.');
-        return yt().setBrowser(args!.browser as never);
+        if (typeof args?.browser !== 'string') throw new Error('Pick a browser from the list.');
+        if (!isBrowserId(args.browser)) throw new Error("That browser isn't installed on this laptop.");
+        return yt().setBrowser(args.browser);
       }
       case 'yt.signin': return yt().signIn();
       case 'yt.account': return yt().account();

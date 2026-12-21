@@ -50,12 +50,42 @@ export function createBrowserChoice(o: {
   waitMs?: number;
 }): BrowserChoice {
   const { now = Date.now, sleep = (ms) => new Promise<void>((r) => setTimeout(r, ms)), waitMs = 5000 } = o;
+  // Worst case for one switch: closeBrowser (up to ~2 s) + the port wait (waitMs = 5 s) + a final portBusy probe (~0.8 s) = about 8-9 s.
   let chosen: BrowserId | undefined = o.saved();
+  let switching = false; // while true nothing may start a browser: it would be the OLD one coming back on the port
+  let chain: Promise<unknown> = Promise.resolve(); // switches run one after another, in request order
   // The saved browser if still installed, else Chrome, else Edge (what Dashy always did).
   const current = (found: FoundBrowser[]): FoundBrowser | undefined =>
     found.find((b) => b.id === chosen) ?? found.find((b) => b.id === 'chrome') ?? found.find((b) => b.id === 'edge');
+
+  async function doSwitch(id: BrowserId, drop: () => void): Promise<void> {
+    const found = o.find();
+    const target = found.find((b) => b.id === id);
+    if (!target) throw new Error("That browser isn't installed on this laptop.");
+    const old = current(found);
+    if (old?.id === id) return;
+    switching = true;
+    try {
+      drop();
+      await o.closeBrowser();
+      const deadline = now() + waitMs;
+      while (await o.portBusy()) {
+        if (now() >= deadline) throw new Error(`Close the Dashy window of ${old?.name ?? 'the old browser'} and try again.`);
+        await sleep(250);
+      }
+      const before = chosen;
+      chosen = id;
+      try { o.save(id); } catch (e) {
+        chosen = before;
+        console.error('could not save the browser choice:', e);
+        throw new Error("Couldn't save the browser choice.");
+      }
+    } finally { switching = false; }
+  }
+
   return {
     async connect(launch) {
+      if (switching) throw new Error(launch ? 'Switching browser… try again in a few seconds.' : 'NOT_RUNNING');
       const b = current(o.find());
       if (!b) throw new Error("Couldn't find Chrome or Edge on this laptop.");
       return o.connectBrowser(b.exe, profileDir(o.agentDir, b.id), launch);
@@ -64,21 +94,10 @@ export function createBrowserChoice(o: {
       const found = o.find(), cur = current(found);
       return found.map((b) => ({ id: b.id, name: b.name, current: b.id === cur?.id }));
     },
-    async setBrowser(id, drop) {
-      const found = o.find();
-      const target = found.find((b) => b.id === id);
-      if (!target) throw new Error("That browser isn't installed on this laptop.");
-      const old = current(found);
-      if (old?.id === id) return;
-      drop();
-      await o.closeBrowser();
-      const deadline = now() + waitMs;
-      while (await o.portBusy()) {
-        if (now() >= deadline) throw new Error(`Close the Dashy window of ${old?.name ?? 'the old browser'} and try again.`);
-        await sleep(250);
-      }
-      chosen = id;
-      o.save(id);
+    setBrowser(id, drop) {
+      const run = chain.then(() => doSwitch(id, drop));
+      chain = run.catch(() => {});
+      return run;
     },
   };
 }

@@ -39,7 +39,7 @@ try {
 if (!real) console.warn('Controls are simulated on this machine (not Windows, or FAKE=1).');
 const choice = createBrowserChoice({
   find: () => findBrowsers(existsSync, process.env), saved: () => config.browser,
-  save: (id) => { config.browser = id; saveConfig(agentDir, config); },
+  save: (id) => { const was = config.browser; config.browser = id; try { saveConfig(agentDir, config); } catch (e) { config.browser = was; throw e; } },
   closeBrowser: () => closeBrowser(), portBusy: () => portBusy(),
   connectBrowser: (exe, dir, launch) => connectBrowser(exe, dir, launch), agentDir,
 });

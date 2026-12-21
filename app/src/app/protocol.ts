@@ -34,3 +34,6 @@ export type YtBrowser = { id: string; name: string; current: boolean };
 
 /** One entry of `tasks.list`: every process of a program, grouped (cpu in %, mem in bytes). */
 export type TaskGroup = { name: string; count: number; cpu: number; mem: number; canEnd: boolean };
+
+/** One entry of `apps.list`: a program the laptop can open. */
+export type AppEntry = { id: string; name: string };

@@ -1,0 +1,81 @@
+import { Injectable, signal } from '@angular/core';
+
+export type QuickApp = { id: string; name: string };
+export const QUICK_MAX = 8;
+const KEY = 'quick-actions-v1';
+const ICONS_KEY = 'quick-icons-v1';
+
+/** Whatever is saved is untrusted: keep well-formed entries, drop duplicates, cut to 8, and fall back to empty. */
+export function loadQuick(storage: Storage = localStorage): QuickApp[] {
+  try {
+    const raw: unknown = JSON.parse(storage.getItem(KEY) ?? 'null');
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const out: QuickApp[] = [];
+    for (const e of raw) {
+      if (!e || typeof e !== 'object') continue;
+      const { id, name } = e as Record<string, unknown>;
+      if (typeof id !== 'string' || typeof name !== 'string' || seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, name });
+      if (out.length === QUICK_MAX) break;
+    }
+    return out;
+  } catch { return []; }
+}
+
+export function saveQuick(list: QuickApp[], storage: Storage = localStorage): boolean {
+  try { storage.setItem(KEY, JSON.stringify(list)); return true; } catch { return false; }
+}
+
+function loadIcons(storage: Storage = localStorage): Record<string, string | null> {
+  try {
+    const raw: unknown = JSON.parse(storage.getItem(ICONS_KEY) ?? 'null');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out: Record<string, string | null> = {};
+    for (const [k, v] of Object.entries(raw)) if (v === null || typeof v === 'string') out[k] = v;
+    return out;
+  } catch { return {}; }
+}
+
+export function moveItem<T>(list: T[], from: number, to: number): T[] {
+  const ok = (i: number) => Number.isInteger(i) && i >= 0 && i < list.length;
+  if (!ok(from) || !ok(to) || from === to) return list;
+  const out = [...list];
+  out.splice(to, 0, out.splice(from, 1)[0]);
+  return out;
+}
+
+export function batches<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/** The programs pinned to Home, and their icons, kept on the phone. */
+@Injectable({ providedIn: 'root' })
+export class QuickActions {
+  private readonly _items = signal<QuickApp[]>(loadQuick());
+  private readonly _icons = signal<Record<string, string | null>>(loadIcons());
+  readonly items = this._items.asReadonly();
+  readonly icons = this._icons.asReadonly();
+
+  add(app: QuickApp): 'ok' | 'duplicate' | 'full' {
+    const cur = this._items();
+    if (cur.some((a) => a.id === app.id)) return 'duplicate';
+    if (cur.length >= QUICK_MAX) return 'full';
+    this.set([...cur, { id: app.id, name: app.name }]);
+    return 'ok';
+  }
+
+  remove(id: string): void { this.set(this._items().filter((a) => a.id !== id)); }
+  move(from: number, to: number): void { this.set(moveItem(this._items(), from, to)); }
+
+  setIcons(map: Record<string, string | null>): void {
+    const next = { ...this._icons(), ...map };
+    this._icons.set(next);
+    try { localStorage.setItem(ICONS_KEY, JSON.stringify(next)); } catch { /* storage full: icons just aren't remembered */ }
+  }
+
+  private set(list: QuickApp[]): void { this._items.set(list); saveQuick(list); }
+}

@@ -69,3 +69,40 @@ test('parseClientMsg', () => {
   assert.equal(parseClientMsg('{"type":"x"}'), null);
   assert.equal(parseClientMsg('{"type":"hello","token":5}'), null);
 });
+
+test('ready carries the laptop name and version', async () => {
+  const s = await startServer({ ...opts, info: { name: 'LAPTOP', version: '0.1.0' } });
+  const c = await open(s.port);
+  c.ws.send(JSON.stringify({ type: 'hello', token: 'secret' }));
+  await wait(100);
+  assert.deepEqual(c.msgs[0], { type: 'ready', name: 'LAPTOP', version: '0.1.0' });
+  c.ws.close(); await s.close();
+});
+
+test('phones() counts logged-in phones only', async () => {
+  const s = await startServer(opts);
+  assert.equal(s.phones(), 0);
+  const bad = await open(s.port);
+  bad.ws.send(JSON.stringify({ type: 'hello', token: 'nope' }));
+  await bad.closed;
+  assert.equal(s.phones(), 0);
+  const c = await open(s.port);
+  c.ws.send(JSON.stringify({ type: 'hello', token: 'secret' }));
+  await wait(100);
+  assert.equal(s.phones(), 1);
+  c.ws.close(); await c.closed; await wait(50);
+  assert.equal(s.phones(), 0);
+  await s.close();
+});
+
+test('broadcast reaches every logged-in phone', async () => {
+  const s = await startServer(opts);
+  const a = await open(s.port); const b = await open(s.port); const idle = await open(s.port);
+  for (const c of [a, b]) c.ws.send(JSON.stringify({ type: 'hello', token: 'secret' }));
+  await wait(100);
+  s.broadcast({ type: 'clipDel', id: 77 });
+  await wait(50);
+  for (const c of [a, b]) assert.ok(c.msgs.some((m) => m.type === 'clipDel' && m.id === 77));
+  assert.equal(idle.msgs.length, 0);
+  a.ws.close(); b.ws.close(); idle.ws.close(); await s.close();
+});

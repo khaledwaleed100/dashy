@@ -1,4 +1,5 @@
-import { networkInterfaces } from 'node:os';
+import { readFileSync } from 'node:fs';
+import { hostname, networkInterfaces } from 'node:os';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
@@ -24,14 +25,19 @@ const { token, port } = loadOrCreateConfig(dirname(fileURLToPath(import.meta.url
 const ip = pickLanAddress(networkInterfaces());
 if (!ip) { console.error('No network connection found'); process.exit(1); }
 
+let version = '0.0.0';
+try { version = JSON.parse(readFileSync(dirname(fileURLToPath(import.meta.url)) + '/../package.json', 'utf8')).version || version; } catch { /* keep 0.0.0 */ }
+const info = { name: hostname(), version };
+
+let server: Awaited<ReturnType<typeof startServer>>;
 try {
   const real = process.platform === 'win32' && !process.env.FAKE;
 if (!real) console.warn('Controls are simulated on this machine (not Windows, or FAKE=1).');
 const win = real ? windowsBackend() : null;
 const fake = createFakeMedia();
 const fakeClip = createFakeClipboard();
-await startServer({
-  port, token,
+server = await startServer({
+  port, token, info,
   getStats: process.env.FAKE ? undefined : createCollector(),
   clipboard: win ? win.clipboard : fakeClip.source,
   clipFiles: win ? nodeClipFiles(CLIP_DIR) : fakeClip.files, // the server empties it at start
@@ -51,7 +57,7 @@ await startServer({
 const payload = pairingPayload(ip, port, token);
 console.log(await QRCode.toString(payload, { type: 'terminal', small: true }));
 console.log('Pairing code (scan the QR or paste this in the app):\n' + payload);
-const page = await startPairingPage(payload);
+const page = await startPairingPage(payload, 8788, () => ({ phones: server.phones() }));
 if (page) {
   console.log(`\nA bigger QR code is at ${page.url}`);
   if (!process.env.NO_BROWSER) openBrowser(page.url);

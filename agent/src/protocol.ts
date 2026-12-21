@@ -32,7 +32,7 @@ export type LyricLine = { t: number; text: string };
 export type Lyrics = { synced: boolean; lines: LyricLine[] };
 
 export type ServerMsg =
-  | { type: 'ready' }
+  | { type: 'ready'; name?: string; version?: string }
   | ({ type: 'stats' } & Stats)
   | { type: 'nowPlaying'; track: NowPlaying | null }
   | { type: 'art'; key: string; data: string | null }

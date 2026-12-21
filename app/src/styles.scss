@@ -191,3 +191,11 @@ html[data-nav="back"]::view-transition-new(root) { animation-name: vt-in-left; }
   .item-in, .item-out { animation: none; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* sign-in step card (YouTube tab) */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.steps li { display: flex; align-items: center; gap: var(--s3); min-height: var(--tap); }
+.steps .tick { width: 22px; text-align: center; color: var(--mint-text); font-weight: 700; }
+.spinner { width: 18px; height: 18px; margin: 0 2px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--mint); animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

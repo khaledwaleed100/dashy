@@ -1,7 +1,8 @@
-import { Component, effect, inject, signal, viewChild, type ElementRef } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked, viewChild, type ElementRef } from '@angular/core';
 import { Fader } from './fader';
+import { Sheet } from './sheet';
 import { fmtTime } from './playback';
-import type { QueueItem, YtResult, YtState } from './protocol';
+import type { QueueItem, YtAccount, YtBrowser, YtResult, YtState } from './protocol';
 import { ScrollFade } from './scroll-fade';
 import { Session } from './session';
 import { throttle } from './throttle';
@@ -9,7 +10,7 @@ import { ytInput } from './ytinput';
 
 @Component({
   selector: 'app-youtube',
-  imports: [Fader, ScrollFade],
+  imports: [Fader, ScrollFade, Sheet],
   template: `
     <form class="search" (submit)="$event.preventDefault(); go(q.value)">
       <input #q dir="auto" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search YouTube or paste a link" placeholder="Search YouTube or paste a link" />
@@ -79,15 +80,42 @@ import { ytInput } from './ytinput';
       <p class="hint">Search for a video or paste a link. It opens in Chrome on your laptop, and this screen becomes its remote.</p>
     }
 
-    <section class="account glass">
-      @if (signedIn() === true) {
-        <p><span class="dot"></span>Signed in to Google on your laptop</p>
+    <section class="account glass" aria-live="polite">
+      @if (waiting()) {
+        <ul class="steps">
+          <li class="done"><span class="tick" aria-hidden="true">✓</span>Sign-in page opened on your laptop</li>
+          <li><span class="spinner" aria-hidden="true"></span>Finish signing in there</li>
+        </ul>
+      } @else if (account()?.signedIn) {
+        <div class="who">
+          @if (avatar(); as src) { <img [src]="src" alt="" referrerpolicy="no-referrer" /> }
+          <p><strong>Signed in ✓</strong>@if (account()?.name; as n) { <small dir="auto">{{ n }}</small> }</p>
+        </div>
         <button class="btn ghost small" (click)="signin()">Switch account</button>
       } @else {
+        @if (timedOut()) {
+          <p class="hint">Didn't see a sign-in yet. Finish it on your laptop, then tap <em class="plain">Check again</em>.</p>
+          <button class="btn ghost" (click)="check()">Check again</button>
+        }
         <button class="btn ghost" (click)="signin()">Sign in with Google</button>
-        <p class="hint">Opens Google's sign-in page on your laptop. You type your password there; this app never sees it. You stay signed in, so Premium, history and recommendations work.</p>
+        @if (!timedOut()) {
+          <p class="hint">Opens Google's sign-in page on your laptop. You type your password there; this app never sees it. You stay signed in, so Premium, history and recommendations work.</p>
+        }
       }
-    </section>`,
+      @if (browsers(); as bl) {
+        <p class="plays">Plays in: <strong>{{ currentName() }}</strong><button class="link" (click)="browserOpen.set(true)">Change</button></p>
+      }
+    </section>
+
+    <app-sheet [(open)]="browserOpen" title="Browser">
+      <div class="brs" role="radiogroup" aria-label="Browser">
+        @for (b of browsers() ?? []; track b.id) {
+          <button class="rip" role="radio" [attr.aria-checked]="b.current" [class.on]="b.current" [disabled]="switching()" (click)="pick(b)"><i aria-hidden="true"></i>{{ b.name }}</button>
+        }
+      </div>
+      <p class="hint">Firefox can't be controlled this way, so it isn't listed.</p>
+      @if (changedTo(); as n) { <p class="hint">Opens in a separate Dashy window of <strong>{{ n }}</strong>. Sign in to Google there once.</p> }
+    </app-sheet>`,
   styles: `
     :host { display: block; }
     .search { display: grid; grid-template-columns: 1fr auto; gap: var(--gap); }
@@ -144,9 +172,16 @@ import { ytInput } from './ytinput';
     em { font-style: normal; font-size: 12px; color: var(--mint-text); border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; justify-self: start; }
     .hint { margin: var(--s3) 0 0; font-size: 14px; color: var(--dim); }
     .account { margin-top: var(--gap); padding: var(--card-pad); display: grid; gap: var(--s3); justify-items: start; }
-    .account p { margin: 0; display: flex; align-items: center; gap: var(--s2); }
+    .account p { margin: 0; }
     .account .btn:not(.small) { justify-self: stretch; } .account .small { width: auto; min-height: var(--tap); padding: 0 var(--s5); }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 8px var(--mint-glow); }`,
+    .who { display: flex; align-items: center; gap: var(--s3); } .who p { display: grid; } .who small { color: var(--dim); }
+    .who img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+    .plays { display: flex; align-items: center; gap: var(--s2); color: var(--dim); } .plays strong { color: var(--text); font-weight: 600; } .plays .link { min-height: var(--tap); padding: 0 var(--s3); }
+    .plain { font-style: normal; font-weight: 600; color: var(--text); border: 0; padding: 0; }
+    .brs { display: grid; } .brs button { display: flex; align-items: center; gap: var(--s3); min-height: 48px; padding: 0 var(--s3); background: none; border: 0; border-radius: 12px; color: var(--text); font: inherit; cursor: pointer; text-align: start; }
+    .brs i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--dim); box-sizing: border-box; }
+    .brs .on i { border-color: var(--mint); background: radial-gradient(var(--mint) 45%, transparent 50%); }
+    .brs button:focus-visible { outline: 2px solid var(--mint); outline-offset: -2px; }`,
 })
 export class YoutubeTab {
   private readonly session = inject(Session);
@@ -155,7 +190,15 @@ export class YoutubeTab {
   protected readonly Math = Math;
   protected readonly fmt = fmtTime;
   protected readonly state = signal<YtState | null>(null);
-  protected readonly signedIn = signal<boolean | null>(null);
+  protected readonly account = signal<YtAccount | null>(null);
+  protected readonly timedOut = signal(false);
+  protected readonly waiting = signal(false); // sign-in page opened, nothing pushed yet
+  protected readonly browsers = signal<YtBrowser[] | null>(null);
+  protected readonly browserOpen = signal(false);
+  protected readonly switching = signal(false);
+  protected readonly changedTo = signal('');
+  protected readonly avatar = computed(() => { const a = this.account()?.avatar; return a && /^https:\/\//i.test(a) ? a : null; });
+  protected readonly currentName = computed(() => this.browsers()?.find((b) => b.current)?.name ?? '');
   protected readonly results = signal<YtResult[]>([]);
   protected readonly upNext = signal<QueueItem[]>([]);
   protected readonly searching = signal(false);
@@ -175,7 +218,7 @@ export class YoutubeTab {
     effect((onCleanup) => {
       const c = this.conn();
       if (c.state() !== 'online') return;
-      let busy = false, n = 0;
+      let busy = false;
       const poll = async () => {
         if (busy) return;
         busy = true;
@@ -183,12 +226,22 @@ export class YoutubeTab {
           const s = (await c.send('yt.state')) as YtState | null;
           if (Date.now() >= this.holdUntil) this.state.set(s);
           this.upNext.set((await c.send('yt.queue')) as QueueItem[]);
-          if (n++ % 3 === 0) this.signedIn.set(((await c.send('yt.account')) as { signedIn: boolean }).signedIn);
         } catch { /* quiet: the connection banner already tells the story */ } finally { busy = false; }
       };
       void poll();
       const id = setInterval(poll, 1000);
       onCleanup(() => clearInterval(id));
+    });
+    // The laptop pushes the sign-in result. A push that came while this page was closed is still in the signal.
+    effect(() => {
+      const p = this.conn().ytAccount();
+      if (!p) return;
+      untracked(() => { this.account.set(p.account); this.timedOut.set(p.timedOut && !p.account.signedIn); this.waiting.set(false); });
+    });
+    // Read the account and browser list once when the page opens, and again when the connection comes back.
+    effect(() => {
+      if (this.conn().state() !== 'online') return;
+      untracked(() => { void this.readAccount(true); void this.readBrowsers(); });
     });
   }
 
@@ -242,11 +295,42 @@ export class YoutubeTab {
     this.sendVolume(level);
   }
 
-  protected signin(): void { void this.cmd('yt.signin', undefined, 'Sign-in page opened on your laptop'); }
+  protected async signin(): Promise<void> {
+    const r = await this.cmd('yt.signin');
+    if (r.ok) { this.waiting.set(true); this.timedOut.set(false); }
+  }
 
-  protected async cmd(name: string, args?: Record<string, unknown>, okText?: string): Promise<{ ok: boolean; data?: unknown }> {
+  private async readAccount(initial = false): Promise<boolean> {
     try {
-      const data = await this.conn().send(name, args);
+      const a = (await this.conn().send('yt.account')) as YtAccount;
+      if (initial && this.conn().ytAccount()) return true; // a push already told us more recently
+      this.account.set(a);
+      if (a.signedIn) { this.timedOut.set(false); this.waiting.set(false); }
+      return true;
+    } catch { return false; }
+  }
+
+  protected async check(): Promise<void> {
+    if (!(await this.readAccount())) this.session.say("Couldn't check yet. Try again.", true);
+  }
+
+  private async readBrowsers(): Promise<void> {
+    try { this.browsers.set((await this.conn().send('yt.browsers')) as YtBrowser[]); } catch { /* hide the row quietly */ }
+  }
+
+  protected async pick(b: YtBrowser): Promise<void> {
+    if (b.current || this.switching()) return;
+    this.switching.set(true); this.changedTo.set('');
+    const r = await this.cmd('yt.setBrowser', { browser: b.id }, undefined, 15_000);
+    this.switching.set(false);
+    if (!r.ok) return; // the error is on screen; the old choice stays selected
+    this.browsers.update((l) => l && l.map((x) => ({ ...x, current: x.id === b.id })));
+    this.changedTo.set(b.name);
+  }
+
+  protected async cmd(name: string, args?: Record<string, unknown>, okText?: string, timeoutMs?: number): Promise<{ ok: boolean; data?: unknown }> {
+    try {
+      const data = await this.conn().send(name, args, timeoutMs);
       if (okText) this.session.say(okText, false);
       return { ok: true, data };
     } catch (e) {

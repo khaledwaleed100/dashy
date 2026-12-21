@@ -167,6 +167,14 @@ describe('Connection', () => {
       s.recv({ type: 'clipDel', id: 2 });
       expect(c.clips().map((i) => i.id)).toEqual([3, 1]);
     });
+    it('stores a pushed ytAccount and clears it on disconnect', () => {
+      const { c, s } = online();
+      expect(c.ytAccount()).toBeNull();
+      s.recv({ type: 'ytAccount', account: { signedIn: true, avatar: null, name: 'Sam' }, timedOut: false });
+      expect(c.ytAccount()).toEqual({ account: { signedIn: true, avatar: null, name: 'Sam' }, timedOut: false });
+      c.disconnect();
+      expect(c.ytAccount()).toBeNull();
+    });
     it('malformed clipboard messages are ignored', () => {
       const { c, s } = online();
       s.recv({ type: 'clipList', items: 'nope' }); s.recv({ type: 'clipAdd' }); s.recv({ type: 'clipDel', id: 'x' });

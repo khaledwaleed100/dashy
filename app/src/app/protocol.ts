@@ -29,3 +29,8 @@ export type ClipItem = { id: number; at: number; from: 'laptop' | 'phone' } & ({
 
 /** First message after a good login. Older agents send neither field. */
 export interface ReadyMsg { type: 'ready'; name?: string; version?: string }
+
+/** Reply of `yt.account`, and the account inside the pushed `ytAccount` message. */
+export type YtAccount = { signedIn: boolean; avatar: string | null; name: string | null };
+/** One entry of `yt.browsers`. */
+export type YtBrowser = { id: string; name: string; current: boolean };

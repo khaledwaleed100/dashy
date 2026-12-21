@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import type { ArtState, ClipItem, LyricsState, NowPlaying, Pairing, Stats, TrackState } from './protocol';
+import type { ArtState, ClipItem, LyricsState, NowPlaying, Pairing, Stats, TrackState, YtAccount } from './protocol';
 
 export type ConnState = 'idle' | 'connecting' | 'online' | 'reconnecting';
 
@@ -13,6 +13,7 @@ export class Connection {
   readonly lyrics = signal<LyricsState | null>(null);
   readonly clips = signal<ClipItem[]>([]); // newest first
   readonly history = signal<Stats[]>([]); // last 60 s, for sparklines
+  readonly ytAccount = signal<{ account: YtAccount; timedOut: boolean } | null>(null); // last sign-in result pushed by the laptop
   readonly laptopName = signal<string | null>(null); // from the laptop's ready message; null for older agents
   readonly badCode = signal(false); // the laptop refused our code (1008 unauthorized) before ready; reconnecting stops
   readonly offlineSince = signal(Date.now()); // when the link was last lost, for the "can't reach your laptop" notice
@@ -56,6 +57,7 @@ export class Connection {
     this.state.set('connecting');
     this.badCode.set(false);
     this.laptopName.set(null);
+    this.ytAccount.set(null);
     this.offlineSince.set(Date.now());
     this.open();
     // a dead Wi-Fi link often never closes the socket: notice the silence ourselves
@@ -79,6 +81,7 @@ export class Connection {
   disconnect(): void {
     this.pairing = null;
     this.laptopName.set(null);
+    this.ytAccount.set(null);
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     if (this.watchdog) clearInterval(this.watchdog);
@@ -97,7 +100,7 @@ export class Connection {
     this.ws = ws;
     ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token }));
     ws.onmessage = (e) => {
-      let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines']; name?: string; version?: string } & Partial<Stats>;
+      let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines']; name?: string; version?: string; account?: YtAccount; timedOut?: boolean } & Partial<Stats>;
       this.lastMsg = Date.now();
       try { m = JSON.parse(e.data as string); } catch { return; }
       if (m?.type === 'ready') {
@@ -123,6 +126,8 @@ export class Connection {
         this.clips.update((l) => [it, ...l.filter((x) => x.id !== it.id)]);
       } else if (m?.type === 'clipDel' && typeof m.id === 'number') {
         this.clips.update((l) => l.filter((x) => x.id !== m.id));
+      } else if (m?.type === 'ytAccount' && m.account && typeof m.account.signedIn === 'boolean') {
+        this.ytAccount.set({ account: m.account, timedOut: !!m.timedOut });
       } else if (m?.type === 'stats') {
         this.stats.set(m as Stats);
         this.history.update((h) => [...h.slice(-59), m as Stats]);

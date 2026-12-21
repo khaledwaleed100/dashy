@@ -9,7 +9,7 @@ import { Session } from './session';
 function stubSession(paired: boolean) {
   const conn = {
     stats: signal(null), history: signal([]), state: signal('online'), offlineSince: signal(0),
-    clips: signal([]), track: signal(null), art: signal(null), lyrics: signal(null),
+    clips: signal([]), ytAccount: signal(null), track: signal(null), art: signal(null), lyrics: signal(null),
     send: () => Promise.resolve(null),
   };
   return { paired: signal(paired), laptopName: () => 'LAPTOP', conn, error: signal(''), notice: signal(null), say: () => {}, run: () => Promise.resolve({ ok: false }), unpair: () => {}, pairFromText: () => false, pairWith: () => {} };

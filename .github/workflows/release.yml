@@ -80,7 +80,10 @@ jobs:
       - name: Publish the release
         if: github.event_name != 'workflow_dispatch' || inputs.publish
         run: |
-          gh release create "$TAG" dashy.apk dashy-windows.zip --target "$GITHUB_SHA" --title "Dashy $TAG" --notes "$(cat <<'NOTES'
+          # A tag with a hyphen (v0.5.0-beta.1) is a test build: publish it as a pre-release.
+          PRE=""; HEAD=""
+          case "$TAG" in *-*) PRE="--prerelease"; HEAD="**Test build (pre-release)**"$'\n\n';; esac
+          gh release create "$TAG" dashy.apk dashy-windows.zip --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
           **Install in 3 steps**
           1. Phone: download `dashy.apk` and install it (allow "Install unknown apps" if asked).
           2. Laptop: download `dashy-windows.zip`, unzip it, double-click **Start Dashy.bat**.

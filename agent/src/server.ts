@@ -1,17 +1,17 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { fakeStats } from './fakeStats.ts';
-import { createClipboardHub, noClipboard, type ClipboardHub, type ClipSource } from './clipboard.ts';
+import { createClipboardHub, memoryClipFiles, noClipboard, type ClipboardHub, type ClipFiles, type ClipSource } from './clipboard.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
 import { createLyricsFetcher } from './lyrics.ts';
 import { createMediaHub, noMedia, type MediaSource } from './mediaHub.ts';
 import { parseClientMsg, type Cmd, type CmdArgs, type Lyrics, type NowPlaying, type ServerMsg, type Stats } from './protocol.ts';
 
-export type ServerOpts = { port: number; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; timeouts?: { normalMs?: number; slowMs?: number }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown> };
+export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown> };
 
 const SLOW_COMMANDS = new Set(['pc.boost']); // trimming every app's memory takes many seconds on a real laptop
 const MAX_AUTHED_MESSAGE = 16_000_000; // clipboard pictures; before login only 4 KB is accepted
 
-export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void> }> {
+export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; broadcast(m: ServerMsg): void }> {
   const { token, intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
   const { normalMs = 5000, slowMs = 35_000 } = o.timeouts ?? {};
   return new Promise((resolve, reject) => {
@@ -20,7 +20,9 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     const send = (ws: WebSocket, m: ServerMsg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
 
     const hub = createMediaHub({ source: media, lyrics, emit: (m) => authed.forEach((ws) => send(ws, m)) });
-    const clip = createClipboardHub({ source: clipboard, emit: (m) => authed.forEach((ws) => send(ws, m)) });
+    const clipFiles = o.clipFiles ?? memoryClipFiles().files; // picture files; in memory unless the laptop provides a temp folder
+    clipFiles.clearAll().catch((e) => console.error('clipboard clean-up failed:', (e as Error).message)); // pictures left from an earlier run
+    const clip = createClipboardHub({ source: clipboard, files: clipFiles, emit: (m) => authed.forEach((ws) => send(ws, m)), readTimeoutMs: o.clipReadTimeoutMs, log: (m) => console.warn(`[${new Date().toLocaleTimeString()}] ${m}`) });
     const dispatch = o.dispatchFor ? o.dispatchFor(clip) : (o.dispatch ?? createDispatcher(fakeControls(), { clipboard: clip }));
     let clipBusy = false;
     const clipTick = setInterval(async () => {
@@ -74,7 +76,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         if (msg?.type !== 'hello' || msg.token !== token) return ws.close(1008, 'unauthorized');
         clearTimeout(timer);
         authed.add(ws);
-        send(ws, { type: 'ready' });
+        send(ws, { type: 'ready', ...(o.info ? { name: o.info.name, version: o.info.version } : {}) });
         hub.snapshot().forEach((m) => send(ws, m)); // late joiners get the current song at once
         send(ws, clip.snapshot());
       });
@@ -82,6 +84,8 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     wss.on('listening', () =>
       resolve({
         port: (wss.address() as { port: number }).port,
+        phones: () => authed.size,
+        broadcast: (m: ServerMsg) => authed.forEach((ws) => send(ws, m)),
         close: () => new Promise<void>((r) => {
           clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick);
           wss.clients.forEach((c) => c.terminate());

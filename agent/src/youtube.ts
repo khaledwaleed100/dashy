@@ -1,5 +1,6 @@
+import type { BrowserChoice, BrowserId } from './browsers.ts';
 import type { Cdp } from './cdp.ts';
-import type { YtResult, YtState } from './protocol.ts';
+import type { YtAccount, YtResult, YtState } from './protocol.ts';
 import { createQueue, type QueueItem } from './ytQueue.ts';
 import { ACCOUNT_JS, SIGNIN_URL, clickJs, jumpJs, FULLSCREEN_JS, PLAY_PAUSE_JS, searchJs, searchUrl, seekJs, STATE_JS, volumeJs, watchUrl } from './youtubeScripts.ts';
 
@@ -19,14 +20,17 @@ export interface YouTube {
   queueRemove(videoId: string): Promise<void>;
   queueClear(): Promise<void>;
   signIn(): Promise<void>;
-  account(): Promise<{ signedIn: boolean }>;
+  account(): Promise<YtAccount>;
+  browsers(): Promise<{ id: BrowserId; name: string; current: boolean }[]>;
+  setBrowser(id: BrowserId): Promise<void>;
 }
 
 const notRunning = <T>(v: T) => (e: Error) => { if (e.message === 'NOT_RUNNING') return v; throw e; };
+const SIGNED_OUT: YtAccount = { signedIn: false, avatar: null, name: null };
 const NOTHING = 'Nothing is playing on the laptop.';
 
-export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number; watchMs?: number } = {}): YouTube {
-  const { pollMs = 400, searchTimeoutMs = 8000, watchMs = 700 } = opts;
+export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number; watchMs?: number; choice?: BrowserChoice; onAccount?: (a: YtAccount, timedOut: boolean) => void; signInPollMs?: number; signInTimeoutMs?: number; avatarGraceMs?: number } = {}): YouTube {
+  const { pollMs = 400, searchTimeoutMs = 8000, watchMs = 700, signInPollMs = 1000, signInTimeoutMs = 300_000, avatarGraceMs = 4000 } = opts;
   const q = createQueue();
   let watcher: ReturnType<typeof setInterval> | null = null;
   let advancedFrom = ''; // the video we already moved on from, so one ending never advances twice
@@ -63,6 +67,50 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
       }
     }
   }
+  // never launches a browser; "not running" counts as signed out
+  // onYt=false means "not on a YouTube page" (Google redirect/chooser pages, YouTube still loading): signedIn is unknown there
+  const readRaw = async (): Promise<{ a: YtAccount; onYt: boolean }> => {
+    const r = await use((c) => c.evaluate<(Partial<YtAccount> & { onYt?: boolean }) | null | undefined>(ACCOUNT_JS), false).catch(notRunning(null));
+    if (!r || typeof r !== 'object') return { a: { ...SIGNED_OUT }, onYt: true };
+    return { a: { signedIn: r.signedIn === true, avatar: typeof r.avatar === 'string' ? r.avatar : null, name: typeof r.name === 'string' ? r.name : null }, onYt: r.onYt !== false };
+  };
+  const readAccount = async (): Promise<YtAccount> => (await readRaw()).a;
+  // baseline for a watch: off-YouTube or unreadable counts as signed out
+  const readBaseline = async (): Promise<YtAccount> => { try { const r = await readRaw(); return r.onYt ? r.a : { ...SIGNED_OUT }; } catch { return { ...SIGNED_OUT }; } };
+  let deadline = 0;
+  let signInWatch: ReturnType<typeof setInterval> | null = null;
+  const watchSignIn = async (first: YtAccount | null) => {
+    deadline = Date.now() + signInTimeoutMs;
+    if (signInWatch) return;
+    const base = first ?? await readBaseline(); // re-entry whose earlier watch already finished: take a fresh baseline
+    if (signInWatch) return;
+    let busy = false;
+    let seenAt = 0; // when signed-in first showed without a picture
+    let sawOut = false; // a signed-out state (e.g. the account chooser) was seen during this watch
+    const timer = signInWatch = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        let a = { ...SIGNED_OUT };
+        let onYt = false; // unknown until read
+        try { ({ a, onYt } = await readRaw()); } catch { /* keep trying until the timeout */ }
+        if (signInWatch !== timer) return;
+        if (a.signedIn && !a.avatar) { // the picture can render a moment after the flag: give it a few ticks
+          seenAt ||= Date.now();
+          if (Date.now() - seenAt < avatarGraceMs) return;
+        }
+        if (onYt && !a.signedIn) sawOut = true; // off-YouTube pages are unknown, not signed out
+        // already signed in when the watch began (Switch account): the old account doesn't count as success
+        const changed = (n: string | null, o: string | null) => n !== null && n !== o;
+        const qualifies = onYt && a.signedIn && (!base.signedIn || sawOut || changed(a.avatar, base.avatar) || changed(a.name, base.name)); // (name is always null today, so that part is dormant)
+        const timedOut = !qualifies && Date.now() >= deadline;
+        if (!qualifies && !timedOut) return;
+        clearInterval(timer); signInWatch = null;
+        opts.onAccount?.(a, timedOut);
+      } finally { busy = false; }
+    }, signInPollMs);
+    timer.unref?.();
+  };
   const ok = async (js: string, fail: string, gesture = false) => {
     if (!(await use((c) => c.evaluate<boolean>(js, gesture)))) throw new Error(fail);
   };
@@ -99,8 +147,18 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
     queueRemove: async (id) => { q.remove(id); },
     queueClear: async () => { q.clear(); },
     jump: (id) => ok(jumpJs(id), "Couldn't jump to that video."),
-    signIn: () => use((c) => c.navigate(SIGNIN_URL)),
-    account: async () => ({ signedIn: (await use((c) => c.evaluate<boolean | undefined>(ACCOUNT_JS), false).catch(notRunning(false))) === true }),
+    signIn: async () => {
+      // a fresh watch first notes who is signed in now (never launching a browser); a re-entry only re-navigates
+      const base = signInWatch ? null : await readBaseline();
+      await use((c) => c.navigate(SIGNIN_URL));
+      await watchSignIn(base);
+    },
+    account: readAccount,
+    browsers: async () => opts.choice?.browsers() ?? [],
+    setBrowser: async (id) => {
+      if (!opts.choice) throw new Error('Choosing a browser is not available on this laptop.');
+      await opts.choice.setBrowser(id, () => { const c = cdp; cdp = null; try { c?.close(); } catch { /* already closed */ } });
+    },
     prev: () => ok(clickJs('.ytp-prev-button'), "There's no previous video here."),
   };
 }

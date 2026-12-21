@@ -13,16 +13,27 @@ main{max-width:460px;padding:32px;text-align:center}h1{margin:0 0 8px;font-size:
 .qr{width:min(78vw,340px);margin:24px auto;border-radius:20px;overflow:hidden;box-shadow:0 0 60px #2dffb255}.qr svg{display:block;width:100%;height:auto}
 details{color:#85a196;text-align:left}code{display:block;margin-top:8px;padding:12px;border-radius:12px;background:#0b1a14;color:#e8fff6;word-break:break-all;user-select:all}</style></head>
 <body><main><h1>Pair your phone</h1><p>Both devices must be on the same Wi‑Fi.</p>
+<p id="live" aria-live="polite" style="color:#85a196">Waiting for your phone…</p>
 <div class="qr">${svg}</div>
 <ol><li>Open the Dashy app on your phone.</li><li>Tap <b>Scan QR code</b> and point it at this screen.</li><li>Done. You can close this tab; Dashy keeps running in the other window.</li></ol>
-<details><summary>Can't scan? Paste this code instead</summary><code>${esc(payload)}</code></details></main></body></html>`;
+<details><summary>Can't scan? Paste this code instead</summary><code>${esc(payload)}</code></details></main>
+<script>
+(function(){var el=document.getElementById('live'),done=false;
+function tick(){if(done)return;fetch('/status',{cache:'no-store'}).then(function(r){return r.json()}).then(function(s){
+if(s&&s.phones>0){done=true;el.textContent='Phone connected \u2713 \u2014 you can close this tab';el.style.color='#2dffb2';}}).catch(function(){});}
+setInterval(tick,1000);tick();})();
+</script></body></html>`;
 }
 
 // Loopback only: the page shows the pairing token, so nothing else on the network may fetch it.
 // Returns null if the port is taken (the console still prints the code).
-export function startPairingPage(payload: string, port = 8788): Promise<{ url: string; close(): Promise<void> } | null> {
+export function startPairingPage(payload: string, port = 8788, status: () => { phones: number } = () => ({ phones: 0 })): Promise<{ url: string; close(): Promise<void> } | null> {
   return new Promise((resolve) => {
     const server = createServer(async (req, res) => {
+      if (req.url === '/status') {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ phones: status().phones }));
+        return;
+      }
       if (req.url !== '/') { res.writeHead(404).end('Not found'); return; }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(await pairingHtml(payload));
     });

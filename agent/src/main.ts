@@ -1,8 +1,11 @@
-import { networkInterfaces } from 'node:os';
+import { readFileSync } from 'node:fs';
+import { hostname, networkInterfaces } from 'node:os';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
-import { loadOrCreateConfig } from './config.ts';
+import { existsSync } from 'node:fs';
+import { loadOrCreateConfig, saveConfig } from './config.ts';
+import { createBrowserChoice, findBrowsers } from './browsers.ts';
 import { pairingPayload, pickLanAddress } from './network.ts';
 import { startServer } from './server.ts';
 import { openBrowser, startPairingPage } from './pairingPage.ts';
@@ -10,36 +13,54 @@ import { createCollector } from './collect.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
 import { createFakeClipboard } from './clipboard.ts';
 import { createFakeMedia, fakeLyrics } from './fakeMedia.ts';
-import { windowsBackend } from './windows.ts';
-import { connectChrome } from './chrome.ts';
+import { CLIP_DIR, windowsBackend } from './windows.ts';
+import { nodeClipFiles } from './clipFiles.ts';
+import { closeBrowser, connectBrowser, portBusy } from './chrome.ts';
 import { fakeYouTube } from './fakeYouTube.ts';
 import { createYouTube } from './youtube.ts';
+import type { ServerMsg } from './protocol.ts';
 
 // One stray error must never take the whole agent down: log it in this window and keep serving.
 process.on('uncaughtException', (e) => console.error(`[${new Date().toLocaleTimeString()}] unexpected error:`, e));
 process.on('unhandledRejection', (e) => console.error(`[${new Date().toLocaleTimeString()}] unexpected error:`, e));
 
-const { token, port } = loadOrCreateConfig(dirname(fileURLToPath(import.meta.url)) + '/..');
+const agentDir = dirname(fileURLToPath(import.meta.url)) + '/..';
+const config = loadOrCreateConfig(agentDir);
+const { token, port } = config;
 const ip = pickLanAddress(networkInterfaces());
 if (!ip) { console.error('No network connection found'); process.exit(1); }
 
+let version = '0.0.0';
+try { version = JSON.parse(readFileSync(dirname(fileURLToPath(import.meta.url)) + '/../package.json', 'utf8')).version || version; } catch { /* keep 0.0.0 */ }
+const info = { name: hostname(), version };
+
+let push: (m: ServerMsg) => void = () => {};
+let server: Awaited<ReturnType<typeof startServer>>;
 try {
   const real = process.platform === 'win32' && !process.env.FAKE;
 if (!real) console.warn('Controls are simulated on this machine (not Windows, or FAKE=1).');
+const choice = createBrowserChoice({
+  find: () => findBrowsers(existsSync, process.env), saved: () => config.browser,
+  save: (id) => { const was = config.browser; config.browser = id; try { saveConfig(agentDir, config); } catch (e) { config.browser = was; throw e; } },
+  closeBrowser: () => closeBrowser(), portBusy: () => portBusy(),
+  connectBrowser: (exe, dir, launch) => connectBrowser(exe, dir, launch), agentDir,
+});
 const win = real ? windowsBackend() : null;
 const fake = createFakeMedia();
 const fakeClip = createFakeClipboard();
-await startServer({
-  port, token,
+server = await startServer({
+  port, token, info,
   getStats: process.env.FAKE ? undefined : createCollector(),
   clipboard: win ? win.clipboard : fakeClip.source,
+  clipFiles: win ? nodeClipFiles(CLIP_DIR) : fakeClip.files, // the server empties it at start
   dispatchFor: (clipboard) => createDispatcher(win ? win.controls : fakeControls(fake.control, fake.pick), {
-    youtube: win ? createYouTube((launch) => connectChrome(dirname(fileURLToPath(import.meta.url)) + '/../chrome-profile', launch)) : fakeYouTube(),
+    youtube: win ? createYouTube((launch) => choice.connect(launch), { choice, onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }) : fakeYouTube({ onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }),
     clipboard,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async (t) => fakeLyrics(t),
 });
+push = (m) => server.broadcast(m);
 } catch (e) {
   console.error((e as Error).message === 'PORT_IN_USE'
     ? `Port ${port} is already in use — is the agent already running?`
@@ -49,7 +70,7 @@ await startServer({
 const payload = pairingPayload(ip, port, token);
 console.log(await QRCode.toString(payload, { type: 'terminal', small: true }));
 console.log('Pairing code (scan the QR or paste this in the app):\n' + payload);
-const page = await startPairingPage(payload);
+const page = await startPairingPage(payload, 8788, () => ({ phones: server.phones() }));
 if (page) {
   console.log(`\nA bigger QR code is at ${page.url}`);
   if (!process.env.NO_BROWSER) openBrowser(page.url);

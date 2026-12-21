@@ -23,3 +23,18 @@ test('pairing page server: serves the page on loopback only, 404 elsewhere, null
   assert.equal(await startPairingPage(payload, port), null);
   await a!.close();
 });
+
+test('pairing page /status returns the phone count; the page polls it', async () => {
+  const p = await startPairingPage(payload, 0, () => ({ phones: 2 }));
+  assert.ok(p);
+  const r = await fetch(new URL('status', p!.url));
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type')!, /application\/json/);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await r.json(), { phones: 2 });
+  const html = await (await fetch(p!.url)).text();
+  assert.ok(html.includes('/status'));
+  assert.ok(html.includes('Waiting for your phone'));
+  assert.ok(html.includes('Phone connected'));
+  await p!.close();
+});

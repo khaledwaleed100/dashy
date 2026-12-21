@@ -136,30 +136,81 @@ test('dispatcher: yt commands validate input and need a YouTube backend', async 
 
 import { ACCOUNT_JS, SIGNIN_URL } from '../src/youtubeScripts.ts';
 
-test('ACCOUNT_JS: reads the page\'s logged-in flag; anything else counts as signed out', () => {
-  const { document } = parseHTML('<html></html>');
-  assert.equal(run(ACCOUNT_JS, document, { yt: { config_: { LOGGED_IN: true } } }, {}), true);
-  assert.equal(run(ACCOUNT_JS, document, { yt: { config_: { LOGGED_IN: false } } }, {}), false);
-  assert.equal(run(ACCOUNT_JS, document, {}, {}), false);
+test('ACCOUNT_JS: signed-in flag plus avatar; name null when not on the page', () => {
+  const { document } = parseHTML('<html><body><button id="avatar-btn"><img src="https://yt3.ggpht.com/a.jpg"></button></body></html>');
+  const on = { yt: { config_: { LOGGED_IN: true } } };
+  assert.deepEqual(run(ACCOUNT_JS, document, on, {}), { signedIn: true, avatar: 'https://yt3.ggpht.com/a.jpg', name: null, onYt: true });
+  assert.deepEqual(run(ACCOUNT_JS, document, { yt: { config_: { LOGGED_IN: false } } }, {}), { signedIn: false, avatar: null, name: null, onYt: true });
+  assert.deepEqual(run(ACCOUNT_JS, document, {}, {}), { signedIn: false, avatar: null, name: null, onYt: false });
+  const bare = parseHTML('<html><body></body></html>').document;
+  assert.deepEqual(run(ACCOUNT_JS, bare, on, {}), { signedIn: true, avatar: null, name: null, onYt: true });
+  const http = parseHTML('<html><body><button id="avatar-btn"><img src="http://x/a.jpg"></button></body></html>').document;
+  assert.equal(run(ACCOUNT_JS, http, on, {}).avatar, null);
 });
 
 test('sign in: opens Google\'s sign-in page and returns to YouTube; account() reports the state', async () => {
   assert.match(SIGNIN_URL, /^https:\/\/accounts\.google\.com\/.*service=youtube/);
   assert.match(decodeURIComponent(SIGNIN_URL), /continue=https:\/\/www\.youtube\.com\//);
-  const cdp = fakeCdp(() => true);
-  const yt = createYouTube(async () => cdp);
+  const me = { signedIn: true, avatar: null, name: null };
+  const cdp = fakeCdp(() => me);
+  const yt = createYouTube(async () => cdp, { signInPollMs: 1000 });
   await yt.signIn();
-  assert.equal(cdp.log[0], `nav ${SIGNIN_URL}`);
-  assert.deepEqual(await yt.account(), { signedIn: true });
-  assert.deepEqual(await createYouTube(async () => fakeCdp(() => undefined)).account(), { signedIn: false });
+  assert.ok(cdp.log.includes(`nav ${SIGNIN_URL}`)); // after the baseline read
+  assert.deepEqual(await yt.account(), me);
+  assert.deepEqual(await createYouTube(async () => fakeCdp(() => undefined)).account(), { signedIn: false, avatar: null, name: null });
+});
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test('signIn: pushes the account once as soon as sign-in is seen', async () => {
+  let checks = 0;
+  const launches: boolean[] = [];
+  const cdp = fakeCdp((e) => (e.includes('LOGGED_IN') ? (++checks >= 3 ? { signedIn: true, avatar: 'https://a/x.png', name: null } : { signedIn: false, avatar: null, name: null }) : null));
+  const pushed: any[] = [];
+  const yt = createYouTube(async (l) => { launches.push(l); return cdp; }, { signInPollMs: 5, signInTimeoutMs: 5000, avatarGraceMs: 0, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn();
+  await sleep(150);
+  assert.deepEqual(pushed, [[{ signedIn: true, avatar: 'https://a/x.png', name: null }, false]]);
+  assert.deepEqual(launches, [false]); // the baseline read connects without launching; navigation and polls reuse that connection
+});
+
+test('signIn: after the timeout pushes the latest state with timedOut', async () => {
+  const cdp = fakeCdp(() => ({ signedIn: false, avatar: null, name: null }));
+  const pushed: any[] = [];
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 40, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn();
+  await sleep(200);
+  assert.deepEqual(pushed, [[{ signedIn: false, avatar: null, name: null }, true]]);
+});
+
+test('signIn: a browser that closes mid-watch is never relaunched; polling continues until the timeout', async () => {
+  const launches: boolean[] = [];
+  const dead: Cdp = { evaluate: async () => { throw new Error('CDP_CLOSED'); }, navigate: async () => {}, onClose() {}, close() {} };
+  const pushed: any[] = [];
+  const yt = createYouTube(async (l) => { launches.push(l); if (l) return dead; throw new Error('NOT_RUNNING'); },
+    { signInPollMs: 5, signInTimeoutMs: 40, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn();
+  await sleep(200);
+  assert.deepEqual(pushed, [[{ signedIn: false, avatar: null, name: null }, true]]);
+  assert.equal(launches.filter(Boolean).length, 1);
+});
+
+test('a second signIn while watching does not start a second watcher', async () => {
+  const cdp = fakeCdp(() => ({ signedIn: false, avatar: null, name: null }));
+  const pushed: any[] = [];
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 60, onAccount: (a, t) => pushed.push(t) });
+  await yt.signIn(); await yt.signIn();
+  assert.equal(cdp.log.filter((l) => l === `nav ${SIGNIN_URL}`).length, 2);
+  await sleep(250);
+  assert.deepEqual(pushed, [true]); // one watcher, one timeout push
 });
 
 test('dispatcher: yt.signin and yt.account are routed', async () => {
   const calls: string[] = [];
-  const yt: any = { signIn: async () => { calls.push('signin'); }, account: async () => ({ signedIn: false }) };
+  const yt: any = { signIn: async () => { calls.push('signin'); }, account: async () => ({ signedIn: false, avatar: null, name: null }) };
   const d = createDispatcher(fakeControls(), { youtube: yt });
   await d('yt.signin');
-  assert.deepEqual(await d('yt.account'), { signedIn: false });
+  assert.deepEqual(await d('yt.account'), { signedIn: false, avatar: null, name: null });
   assert.deepEqual(calls, ['signin']);
 });
 
@@ -167,7 +218,7 @@ test('state() and account() never launch Chrome; if it is not running they say n
   const launches: boolean[] = [];
   const yt = createYouTube(async (launch) => { launches.push(launch); throw new Error('NOT_RUNNING'); });
   assert.equal(await yt.state(), null);
-  assert.deepEqual(await yt.account(), { signedIn: false });
+  assert.deepEqual(await yt.account(), { signedIn: false, avatar: null, name: null });
   assert.deepEqual(launches, [false, false]);
   await assert.rejects(yt.playPause(), /NOT_RUNNING|Chrome/); // real commands do launch (launch=true)
   assert.equal(launches[2], true);
@@ -211,4 +262,131 @@ test('createYouTube.jump sends the script; dispatcher validates the video id', a
   await d('yt.jump', { videoId: 'AAAAAAAAAAA' });
   assert.deepEqual(calls, ['AAAAAAAAAAA']);
   for (const bad of [undefined, '', 'short', 'has space!!', "x'; alert(1);//"]) await assert.rejects(d('yt.jump', { videoId: bad as any }), /valid video/);
+});
+
+test('signIn: waits for the avatar after sign-in, pushing as soon as it shows', async () => {
+  let checks = 0;
+  const cdp = fakeCdp(() => (++checks >= 3 ? { signedIn: true, avatar: 'https://a/x.png', name: null } : checks === 1 ? { signedIn: false, avatar: null, name: null } : { signedIn: true, avatar: null, name: null }));
+  const pushed: any[] = [];
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, avatarGraceMs: 5000, onAccount: (a, t) => pushed.push([a.avatar, t]) });
+  await yt.signIn();
+  await sleep(150);
+  assert.deepEqual(pushed, [['https://a/x.png', false]]);
+});
+
+test('signIn: avatar that never shows is pushed as null after the grace', async () => {
+  let checks = 0;
+  const cdp = fakeCdp(() => ({ signedIn: ++checks > 1, avatar: null, name: null })); // baseline read: signed out
+  const pushed: any[] = [];
+  const t0 = Date.now();
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, avatarGraceMs: 60, onAccount: (a, t) => pushed.push([a, t, Date.now() - t0]) });
+  await yt.signIn();
+  await sleep(250);
+  assert.equal(pushed.length, 1);
+  assert.deepEqual(pushed[0].slice(0, 2), [{ signedIn: true, avatar: null, name: null }, false]);
+  assert.ok(pushed[0][2] >= 55, 'waited for the grace');
+});
+
+test('a second signIn during a watch restarts the full timeout, still one timer', async () => {
+  const cdp = fakeCdp(() => ({ signedIn: false, avatar: null, name: null }));
+  const pushed: number[] = [];
+  const t0 = Date.now();
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 120, onAccount: () => pushed.push(Date.now() - t0) });
+  await yt.signIn();
+  await sleep(80);
+  await yt.signIn();
+  await sleep(300);
+  assert.equal(pushed.length, 1);
+  assert.ok(pushed[0] >= 190, `deadline was reset (${pushed[0]})`);
+});
+
+// --- Switch account: already signed in when the watch starts ---
+const A = 'https://a/A.png', B = 'https://a/B.png';
+const me = (avatar: string | null, name: string | null = null) => ({ signedIn: true, avatar, name });
+const OUT = { signedIn: false, avatar: null, name: null };
+const scripted = (seq: any[]) => { let i = 0; return fakeCdp(() => seq[Math.min(i++, seq.length - 1)]); };
+
+test('switch account: the old account is not success; a different avatar is, once', async () => {
+  const cdp = scripted([me(A), me(A), me(A), me(A), me(B)]); // [0] is the baseline
+  const pushed: any[] = [];
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 5000, avatarGraceMs: 0, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn();
+  await sleep(15);
+  assert.deepEqual(pushed, []);
+  await sleep(150);
+  assert.deepEqual(pushed, [[me(B), false]]);
+});
+
+test('switch account: a signed-out poll then the same account again counts as success', async () => {
+  const cdp = scripted([me(A), me(A), OUT, me(A)]);
+  const pushed: any[] = [];
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 5000, avatarGraceMs: 0, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn();
+  await sleep(150);
+  assert.deepEqual(pushed, [[me(A), false]]);
+});
+
+test('switch account: nothing changes -> pushed once at the deadline as signed in, timedOut', async () => {
+  const cdp = fakeCdp(() => me(A));
+  const pushed: any[] = [];
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 60, avatarGraceMs: 0, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn();
+  await sleep(30);
+  assert.deepEqual(pushed, []);
+  await sleep(250);
+  assert.deepEqual(pushed, [[me(A), true]]);
+});
+
+test('switch account: a baseline read that fails (browser not running) counts as signed out', async () => {
+  const launches: boolean[] = [];
+  const cdp = fakeCdp(() => me(A));
+  const pushed: any[] = [];
+  const yt = createYouTube(async (l) => { launches.push(l); if (!l) throw new Error('NOT_RUNNING'); return cdp; },
+    { signInPollMs: 5, signInTimeoutMs: 5000, avatarGraceMs: 0, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn();
+  await sleep(100);
+  assert.deepEqual(pushed, [[me(A), false]]);
+  assert.deepEqual(launches, [false, true]); // baseline read doesn't launch; the navigation launches exactly once
+});
+
+test('switch account: a second signIn keeps the original baseline', async () => {
+  const cdp = scripted([me(A), me(A), me(A), me(A), me(A)]);
+  const pushed: any[] = [];
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 80, avatarGraceMs: 0, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn(); await yt.signIn();
+  await sleep(300);
+  assert.deepEqual(pushed, [[me(A), true]]);
+});
+
+const OFF = { signedIn: false, avatar: null, name: null, onYt: false };
+const OUT_YT = { signedIn: false, avatar: null, name: null, onYt: true };
+
+test('switch account: a non-YouTube page mid-redirect is unknown, not signed out -> no success, timeout push', async () => {
+  const cdp = scripted([me(A), me(A), OFF, me(A)]);
+  const pushed: any[] = [];
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 80, avatarGraceMs: 0, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn();
+  await sleep(40);
+  assert.deepEqual(pushed, []);
+  await sleep(250);
+  assert.deepEqual(pushed, [[me(A), true]]);
+});
+
+test('switch account: a real signed-out YouTube page then the same account -> success; onYt never leaks', async () => {
+  const cdp = scripted([me(A), me(A), OUT_YT, me(A)]);
+  const pushed: any[] = [];
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 5000, avatarGraceMs: 0, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn();
+  await sleep(150);
+  assert.deepEqual(pushed, [[me(A), false]]);
+  assert.deepEqual(await createYouTube(async () => fakeCdp(() => ({ ...me(A), onYt: true }))).account(), me(A));
+});
+
+test('switch account: baseline read off YouTube counts as signed out', async () => {
+  const cdp = scripted([OFF, me(A)]);
+  const pushed: any[] = [];
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 5000, avatarGraceMs: 0, onAccount: (a, t) => pushed.push([a, t]) });
+  await yt.signIn();
+  await sleep(100);
+  assert.deepEqual(pushed, [[me(A), false]]);
 });

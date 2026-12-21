@@ -1,14 +1,17 @@
-import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
-import type { Connection } from './connection';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { ScrollFade } from './scroll-fade';
 import { fitWithin, timeAgo } from './cliputil';
-import type { ClipItem } from './protocol';
+import type { ClipFull, ClipItem } from './protocol';
+import { Session } from './session';
 
+const FULL_TIMEOUT_MS = 30_000; // a big full picture takes longer than a normal command over Wi-Fi
 const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
 
 @Component({
   selector: 'app-clipboard',
+  imports: [ScrollFade],
   template: `
-    <section class="send">
+    <section class="send glass">
       <textarea #box dir="auto" rows="3" aria-label="Text to send to your laptop" placeholder="Type or paste text to send to your laptop"></textarea>
       <div class="actions">
         <button class="btn" [disabled]="busy()" (click)="sendText(box)">Send text</button>
@@ -20,8 +23,9 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     </section>
 
     <h2>On your laptop's clipboard</h2>
+    <div class="scroll-area clips">
     @for (it of conn().clips(); track it.id) {
-      <article class="item">
+      <article class="item glass" [attr.aria-busy]="busyId() === it.id ? 'true' : null" animate.enter="item-in" animate.leave="item-out">
         <header>
           <span class="who" [class.phone]="it.from === 'phone'">{{ it.from === 'phone' ? 'From this phone' : 'From your laptop' }}</span>
           <span class="when">{{ ago(it) }}</span>
@@ -29,42 +33,44 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
         </header>
         @if (it.kind === 'text') { <p class="txt" dir="auto">{{ it.text }}</p> } @else { <img [src]="it.image" alt="Copied picture" /> }
         <footer>
-          <button class="btn ghost small" (click)="copyToPhone(it)">Copy to phone</button>
-          <button class="btn ghost small" (click)="putOnLaptop(it)">Put on laptop</button>
-          @if (it.kind === 'image') { <button class="btn ghost small" (click)="save(it)">Save</button> }
+          <button class="btn ghost small" [disabled]="busyId() === it.id" (click)="copyToPhone(it)">Copy to phone</button>
+          <button class="btn ghost small" [disabled]="busyId() === it.id" (click)="putOnLaptop(it)">Put on laptop</button>
+          @if (it.kind === 'image') { <button class="btn ghost small" [disabled]="busyId() === it.id" (click)="save(it)">Save</button> }
         </footer>
       </article>
     } @empty {
       <p class="empty">Nothing here yet. Copy something on your laptop (Ctrl+C) and it shows up, text or pictures. Send things the other way with the box above.</p>
-    }`,
+    }
+    </div>`,
   styles: `
     :host { display: block; }
-    .send { display: grid; gap: var(--s3); padding: var(--s4); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); }
+    .send { display: grid; gap: var(--gap); padding: var(--card-pad); }
+    .clips { padding: var(--s2) var(--s2) var(--s5); margin: calc(var(--s2) * -1) calc(var(--s2) * -1) 0; } /* room for the card shadows inside the scroll box */
     textarea { width: 100%; padding: var(--s4); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; font: 400 16px/1.4 Barlow, sans-serif; resize: vertical; min-height: 84px; }
     textarea:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 15%, transparent); }
-    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
     .actions .btn { padding: 0 var(--s3); white-space: nowrap; }
     .hint, .empty { margin: 0; font-size: 14px; color: var(--dim); }
     .empty { margin-top: var(--s4); }
     h2 { margin: var(--s5) 0 0; font: 600 15px/1 Barlow, sans-serif; color: var(--dim); }
-    .item { margin-top: var(--s3); padding: var(--s4); border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 40px var(--shadow), inset 0 1px 0 var(--glass-hi); display: grid; gap: var(--s3); animation: in .35s var(--ease) both; }
-    @keyframes in { from { opacity: 0; transform: translateY(8px); } }
+    .item { margin-top: var(--gap); padding: var(--card-pad); display: grid; gap: var(--gap); }
     header { display: flex; align-items: center; gap: var(--s2); font-size: 13px; color: var(--dim); }
     .who { padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--mint-text); }
     .who.phone { color: var(--sky-text); }
     .when { flex: 1; }
-    .x { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--dim); font-size: 16px; cursor: pointer; }
+    .x { width: var(--tap); height: var(--tap); border: 0; border-radius: 50%; background: none; color: var(--dim); font-size: 16px; cursor: pointer; }
     .x:focus-visible { outline: 2px solid var(--mint); }
     .txt { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
     img { width: 100%; max-height: 240px; object-fit: contain; border-radius: 14px; background: var(--panel); }
     footer { display: flex; flex-wrap: wrap; gap: var(--s2); }
-    .small { width: auto; min-height: 42px; padding: 0 var(--s4); font-size: 14px; }
-    @media (prefers-reduced-motion: reduce) { .item { animation: none; } }`,
+    .small { width: auto; min-height: var(--tap); padding: 0 var(--s4); font-size: 14px; }
+`,
 })
 export class ClipboardTab {
-  conn = input.required<Connection>();
-  say = output<{ text: string; bad: boolean }>();
+  private readonly session = inject(Session);
+  protected readonly conn = () => this.session.conn;
   protected readonly busy = signal(false);
+  protected readonly busyId = signal<number | null>(null); // the card whose full picture is being fetched
   private readonly now = signal(Date.now());
 
   constructor() {
@@ -115,12 +121,32 @@ export class ClipboardTab {
   }
 
   protected async copyToPhone(it: ClipItem): Promise<void> {
+    if (it.kind === 'text') {
+      try { await navigator.clipboard.writeText(it.text); this.tell('Copied to this phone.', false); }
+      catch { this.tell("Couldn't copy. Press and hold the text to select it.", true); }
+      return;
+    }
+    await this.withFull(it.id, async (full) => {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': await this.toPng(full) })]); // Android only accepts PNG here
+        this.tell('Copied to this phone.', false);
+      } catch {
+        this.tell("Couldn't copy the picture. Use Save instead.", true);
+      }
+    });
+  }
+
+  /** Fetches the full picture for one card (busy meanwhile); a failure shows the agent's message. */
+  private async withFull(id: number, then: (image: string) => Promise<void>): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.busyId.set(id);
     try {
-      if (it.kind === 'text') await navigator.clipboard.writeText(it.text);
-      else await navigator.clipboard.write([new ClipboardItem({ 'image/png': await this.toPng(it.image) })]); // Android only accepts PNG here
-      this.tell('Copied to this phone.', false);
-    } catch {
-      this.tell(it.kind === 'image' ? "Couldn't copy the picture. Use Save instead." : "Couldn't copy. Press and hold the text to select it.", true);
+      let full: ClipFull;
+      try { full = (await this.conn().send('clip.get', { id }, FULL_TIMEOUT_MS)) as ClipFull; }
+      catch (e) { this.tell((e as Error).message, true); return; }
+      await then(full.image);
+    } finally {
+      this.busyId.set(null);
     }
   }
 
@@ -129,13 +155,17 @@ export class ClipboardTab {
 
   protected async save(it: ClipItem): Promise<void> {
     if (it.kind !== 'image') return;
-    const blob = await (await fetch(it.image)).blob();
-    const file = new File([blob], `dashy-${it.id}.${blob.type.split('/')[1] ?? 'png'}`, { type: blob.type });
-    try {
-      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-    } catch { /* the person closed the share sheet */ }
+    await this.withFull(it.id, async (full) => {
+      try {
+        const blob = await (await fetch(full)).blob();
+        const file = new File([blob], `dashy-${it.id}.${blob.type.split('/')[1] ?? 'png'}`, { type: blob.type });
+        if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      } catch (e) {
+        if ((e as Error)?.name !== 'AbortError') this.tell("Couldn't save the picture.", true); // closing the share sheet is not an error
+      }
+    });
   }
 
   private async toPng(dataUrl: string): Promise<Blob> {
@@ -156,5 +186,5 @@ export class ClipboardTab {
     }
   }
 
-  private tell(text: string, bad: boolean): void { this.say.emit({ text, bad }); }
+  private tell(text: string, bad: boolean): void { this.session.say(text, bad); }
 }

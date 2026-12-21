@@ -9,7 +9,7 @@ Your Windows laptop's performance and remote control, on your phone: live CPU, G
 | **1. Phone** | [**dashy.apk**](https://github.com/khaledwaleed100/dashy/releases/latest/download/dashy.apk) | Open it on your Android phone and install. If asked, allow "Install unknown apps" for your browser or Files app. |
 | **2. Laptop** | [**dashy-windows.zip**](https://github.com/khaledwaleed100/dashy/releases/latest/download/dashy-windows.zip) | Unzip it somewhere you can write files (Desktop or Documents), then double-click **Start Dashy.bat**. |
 
-Nothing else to install: the laptop download includes everything it needs. All versions are on the [Releases page](https://github.com/khaledwaleed100/dashy/releases).
+Nothing else to install: the laptop download includes everything it needs. All versions are on the [Releases page](https://github.com/khaledwaleed100/dashy/releases). Test builds appear there too, marked **Pre-release** (for example v0.5.0-beta.1). They install over your current app and keep your pairing, and the links above always give the last normal release.
 
 > The repository is currently private, so these links ask you to sign in to GitHub first. They work for anyone once the repository is public.
 
@@ -19,16 +19,22 @@ Nothing else to install: the laptop download includes everything it needs. All v
 2. On the laptop, double-click **Start Dashy.bat**. A window opens and a browser tab shows a big **QR code**.
    - Windows Firewall may ask for permission: tick **Private networks** and click **Allow access**.
 3. On the phone, open **Dashy** and tap **Scan QR code**. Point the camera at the QR on your laptop screen.
-4. The dashboard appears. It remembers the pairing, so next time just start Dashy on the laptop and open the app.
+4. Home appears. It remembers the pairing, so next time just start Dashy on the laptop and open the app.
+
+If it can't connect, the app tells you what is wrong (laptop not reachable, or the code is old) and what to do about it.
 
 Camera not working? In the browser tab, open **Can't scan? Paste this code instead**, copy the code, paste it in the app and tap **Connect**.
 
 ## Everyday use
 - Start **Start Dashy.bat** on the laptop, then open the app. Keep the laptop window open (you can minimise it).
-- **Dashboard:** live gauges and details. **Media:** song, cover, lyrics, play/pause, shuffle and repeat (for players that support them). **Controls:** volume, brightness (the laptop's built-in screen), lock, sleep, shut down (10-second countdown with Cancel), reset graphics driver (hold the button for one second), themes. **Dashboard** also has **Boost**, which asks Windows to release memory held by background apps (temporary). **YouTube:** search (videos and playlists) or paste a link, then use your phone as the remote; playlists show their queue and you tap a video to jump to it. Build your own **Up next** queue from search results (**+ Queue** or **Play next**): **Next** plays your queue first, and the next queued video starts by itself when one ends. **Clipboard:** whatever you copy on the laptop (text or a picture) shows up on the phone; send text or photos the other way and paste them with Ctrl+V.
+- **Home** is the first screen. At the top, a strip with CPU, GPU and temperature (tap it for **Stats**). Under **Everything** is a card for each section: tap one to open it, and use the arrow at the top left (or Android's Back) to come back. Clipboard shows a small number when you have new things copied on the laptop. **Quick actions** will hold your own apps later.
+- **The dock** at the bottom takes you straight to Home and four sections. The default four are Media, YouTube, Clipboard and Controls; change them in **Settings → Dock** (switch on exactly 4).
+- **Settings → Background:** pick one of four themes, or tap **+** to use your own photo. Two sliders set how much the cards blur the photo and how much it is darkened, and you can let the app take its colours from your photo. **Settings → Pairing** shows your laptop's name and address, with **Re-pair** (scan a new QR code; your current pairing stays until the new one works) and **Unpair this laptop**.
+- **Stats:** live gauges and details, plus **Boost**, which asks Windows to release memory held by background apps (temporary). **Media:** song, cover, lyrics, play/pause, shuffle and repeat (for players that support them). **Controls:** volume, brightness (the laptop's built-in screen), lock, sleep, shut down (10-second countdown with Cancel), reset graphics driver (hold the button for one second). **YouTube:** search (videos and playlists) or paste a link, then use your phone as the remote; playlists show their queue and you tap a video to jump to it. Build your own **Up next** queue from search results (**+ Queue** or **Play next**): **Next** plays your queue first, and the next queued video starts by itself when one ends. **Clipboard:** text and pictures you copy on the laptop show up on the phone as a card (pictures as a preview): **Copy to phone** or **Save** gives you the full picture. Send text or photos from the phone and paste them with Ctrl+V, or tap **Put on laptop** on any card.
+- Animations follow your phone: turn on Android's **Remove animations** and Dashy stops moving things too.
 - For CPU temperature, also run [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) as administrator and enable *Options → Remote Web Server*. Everything else works without it.
 
-**About the shared clipboard:** history is kept in the laptop's memory only (the last 20 items, pictures up to 8 MB) and is only sent to your paired phone. Whatever was on the clipboard before Dashy started is never imported, and items a password manager marks as sensitive are skipped. Android doesn't let apps watch the clipboard in the background, so on the phone you send things with a button.
+**About the shared clipboard:** history is kept in the laptop's memory only (the last 20 items, up to 40 MB; pictures you send from the phone about 8 MB) and is only sent to your paired phone. Whatever was on the clipboard before Dashy started is never imported, and items a password manager marks as sensitive are skipped. Android doesn't let apps watch the clipboard in the background, so on the phone you send things with a button.
 
 ## Problems
 
@@ -64,7 +70,7 @@ Android only updates an app in place if every version is signed with the same ke
 **Status:** phases 0–4 are built. The Windows-side features (volume, brightness, media keys, now playing, graphics reset, YouTube control) have not yet been tested on real hardware.
 
 ### YouTube remote
-Search or paste a link in the YouTube tab; it opens in Chrome (or Edge, which must be installed) on the laptop and the app becomes its remote.
-- The agent uses its own browser profile (`agent/chrome-profile`), because Chrome blocks remote control of your everyday profile.
-- **Sign in with Google** opens Google's sign-in page in that browser. You type your password on the laptop only, and the choice is remembered, so Premium, history and recommendations work.
+Search or paste a link in the YouTube tab; it opens in your chosen browser on the laptop and the app becomes its remote.
+- **Plays in:** shows the browser and **Change** lets you pick another one that is installed (Chrome, Edge, Brave, Opera or Vivaldi). Firefox can't be controlled this way, so it isn't listed. It opens in a separate Dashy window with its own profile (`agent/<browser>-profile`, and `agent/chrome-profile` for Chrome), because browsers block remote control of your everyday profile; sign in to Google there once per browser. Your choice is saved in `agent/config.json`.
+- **Sign in with Google** opens Google's sign-in page in that window and the card shows the steps (page opened, finish signing in). You type your password on the laptop only; when it's done the card shows **Signed in ✓** with your picture and name, and the choice is remembered, so Premium, history and recommendations work. **Switch account** does the same for another account.
 - Only YouTube links are ever opened. Search results are read from the YouTube page, so a YouTube redesign can break search until the agent is updated.

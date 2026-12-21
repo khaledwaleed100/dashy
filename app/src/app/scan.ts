@@ -1,3 +1,4 @@
+import { InjectionToken } from '@angular/core';
 import { Capacitor } from '@capacitor/core';
 import { BarcodeFormat, BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
 import { parsePairing } from './pairing';
@@ -16,3 +17,5 @@ export async function scanPairing(): Promise<Pairing | null> {
     return null; // user cancelled or scanner unavailable
   }
 }
+
+export const PAIR_SCANNER = new InjectionToken<{ canScan(): boolean; scan(): Promise<Pairing | null> }>('pair-scanner', { providedIn: 'root', factory: () => ({ canScan, scan: scanPairing }) });

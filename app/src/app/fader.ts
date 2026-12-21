@@ -12,7 +12,7 @@ import { Component, computed, input, output } from '@angular/core';
     :host { display: block; }
     .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: var(--s3); color: var(--dim); font-size: 15px; }
     b { font: 500 22px/1 'Barlow Condensed', sans-serif; color: var(--text); }
-    input { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; margin: 0; background: transparent; cursor: pointer; touch-action: pan-y; }
+    input { -webkit-appearance: none; appearance: none; width: 100%; height: var(--tap); margin: 0; background: transparent; cursor: pointer; touch-action: pan-y; }
     input:disabled { opacity: .35; cursor: not-allowed; }
     input::-webkit-slider-runnable-track { height: 10px; border-radius: 10px;
       background: linear-gradient(90deg, var(--mint), var(--sky)) 0 / calc(var(--pct) * 1%) 100% no-repeat, var(--track); }

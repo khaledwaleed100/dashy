@@ -1,8 +1,10 @@
+import { setBarStyle } from './system-bars';
+
 export type ThemeId = 'sand' | 'mint' | 'violet' | 'ice';
 
 // Every theme sets every variable (below), so switching can never leave a value from the previous theme behind.
 // --mint / --sky are the primary and secondary accents (names kept from the first theme).
-const DARK = {
+export const DARK: Record<string, string> = {
   'color-scheme': 'dark',
   '--text': '#eef6ff', '--dim': '#94a8c0', '--hot': '#fb923c', '--alert': '#fb7185',
   '--glass': 'rgba(255, 255, 255, .06)', '--glass-strong': 'rgba(255, 255, 255, .10)', '--glass-border': 'rgba(255, 255, 255, .14)', '--glass-hi': 'rgba(255, 255, 255, .10)',
@@ -47,6 +49,32 @@ export function applyTheme(id: ThemeId): void {
   const root = document.documentElement;
   for (const [k, v] of Object.entries(THEMES[id].vars)) root.style.setProperty(k, v);
   root.dataset['theme'] = id;
+  root.classList.remove('photo');
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', THEMES[id].vars['--ink']);
   localStorage.setItem(KEY, id);
+  // fire and forget: never blocks or breaks tests / the web build
+  void setBarStyle(THEMES[id].vars['color-scheme'] === 'light').catch(() => {});
+}
+
+// Glass over a photo, from the approved mockup (option C): brighter and more see-through than plain dark glass.
+const PHOTO_GLASS: Record<string, string> = {
+  '--ink': '#000000', '--dim': '#e4ecf5',
+  '--glass': 'rgba(255, 255, 255, .14)', '--glass-strong': 'rgba(255, 255, 255, .24)', '--glass-border': 'rgba(255, 255, 255, .32)', '--glass-hi': 'rgba(255, 255, 255, .3)',
+  '--track': 'rgba(255, 255, 255, .22)', '--tabbar': 'rgba(20, 24, 40, .35)',
+};
+
+/**
+ * A custom photo behind the glass: light (dark-theme) text and glass, accents from the photo
+ * or from the chosen theme. Doesn't change the saved theme, so turning the photo off brings it back.
+ */
+export function applyPhotoTheme(accents: { mint: string; sky: string } | null, base: ThemeId): void {
+  const { mint, sky } = accents ?? { mint: THEMES[base].vars['--mint'], sky: THEMES[base].vars['--sky'] };
+  const vars: Record<string, string> = { ...THEMES[base].vars, ...DARK, ...PHOTO_GLASS,
+    '--mint': mint, '--mint-glow': mint + '66', '--sky': sky, '--sky-glow': sky + '66' };
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+  root.dataset['theme'] = 'photo';
+  root.classList.add('photo'); // styles.scss: text shadow, dock highlight and list fades over a photo
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#000000');
+  void setBarStyle(false).catch(() => {});
 }

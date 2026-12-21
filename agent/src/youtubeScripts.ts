@@ -93,7 +93,15 @@ export const clickJs = (selector: string) => `(() => { const b = document.queryS
 
 // Opened in the laptop's Chrome so the person types their Google password there; the app never sees it.
 export const SIGNIN_URL = `https://accounts.google.com/ServiceLogin?service=youtube&continue=${encodeURIComponent('https://www.youtube.com/')}`;
-export const ACCOUNT_JS = `(() => !!(window.yt && window.yt.config_ && window.yt.config_.LOGGED_IN))()`;
+export const ACCOUNT_JS = `(() => {
+  const onYt = !!(window.yt && window.yt.config_);
+  const signedIn = !!(onYt && window.yt.config_.LOGGED_IN);
+  let avatar = null;
+  const img = document.querySelector('#avatar-btn img, button#avatar-btn img, ytd-topbar-menu-button-renderer img');
+  const src = img && img.src;
+  if (signedIn && typeof src === 'string' && src.startsWith('https://')) avatar = src;
+  return { signedIn, avatar, name: null, onYt }; // onYt is internal: false on Google's own pages / while YouTube loads
+})()`;
 
 /** Play a video from the current playlist: click its entry, or reload that video inside the same playlist. */
 export const jumpJs = (id: string) => `(() => {

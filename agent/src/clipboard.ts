@@ -105,7 +105,7 @@ export function createClipboardHub(o: { source: ClipSource; files: ClipFiles; em
   };
 
   const addRaw = async (c: RawClip, from: ClipItem['from']) => {
-    if (c.kind === 'text') return add(c, c.text.length, from);
+    if (c.kind === 'text') return add({ kind: 'text', text: c.text }, c.text.length, from);
     const f = { file: c.file, preview: c.preview };
     try {
       const d = await describe(f);
@@ -139,7 +139,7 @@ export function createClipboardHub(o: { source: ClipSource; files: ClipFiles; em
       const c = await readWithTimeout();
       if (lastSeq !== before) { if (c?.kind === 'image') dropFiles(c); return; } // a phone write landed meanwhile: this copy is stale
       if (c) await addRaw(c, 'laptop');
-      lastSeq = s;
+      if (lastSeq === before) lastSeq = s; // a phone send/use that finished meanwhile already moved it on; never go backwards
       failSeq = null; fails = 0;
     } catch (e) {
       // lastSeq stays, so the next poll retries, but only a few times: a picture the helper can't read must not be retried forever
@@ -184,12 +184,20 @@ export function createClipboardHub(o: { source: ClipSource; files: ClipFiles; em
       const e = find(id);
       if (!e.files) throw new Error("That item isn't a picture.");
       const { file } = e.files;
-      if (dataUrlLength(mimeOf(file), await files.size(file)) <= MAX_DATA_URL) return { image: await asDataUrl(file) };
-      const jpeg = await source.jpegOf(file);
+      const gone = () => new Error('That clipboard item is gone.'); // never let a file path reach the phone
+      let size: number;
+      try { size = await files.size(file); } catch { throw gone(); }
+      if (dataUrlLength(mimeOf(file), size) <= MAX_DATA_URL) {
+        try { return { image: await asDataUrl(file) }; } catch { throw gone(); }
+      }
+      let jpeg: string | undefined;
       try {
+        jpeg = await source.jpegOf(file);
         if (dataUrlLength('image/jpeg', await files.size(jpeg)) > MAX_DATA_URL) throw new Error('That picture is too big to send.');
         return { image: `data:image/jpeg;base64,${(await files.read(jpeg)).toString('base64')}` };
-      } finally { files.remove(jpeg).catch(() => {}); }
+      } catch (err) {
+        throw (err as Error).message === 'That picture is too big to send.' ? err : gone();
+      } finally { if (jpeg) files.remove(jpeg).catch(() => {}); }
     },
     remove(id: number): void {
       const e = entries.find((x) => x.item.id === id);

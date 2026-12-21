@@ -174,7 +174,7 @@ test('hub: a read that never settles does not stop later polls from returning', 
   assert.equal(reads, 1, 'no second read piles up behind the stuck one');
   assert.match(await first, /took too long/);
 
-  const s = await startServer({ port: 0, token: 't', intervalMs: 20, clipboard: source, clipFiles: fake.files });
+  const s = await startServer({ port: 0, token: 't', intervalMs: 20, clipboard: source, clipFiles: fake.files, clipReadTimeoutMs: 100 });
   try {
     const a = await join(s.port);
     await wait(100);
@@ -323,4 +323,38 @@ test('server: a clipboard item sent by one phone reaches every phone; late joine
     assert.equal(late.msgs.find((m) => m.type === 'clipList')?.items.length, 2);
     [a, b, late].forEach((c) => c.ws.close());
   } finally { await s.close(); }
+});
+
+test('hub: lastSeq never moves backwards when a phone send finishes while a laptop copy is being added', async () => {
+  const fake = createFakeClipboard();
+  const out: ServerMsg[] = [];
+  let gate: Promise<void> | null = null, entered!: () => void;
+  const inside = new Promise<void>((r) => { entered = r; });
+  const files = { ...fake.files, read: async (p: string) => { if (gate) { entered(); await gate; } return fake.files.read(p); } };
+  const hub = createClipboardHub({ source: fake.source, files, emit: (m) => out.push(m) });
+  await hub.poll();
+  fake.copy({ kind: 'image', image: IMG });
+  let release!: () => void;
+  gate = new Promise<void>((r) => { release = r; });
+  const polling = hub.poll();
+  await inside;
+  gate = null;
+  await hub.send({ kind: 'text', text: 'from phone' }); // finishes while addRaw waits
+  release();
+  await polling;
+  await hub.poll();
+  const texts = adds(out).filter((m) => m.item.kind === 'text').map((m) => (m.item as any).text);
+  assert.deepEqual(texts, ['from phone']);
+  assert.deepEqual(adds(out).map((m) => m.item.from), ['phone', 'laptop'], 'our own write does not echo back as a laptop item');
+});
+
+test('hub: a picture file that vanishes during get says the item is gone, without a path', async () => {
+  const fake = createFakeClipboard();
+  const out: ServerMsg[] = [];
+  const hub = createClipboardHub({ source: fake.source, files: fake.files, emit: (m) => out.push(m) });
+  await hub.poll();
+  fake.copy({ kind: 'image', image: IMG });
+  await hub.poll();
+  await fake.files.clearAll(); // the folder was emptied under us
+  await assert.rejects(hub.get(adds(out)[0].item.id), { message: 'That clipboard item is gone.' });
 });

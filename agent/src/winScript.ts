@@ -87,6 +87,38 @@ function Set-Bright($level) {
   } catch { throw "This screen does not support brightness changes." }
 }
 
+# Clipboard pictures live as files in %TEMP%\dashy-clips; only their paths cross the JSON pipe.
+function Get-ClipDir {
+  $d = Join-Path $env:TEMP 'dashy-clips'
+  if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d | Out-Null }
+  return $d
+}
+# Read a picture file without keeping it locked.
+function Open-Img($path) {
+  $bytes = [System.IO.File]::ReadAllBytes($path)
+  return (New-Object System.Drawing.Bitmap((New-Object System.IO.MemoryStream(,$bytes))))
+}
+# JPEG file of a picture, long side at most $max (0 = full size), at the given quality. Transparent areas turn white.
+function Save-Scaled($img, $path, $max, $quality) {
+  $long = [math]::Max($img.Width, $img.Height)
+  $scale = 1.0
+  if ($max -gt 0 -and $long -gt $max) { $scale = $max / $long }
+  $w = [math]::Max(1, [int][math]::Round($img.Width * $scale)); $h = [math]::Max(1, [int][math]::Round($img.Height * $scale))
+  $bmp = New-Object System.Drawing.Bitmap($w, $h)
+  try {
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+      $g.Clear([System.Drawing.Color]::White)
+      $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+      $g.DrawImage($img, 0, 0, $w, $h)
+    } finally { $g.Dispose() }
+    $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+    $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
+    $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]$quality)
+    $bmp.Save($path, $codec, $ep)
+  } finally { $bmp.Dispose() }
+}
+
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $id = 0
   try {
@@ -129,18 +161,35 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         # items a password manager marks as sensitive are never read
         if (-not [Windows.Forms.Clipboard]::ContainsData('ExcludeClipboardContentFromMonitorProcessing')) {
           if ([Windows.Forms.Clipboard]::ContainsImage()) {
-            $img = [Windows.Forms.Clipboard]::GetImage(); $ms = New-Object System.IO.MemoryStream
-            $img.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-            $data = @{ kind = 'image'; image = 'data:image/png;base64,' + [Convert]::ToBase64String($ms.ToArray()) }
+            $img = [Windows.Forms.Clipboard]::GetImage()
+            try {
+              $dir = Get-ClipDir; $g = [guid]::NewGuid().ToString('N')
+              $png = Join-Path $dir ($g + '.png'); $prev = Join-Path $dir ($g + '-p.jpg')
+              $img.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+              Save-Scaled $img $prev 1024 85
+              $data = @{ kind = 'image'; file = $png; preview = $prev }
+            } finally { $img.Dispose() }
           } elseif ([Windows.Forms.Clipboard]::ContainsText()) {
             $data = @{ kind = 'text'; text = [Windows.Forms.Clipboard]::GetText() }
           }
         }
       }
       'clipSetText'  { [Windows.Forms.Clipboard]::SetText([string]$r.text) }
-      'clipSetImage' {
-        $bytes = [Convert]::FromBase64String(($r.image -replace '^data:image/[a-z]+;base64,', ''))
-        [Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(,$bytes))))
+      'clipSetImageFile' {
+        $img = Open-Img ([string]$r.file)
+        try { [Windows.Forms.Clipboard]::SetImage($img) } finally { $img.Dispose() }
+      }
+      'clipPreview' {
+        $src = [string]$r.file; $out = Join-Path (Get-ClipDir) ([System.IO.Path]::GetFileNameWithoutExtension($src) + '-p.jpg')
+        $img = Open-Img $src
+        try { Save-Scaled $img $out 1024 85 } finally { $img.Dispose() }
+        $data = $out
+      }
+      'clipJpeg' {
+        $src = [string]$r.file; $out = Join-Path (Get-ClipDir) ([System.IO.Path]::GetFileNameWithoutExtension($src) + '-full.jpg')
+        $img = Open-Img $src
+        try { Save-Scaled $img $out 0 92 } finally { $img.Dispose() }
+        $data = $out
       }
       'now'        {
         $s = Get-Sess

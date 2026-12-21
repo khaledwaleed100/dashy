@@ -1,4 +1,6 @@
 import { writeFileSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ClipSource } from './clipboard.ts';
@@ -9,6 +11,9 @@ import { execFile } from 'node:child_process';
 import { boostScript, parseBoost } from './boost.ts';
 import { createWorker } from './worker.ts';
 import { WORKER_PS1 } from './winScript.ts';
+
+// Where clipboard pictures live; the helper uses the same folder (%TEMP%\dashy-clips).
+export const CLIP_DIR = join(tmpdir(), 'dashy-clips');
 
 // One PowerShell helper serves both the remote controls and the now-playing reader.
 export function createWindowsWorker() {
@@ -39,18 +44,21 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
             try { resolve(parseBoost(out)); } catch (e) { reject(e); }
           })),
     },
-    // Interim adapter: text works as before; pictures as temp files arrive with the helper's file support (next task).
+    // Pictures are files in the temp folder; only paths cross the helper's pipe.
     clipboard: {
       seq: async () => Number(await w.call('clipSeq')),
-      read: async () => {
-        const c = (await w.call('clipGet')) ?? null;
-        if (c?.kind === 'image') throw new Error('Not available yet.');
-        return c;
-      },
+      read: async () => (await w.call('clipGet')) ?? null,
       writeText: async (text) => { await w.call('clipSetText', undefined, { text }); },
-      writeImage: async () => { throw new Error('Not available yet.'); },
-      importImage: async () => { throw new Error('Not available yet.'); },
-      jpegOf: async () => { throw new Error('Not available yet.'); },
+      writeImage: async (file) => { await w.call('clipSetImageFile', undefined, { file }); },
+      importImage: async (dataUrl) => {
+        const ext = (/^data:image\/(png|jpeg|webp)/.exec(dataUrl)?.[1] ?? 'png').replace('jpeg', 'jpg');
+        const file = join(CLIP_DIR, `${randomUUID()}.${ext}`);
+        await mkdir(CLIP_DIR, { recursive: true });
+        await writeFile(file, Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'));
+        try { return { file, preview: await w.call('clipPreview', undefined, { file }) }; }
+        catch (e) { await rm(file, { force: true }); throw e; }
+      },
+      jpegOf: async (file) => w.call('clipJpeg', undefined, { file }),
     },
     media: {
       read: async (): Promise<NowPlaying | null> => {

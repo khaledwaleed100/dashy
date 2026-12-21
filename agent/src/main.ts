@@ -10,7 +10,8 @@ import { createCollector } from './collect.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
 import { createFakeClipboard } from './clipboard.ts';
 import { createFakeMedia, fakeLyrics } from './fakeMedia.ts';
-import { windowsBackend } from './windows.ts';
+import { CLIP_DIR, windowsBackend } from './windows.ts';
+import { nodeClipFiles } from './clipFiles.ts';
 import { connectChrome } from './chrome.ts';
 import { fakeYouTube } from './fakeYouTube.ts';
 import { createYouTube } from './youtube.ts';
@@ -33,7 +34,7 @@ await startServer({
   port, token,
   getStats: process.env.FAKE ? undefined : createCollector(),
   clipboard: win ? win.clipboard : fakeClip.source,
-  clipFiles: win ? undefined : fakeClip.files,
+  clipFiles: win ? nodeClipFiles(CLIP_DIR) : fakeClip.files, // the server empties it at start
   dispatchFor: (clipboard) => createDispatcher(win ? win.controls : fakeControls(fake.control, fake.pick), {
     youtube: win ? createYouTube((launch) => connectChrome(dirname(fileURLToPath(import.meta.url)) + '/../chrome-profile', launch)) : fakeYouTube(),
     clipboard,

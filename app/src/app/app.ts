@@ -5,6 +5,7 @@ import { Backdrop, Backgrounds } from './backdrop';
 import { installBackButton } from './back';
 import { Dock } from './dock';
 import { installRipple } from './ripple';
+import { PAIR_MESSAGES } from './pair-probe';
 import { Session } from './session';
 import { Sheets } from './sheet';
 
@@ -20,6 +21,7 @@ export class App {
   protected readonly conn = this.session.conn;
   protected readonly paired = this.session.paired;
   protected readonly notice = this.session.notice;
+  protected readonly messages = PAIR_MESSAGES;
   private readonly clock = signal(Date.now());
   // shown on every page once the laptop has been unreachable for a few seconds
   protected readonly offline = computed(() => (this.conn.state() === 'reconnecting' || this.conn.state() === 'connecting') && this.clock() - this.conn.offlineSince() > 4000);

@@ -23,6 +23,8 @@ describe('App', () => {
   it('rejects an invalid pairing code', async () => {
     const f = await open();
     const page = f.nativeElement.querySelector('app-pair-page');
+    (page.querySelector('button.btn') as HTMLButtonElement).click(); // step 1 → 2
+    await f.whenStable();
     const area = page.querySelector('textarea') as HTMLTextAreaElement;
     area.value = 'nope';
     (page.querySelector('button.btn') as HTMLButtonElement).click();

@@ -16,7 +16,7 @@
     @if (offline()) {
       <section class="notice glass" role="alert">
         <b>Can't reach your laptop</b>
-        <span>Make sure Dashy is running on it and both are on the same Wi‑Fi. If the laptop's address changed, scan its QR code again.</span>
+        <span>{{ messages.unreachable }}</span>
         <div class="acts"><button class="btn small" (click)="conn.retryNow()">Try now</button><button class="btn ghost small" (click)="unpair()">Scan QR again</button></div>
       </section>
     }

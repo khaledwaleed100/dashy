@@ -1,6 +1,9 @@
 import { Component, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { canScan, scanPairing } from '../scan';
+import { PAIR_MESSAGES, PAIR_PROBE, type ProbeStep } from '../pair-probe';
+import { parsePairing } from '../pairing';
+import type { Pairing } from '../protocol';
+import { PAIR_SCANNER } from '../scan';
 import { Session } from '../session';
 
 @Component({
@@ -10,20 +13,39 @@ import { Session } from '../session';
       <div class="tile" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" /></svg></div>
       <h1>Dashy</h1>
       <p class="lead">See and control your Windows laptop from your phone.</p>
-      <ol class="steps glass">
-        <li><b>1</b><span>Start <em>Dashy</em> on your laptop</span></li>
-        <li><b>2</b><span>A QR code opens in your browser</span></li>
-        <li><b>3</b><span>Scan it with this phone</span></li>
-      </ol>
-      @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
-      <div class="stack">
-        @if (canScan) {
-          <button class="btn" (click)="scan()">Scan QR code</button>
-          <button class="link" (click)="manual.set(!manual())">{{ manual() ? 'Hide the code box' : 'Enter a code instead' }}</button>
+      <div class="bar" aria-hidden="true"><i [class.on]="step() >= 1"></i><i [class.on]="step() >= 2"></i><i [class.on]="step() >= 3"></i></div>
+      <div class="card glass">
+        <h2>{{ titles[step() - 1] }}</h2>
+        @if (step() === 1) {
+          <p>Double-click <em>Start Dashy.bat</em>. A QR code opens in your browser.</p>
         }
-        @if (!canScan || manual()) {
-          <textarea #code dir="ltr" rows="4" aria-label="Pairing code" placeholder='Paste the pairing code here'></textarea>
-          <button class="btn" [class.ghost]="canScan" (click)="submit(code.value)">Connect</button>
+        @if (step() === 3) {
+          <ul class="status" aria-live="polite">
+            @if (probeStep() !== 'opening') { <li>Laptop found</li> }
+            @if (probeStep() === 'checking') { <li>Checking the code</li> }
+            @if (probeStep() === 'done') { <li class="ok">Connected ✓</li> }
+            @if (probeStep() === 'opening' && !failure()) { <li>Looking for your laptop</li> }
+          </ul>
+          @if (failure(); as f) { <p class="err" role="alert">{{ messages[f] }}</p> }
+        }
+      </div>
+      @if (step() === 1 && sessionError()) { <p class="err" role="alert">{{ sessionError() }}</p> }
+      @if (step() === 2 && error()) { <p class="err" role="alert">{{ error() }}</p> }
+      <div class="stack">
+        @if (step() === 1) { <button class="btn" (click)="step.set(2)">Next</button> }
+        @if (step() === 2) {
+          @if (canScan) {
+            <button class="btn" (click)="scan()">Scan QR code</button>
+            <button class="link" (click)="manual.set(!manual())">{{ manual() ? 'Hide the code box' : 'Enter a code instead' }}</button>
+          }
+          @if (!canScan || manual()) {
+            <textarea #code dir="ltr" rows="4" aria-label="Pairing code" placeholder='Paste the pairing code here'></textarea>
+            <button class="btn" [class.ghost]="canScan" (click)="submit(code.value)">Connect</button>
+          }
+        }
+        @if (step() === 3 && failure()) {
+          @if (failure() === 'badCode') { <button class="btn" (click)="again()">Scan again</button> }
+          @else { <button class="btn" (click)="retry()">Try again</button> }
         }
       </div>
     </section>`,
@@ -37,31 +59,63 @@ import { Session } from '../session';
         -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); svg { width: 38px; height: 38px; fill: var(--mint); } }
       h1 { font-size: 36px; margin-bottom: var(--s2); }
       .lead { color: var(--dim); margin: 0 0 var(--s5); }
-      .steps { list-style: none; margin: 0 0 var(--s5); padding: var(--s2) var(--s4); text-align: start;
-        li { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--line); } li:first-child { border-top: 0; }
-        b { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--glass-strong); border: 1px solid var(--glass-border); font-size: 13px; color: var(--mint); }
-        em { font-style: normal; color: var(--mint-text); } }
+      .bar { display: flex; gap: var(--s2); margin: 0 0 var(--s4);
+        i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); transition: background .3s; &.on { background: var(--mint); } } }
+      .card { margin: 0 0 var(--s4); padding: var(--s4); text-align: start; min-height: 96px;
+        h2 { margin: 0 0 var(--s2); font: 600 18px Barlow, sans-serif; } p { margin: 0; color: var(--dim); }
+        em { font-style: normal; color: var(--mint-text); }
+        .status { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); .ok { color: var(--mint-text); font-weight: 600; } }
+        .err { margin-top: var(--s3); } }
       textarea { width: 100%; padding: var(--s4); background: var(--glass); color: var(--text); border: 1px solid var(--glass-border); border-radius: 18px; font: 400 14px/1.4 ui-monospace, monospace; resize: none;
         -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
         &:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 18%, transparent); } }
       .stack { display: grid; gap: var(--s2); } }
-    .err { color: var(--alert); margin: 0 0 var(--s3); }`,
+    .err { color: var(--alert); margin: 0 0 var(--s3); }
+    @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }`,
 })
 export class PairPage {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
-  protected readonly error = this.session.error;
-  protected readonly canScan = canScan();
+  protected readonly sessionError = this.session.error;
+  protected readonly error = signal('');
+  private readonly probe = inject(PAIR_PROBE);
+  private readonly scanner = inject(PAIR_SCANNER);
+  protected readonly canScan = this.scanner.canScan();
   protected readonly manual = signal(false);
+  protected readonly titles = ['Start Dashy on your laptop', 'Scan the QR code', 'Connecting'];
+  protected readonly messages = PAIR_MESSAGES;
+  protected readonly step = signal(1);
+  protected readonly probeStep = signal<ProbeStep>('opening');
+  protected readonly failure = signal<'unreachable' | 'badCode' | 'other' | null>(null);
+  private last: Pairing | null = null;
 
   protected submit(text: string): void {
-    if (this.session.pairFromText(text)) void this.router.navigateByUrl('/home');
+    const p = parsePairing(text.trim());
+    if (!p) { this.error.set('That is not a valid pairing code.'); return; }
+    void this.connect(p);
   }
 
   protected async scan(): Promise<void> {
-    const p = await scanPairing();
+    const p = await this.scanner.scan();
     if (!p) { this.error.set('Could not read a pairing QR code.'); return; }
-    this.session.pairWith(p);
-    void this.router.navigateByUrl('/home');
+    void this.connect(p);
+  }
+
+  protected retry(): void { if (this.last) void this.connect(this.last); }
+
+  protected again(): void { this.failure.set(null); this.error.set(''); this.step.set(2); }
+
+  // Probe first: a pairing is only saved once the laptop has said ready, so a failed try never disturbs the old one.
+  private async connect(p: Pairing): Promise<void> {
+    this.last = p;
+    this.error.set('');
+    this.failure.set(null);
+    this.probeStep.set('opening');
+    this.step.set(3);
+    const r = await this.probe(p, (s) => this.probeStep.set(s));
+    if (!r.ok) { this.failure.set(r.reason); return; }
+    this.session.pairWith(p, r.name);
+    this.probeStep.set('done');
+    setTimeout(() => void this.router.navigateByUrl('/home'), 600);
   }
 }

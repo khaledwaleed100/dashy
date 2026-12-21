@@ -7,7 +7,7 @@ class FakeSocket {
   closed = false;
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((e?: { code: number; reason: string }) => void) | null = null;
   onerror: (() => void) | null = null;
   constructor(public url: string) { FakeSocket.all.push(this); }
   send(s: string) { this.sent.push(s); }
@@ -56,6 +56,32 @@ describe('Connection', () => {
     expect(FakeSocket.all.length).toBe(2);
     FakeSocket.all[1].open(); FakeSocket.all[1].recv({ type: 'ready' });
     expect(c.state()).toBe('online');
+  });
+  it('stops retrying and sets badCode on a 1008 unauthorized close', async () => {
+    const c = mk(); c.connect(P);
+    const s = FakeSocket.all[0]; s.open();
+    s.onclose!({ code: 1008, reason: 'unauthorized' });
+    expect(c.badCode()).toBe(true);
+    await tick();
+    expect(FakeSocket.all.length).toBe(1);
+    c.connect(P); // a new attempt resets it
+    expect(c.badCode()).toBe(false);
+  });
+  it('a login-timeout 1008 is not an old code: it reconnects', async () => {
+    const c = mk(); c.connect(P);
+    FakeSocket.all[0].open();
+    FakeSocket.all[0].onclose!({ code: 1008, reason: 'hello timeout' });
+    expect(c.badCode()).toBe(false);
+    await tick();
+    expect(FakeSocket.all.length).toBe(2);
+  });
+  it('keeps the laptop name from ready', () => {
+    const c = mk(); c.connect(P);
+    const s = FakeSocket.all[0]; s.open();
+    s.recv({ type: 'ready', name: 'DESK' });
+    expect(c.laptopName()).toBe('DESK');
+    s.recv({ type: 'ready' });
+    expect(c.laptopName()).toBeNull();
   });
   it('disconnect stops retries', async () => {
     const c = mk(); c.connect(P);

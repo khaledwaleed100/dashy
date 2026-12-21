@@ -1,9 +1,11 @@
-import { Injectable, InjectionToken, inject, signal } from '@angular/core';
+import { Injectable, InjectionToken, effect, inject, signal, untracked } from '@angular/core';
 import { Connection } from './connection';
+import { PAIR_MESSAGES } from './pair-probe';
 import { parsePairing } from './pairing';
 import type { Pairing } from './protocol';
 
 const KEY = 'pairing';
+const NAME_KEY = 'laptop-name';
 
 export const CONNECTION = new InjectionToken<Connection>('connection', { providedIn: 'root', factory: () => new Connection() });
 
@@ -16,6 +18,9 @@ export class Session {
   private readonly _paired = signal(false);
   readonly paired = this._paired.asReadonly();
   readonly error = signal('');
+  private readonly _laptopName = signal(localStorage.getItem(NAME_KEY) || '');
+  /** The laptop's name for screens; "Your laptop" until we learn it (older agents never say). */
+  readonly laptopName = () => this._laptopName() || 'Your laptop';
   private readonly _notice = signal<Notice | null>(null);
   readonly notice = this._notice.asReadonly();
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -23,6 +28,14 @@ export class Session {
   constructor() {
     const saved = parsePairing(localStorage.getItem(KEY) ?? '');
     if (saved) this.start(saved);
+    effect(() => {
+      const n = this.conn.laptopName();
+      if (n) untracked(() => { this._laptopName.set(n); localStorage.setItem(NAME_KEY, n); });
+    });
+    effect(() => {
+      // the laptop's code changed (reinstall): the saved pairing can never work again
+      if (this.conn.badCode()) untracked(() => { this.unpair(); this.error.set(PAIR_MESSAGES.badCode); });
+    });
   }
 
   say(text: string, bad = false): void {
@@ -48,15 +61,22 @@ export class Session {
     return true;
   }
 
-  pairWith(p: Pairing): void {
+  pairWith(p: Pairing, name: string | null = null): void {
     localStorage.setItem(KEY, JSON.stringify(p));
+    this.setName(name);
     this.start(p);
   }
 
   unpair(): void {
     this.conn.disconnect();
     localStorage.removeItem(KEY);
+    this.setName(null);
     this._paired.set(false);
+  }
+
+  private setName(name: string | null): void {
+    this._laptopName.set(name ?? '');
+    if (name) localStorage.setItem(NAME_KEY, name); else localStorage.removeItem(NAME_KEY);
   }
 
   private start(p: Pairing): void {

@@ -23,4 +23,6 @@ export type QueueItem = { id: string; title: string; channel: string; duration: 
 export type YtState = { title: string; playing: boolean; ended: boolean; position: number; duration: number; volume: number; muted: boolean; ad: boolean; url: string;
   playlist: { title: string; items: { id: string; title: string; duration: string; current: boolean }[] } | null };
 
+/** Reply of `clip.get`: the full picture as a data URL (PNG, or JPEG for big ones). */
+export type ClipFull = { image: string };
 export type ClipItem = { id: number; at: number; from: 'laptop' | 'phone' } & ({ kind: 'text'; text: string } | { kind: 'image'; image: string });

@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 import { Capacitor } from '@capacitor/core';
 import { Backdrop, Backgrounds } from './backdrop';
@@ -27,6 +27,10 @@ export class App {
   protected readonly offline = computed(() => (this.conn.state() === 'reconnecting' || this.conn.state() === 'connecting') && this.clock() - this.conn.offlineSince() > 4000);
 
   constructor() {
+    // however pairing ends (Unpair, old code), leave the paired pages: guards only run on navigation
+    effect(() => {
+      if (!this.paired() && untracked(() => !this.router.url.startsWith('/pair'))) void untracked(() => this.router.navigateByUrl('/pair'));
+    });
     void inject(Backgrounds).init(); // the saved theme now; the photo, if chosen, once it has loaded
     setInterval(() => this.clock.set(Date.now()), 1000);
     installRipple(document);

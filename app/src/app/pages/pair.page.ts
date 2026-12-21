@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { PAIR_MESSAGES, PAIR_PROBE, type ProbeStep } from '../pair-probe';
 import { parsePairing } from '../pairing';
@@ -15,11 +15,12 @@ import { Session } from '../session';
       <p class="lead">See and control your Windows laptop from your phone.</p>
       <div class="bar" aria-hidden="true"><i [class.on]="step() >= 1"></i><i [class.on]="step() >= 2"></i><i [class.on]="step() >= 3"></i></div>
       <div class="card glass">
-        <h2>{{ titles[step() - 1] }}</h2>
-        @if (step() === 1) {
+        @if (step() === 2) {
+          <h2>{{ titles[0] }}</h2>
           <p>Double-click <em>Start Dashy.bat</em>. A QR code opens in your browser.</p>
-        }
-        @if (step() === 3) {
+          <h2 class="next">{{ titles[1] }}</h2>
+        } @else {
+          <h2>{{ titles[2] }}</h2>
           <ul class="status" aria-live="polite">
             @if (probeStep() !== 'opening') { <li>Laptop found</li> }
             @if (probeStep() === 'checking') { <li>Checking the code</li> }
@@ -29,14 +30,13 @@ import { Session } from '../session';
           @if (failure(); as f) { <p class="err" role="alert">{{ messages[f] }}</p> }
         }
       </div>
-      @if (step() === 1 && sessionError()) { <p class="err" role="alert">{{ sessionError() }}</p> }
+      @if (step() === 2 && sessionError()) { <p class="err" role="alert">{{ sessionError() }}</p> }
       @if (step() === 2 && error()) { <p class="err" role="alert">{{ error() }}</p> }
       <div class="stack">
-        @if (step() === 1) { <button class="btn" (click)="step.set(2)">Next</button> }
         @if (step() === 2) {
           @if (canScan) {
             <button class="btn" (click)="scan()">Scan QR code</button>
-            <button class="link" (click)="manual.set(!manual())">{{ manual() ? 'Hide the code box' : 'Enter a code instead' }}</button>
+            <button class="link" (click)="manual.set(!manual())">{{ manual() ? 'Hide the code box' : "Can't scan? Paste the code instead" }}</button>
           }
           @if (!canScan || manual()) {
             <textarea #code dir="ltr" rows="4" aria-label="Pairing code" placeholder='Paste the pairing code here'></textarea>
@@ -62,7 +62,7 @@ import { Session } from '../session';
       .bar { display: flex; gap: var(--s2); margin: 0 0 var(--s4);
         i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); transition: background .3s; &.on { background: var(--mint); } } }
       .card { margin: 0 0 var(--s4); padding: var(--s4); text-align: start; min-height: 96px;
-        h2 { margin: 0 0 var(--s2); font: 600 18px Barlow, sans-serif; } p { margin: 0; color: var(--dim); }
+        h2.next { margin-top: var(--s4); } h2 { margin: 0 0 var(--s2); font: 600 18px Barlow, sans-serif; } p { margin: 0; color: var(--dim); }
         em { font-style: normal; color: var(--mint-text); }
         .status { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); .ok { color: var(--mint-text); font-weight: 600; } }
         .err { margin-top: var(--s3); } }
@@ -84,10 +84,16 @@ export class PairPage {
   protected readonly manual = signal(false);
   protected readonly titles = ['Start Dashy on your laptop', 'Scan the QR code', 'Connecting'];
   protected readonly messages = PAIR_MESSAGES;
-  protected readonly step = signal(1);
+  protected readonly step = signal(2); // 1 (start Dashy) is shown as done above the scan control
   protected readonly probeStep = signal<ProbeStep>('opening');
   protected readonly failure = signal<'unreachable' | 'badCode' | 'other' | null>(null);
   private last: Pairing | null = null;
+  private gone = false;
+  private redirect: ReturnType<typeof setTimeout> | null = null;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => { this.gone = true; if (this.redirect) clearTimeout(this.redirect); });
+  }
 
   protected submit(text: string): void {
     const p = parsePairing(text.trim());
@@ -112,10 +118,11 @@ export class PairPage {
     this.failure.set(null);
     this.probeStep.set('opening');
     this.step.set(3);
-    const r = await this.probe(p, (s) => this.probeStep.set(s));
+    const r = await this.probe(p, (s) => { if (!this.gone) this.probeStep.set(s); });
+    if (this.gone) return;
     if (!r.ok) { this.failure.set(r.reason); return; }
     this.session.pairWith(p, r.name);
     this.probeStep.set('done');
-    setTimeout(() => void this.router.navigateByUrl('/home'), 600);
+    this.redirect = setTimeout(() => void this.router.navigateByUrl('/home'), 600);
   }
 }

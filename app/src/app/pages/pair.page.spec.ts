@@ -24,9 +24,8 @@ describe('PairPage', () => {
     await f.whenStable();
     const el = f.nativeElement as HTMLElement;
     expect(el.textContent).toContain('Start Dashy on your laptop');
-    expect(el.querySelectorAll('.bar i.on').length).toBe(1);
-    [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('Next'))!.click();
-    await f.whenStable();
+    expect(el.textContent).toContain('Start Dashy.bat');
+    expect(el.textContent).not.toContain('Next');
     expect(el.querySelectorAll('.bar i.on').length).toBe(2);
     const ta = el.querySelector('textarea')!;
     ta.value = GOOD;
@@ -72,6 +71,18 @@ describe('PairPage', () => {
     expect(text(el)).toContain(probe.PAIR_MESSAGES.badCode);
     expect(text(el)).toContain('Scan again');
     expect(pairWith).not.toHaveBeenCalled();
+  });
+
+  it('a late probe result after the page is gone does nothing', async () => {
+    let done!: (r: probe.ProbeResult) => void;
+    probePairing.mockImplementation(() => new Promise((r) => { done = r; }));
+    const nav = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const { f } = await submit();
+    f.destroy();
+    done({ ok: true, name: 'X' });
+    await new Promise((r) => setTimeout(r, 650));
+    expect(pairWith).not.toHaveBeenCalled();
+    expect(nav).not.toHaveBeenCalled();
   });
 
   it('scanning probes the scanned code', async () => {

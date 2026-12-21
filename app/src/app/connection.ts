@@ -55,6 +55,7 @@ export class Connection {
     this.pairing = p;
     this.state.set('connecting');
     this.badCode.set(false);
+    this.laptopName.set(null);
     this.offlineSince.set(Date.now());
     this.open();
     // a dead Wi-Fi link often never closes the socket: notice the silence ourselves
@@ -77,6 +78,7 @@ export class Connection {
 
   disconnect(): void {
     this.pairing = null;
+    this.laptopName.set(null);
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     if (this.watchdog) clearInterval(this.watchdog);
@@ -95,12 +97,12 @@ export class Connection {
     this.ws = ws;
     ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token }));
     ws.onmessage = (e) => {
-      let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines'] } & Partial<Stats>;
+      let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines']; name?: string; version?: string } & Partial<Stats>;
       this.lastMsg = Date.now();
       try { m = JSON.parse(e.data as string); } catch { return; }
       if (m?.type === 'ready') {
         this.attempt = 0; this.lastMsg = Date.now();
-        this.laptopName.set(typeof (m as { name?: unknown }).name === 'string' && (m as { name?: string }).name ? (m as { name: string }).name : null);
+        this.laptopName.set(typeof m.name === 'string' && m.name ? m.name : null);
         this.state.set('online');
       }
       else if (m?.type === 'result' && typeof m.id === 'number') {
@@ -137,6 +139,7 @@ export class Connection {
   private rejected(ws: WebSocket): void {
     this.failPending('Connection lost.');
     this.ws = null;
+    this.pairing = null; // retryNow must not reopen a refused pairing
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     if (this.watchdog) clearInterval(this.watchdog);

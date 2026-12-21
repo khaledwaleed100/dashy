@@ -26,3 +26,6 @@ export type YtState = { title: string; playing: boolean; ended: boolean; positio
 /** Reply of `clip.get`: the full picture as a data URL (PNG, or JPEG for big ones). */
 export type ClipFull = { image: string };
 export type ClipItem = { id: number; at: number; from: 'laptop' | 'phone' } & ({ kind: 'text'; text: string } | { kind: 'image'; image: string });
+
+/** First message after a good login. Older agents send neither field. */
+export interface ReadyMsg { type: 'ready'; name?: string; version?: string }

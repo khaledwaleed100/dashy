@@ -64,6 +64,8 @@ describe('Connection', () => {
     expect(c.badCode()).toBe(true);
     await tick();
     expect(FakeSocket.all.length).toBe(1);
+    c.retryNow(); // a refused pairing is not reopened
+    expect(FakeSocket.all.length).toBe(1);
     c.connect(P); // a new attempt resets it
     expect(c.badCode()).toBe(false);
   });
@@ -81,6 +83,9 @@ describe('Connection', () => {
     s.recv({ type: 'ready', name: 'DESK' });
     expect(c.laptopName()).toBe('DESK');
     s.recv({ type: 'ready' });
+    expect(c.laptopName()).toBeNull();
+    s.recv({ type: 'ready', name: 'DESK' });
+    c.disconnect();
     expect(c.laptopName()).toBeNull();
   });
   it('disconnect stops retries', async () => {

@@ -16,7 +16,7 @@ const AGENT = resolve(APP, '../agent');
 const DIST = join(APP, 'dist/app/browser');
 const SHOTS = resolve(APP, '../.superpowers/sdd/2026-12-20-dashy-v2-phase1-new-look/shots');
 
-const ROUTES = ['home', 'stats', 'media', 'youtube', 'clipboard', 'controls', 'settings', 'pair?again=1'];
+const ROUTES = ['home', 'stats', 'media', 'youtube', 'clipboard', 'tasks', 'apps', 'controls', 'settings', 'pair?again=1'];
 // The re-pair screen has no header, dock or tab content: it gets its own, smaller set of checks (checkPair).
 const isPair = (route) => route.startsWith('pair');
 const shotName = (route) => route.replace(/[^a-z0-9]+/gi, '-').replace(/-$/, '');

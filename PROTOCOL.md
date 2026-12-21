@@ -21,7 +21,7 @@ After `ready`, the client may send `{"type":"cmd","id":<int>,"cmd":"<name>","arg
 | `gpu.reset`, `pc.sleep` | | 5 s cooldown between uses |
 | `pc.lock` | | |
 
-Each command times out after 5 s with an error reply, except `pc.boost` (35 s), `yt.setBrowser` (12 s), `yt.signin` (15 s) and `clip.get` (25 s). The phone always waits longer than the laptop (15 s, 20 s and 30 s for the last three), so the laptop's own message arrives first.
+Each command times out after 5 s with an error reply, except `pc.boost` (35 s), `yt.setBrowser` (12 s), `yt.signin` (15 s), `clip.get` (25 s), `apps.list` (15 s) and `apps.icons` (15 s). The phone always waits longer than the laptop (15 s, 20 s, 30 s, 20 s and 20 s for the last five), so the laptop's own message arrives first.
 
 ## Later additions
 | cmd | args | data |
@@ -38,6 +38,20 @@ Each command times out after 5 s with an error reply, except `pc.boost` (35 s), 
 | `yt.setBrowser` | `browser` (an id from `yt.browsers`) | Switches the browser YouTube plays in. Errors: "That browser isn't installed on this laptop.", "Switching browser… try again in a few seconds.", "Close the Dashy window of {name} and try again.", "Couldn't save the browser choice." The laptop allows 12 s, the phone 15 s |
 | `yt.account` | | `{signedIn, avatar, name}` (`avatar` and `name` may be `null`) |
 | `yt.signin` | | Opens Google's sign-in page in the chosen browser and starts the sign-in watcher (see `ytAccount`). The laptop allows 15 s (a cold browser can be slow to launch), the phone 20 s |
+
+## Round A: Tasks, Apps and Quick actions
+| cmd | args | data |
+|---|---|---|
+| `tasks.list` | | `{name, count, cpu, mem, canEnd}[]`: running programs grouped by name (`cpu` in %, `mem` in bytes), at most 200 groups, sorted by CPU then memory. Cached 1.5 s. `canEnd` is `false` for a group made only of Dashy's own processes |
+| `tasks.focus` | `name` (string, a program name) | Brings that program's window to the front (restores it if minimised). Errors: "That program has already closed.", "That program has no window to show." |
+| `tasks.end` | `name` (string, a program name) | Force-ends every process of the group except Dashy's own. Errors: "Windows didn't allow closing that program." (every process refused), "That program has already closed.", "Dashy can't close itself from here." |
+| `apps.list` | `refresh` (boolean, optional) | `{id, name}[]` of installed programs, sorted by name. Cached 5 minutes; `refresh: true` rescans. The first scan can take several seconds |
+| `apps.icons` | `appIds` (string[], at most 24) | `{[appId]: dataUrl\|null}`: 64 × 64 PNG data URLs, cached for the session; `null` means "use a letter tile" (also for ids not in the last scan). More than 24 ids: "Which programs?" |
+| `apps.open` | `appId` (string) | Opens that program on the laptop. Only an id from the laptop's own last scan is launched; anything else (a path, a command, an id a refresh dropped) is rejected with "That program isn't in the list. Refresh and try again." Not `{id}`: `id` is a number elsewhere |
+
+- **Dashy can't be ended.** The agent's own process and every process whose parent chain reaches it (the PowerShell helper and any children) are found by process id and parent id, never by name. Ending `node` closes the user's other Node programs and never the agent; a group made only of Dashy's own processes has `canEnd: false`. There is no protected-name list: anything else the user can end, can be ended.
+- **Limits.** `apps.list` and `apps.icons` run in their own short-lived PowerShell (never the shared helper, so volume, music and the clipboard are not held up). The laptop allows 15 s for each and the phone 20 s; every other Round A command uses the default (laptop 5 s, phone 6 s).
+- **Phone messages.** After `apps.open` fails with "isn't in the list", the phone says "That program isn't on this laptop any more." Quick actions are saved on the phone only (`quick-actions-v1`: `[{id, name}]`, at most 8; icons in `quick-icons-v1`).
 
 ### `ytAccount` (server push)
 `{"type":"ytAccount","account":{"signedIn":bool,"avatar":string|null,"name":string|null},"timedOut":bool}`. After `yt.signin` the agent checks every 1 s for up to 5 minutes and pushes this once: when the sign-in is seen (`timedOut:false`) or at the timeout (`timedOut:true`). When you are already signed in and tap **Switch account**, the watcher waits for the account to really change; if it doesn't within 5 minutes it ends with `signedIn:true, timedOut:true`.

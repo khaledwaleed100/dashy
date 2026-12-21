@@ -167,7 +167,7 @@ test('signIn: pushes the account once as soon as sign-in is seen', async () => {
   const launches: boolean[] = [];
   const cdp = fakeCdp((e) => (e.includes('LOGGED_IN') ? (++checks >= 3 ? { signedIn: true, avatar: 'https://a/x.png', name: null } : { signedIn: false, avatar: null, name: null }) : null));
   const pushed: any[] = [];
-  const yt = createYouTube(async (l) => { launches.push(l); return cdp; }, { signInPollMs: 5, signInTimeoutMs: 5000, onAccount: (a, t) => pushed.push([a, t]) });
+  const yt = createYouTube(async (l) => { launches.push(l); return cdp; }, { signInPollMs: 5, signInTimeoutMs: 5000, avatarGraceMs: 0, onAccount: (a, t) => pushed.push([a, t]) });
   await yt.signIn();
   await sleep(150);
   assert.deepEqual(pushed, [[{ signedIn: true, avatar: 'https://a/x.png', name: null }, false]]);
@@ -262,4 +262,39 @@ test('createYouTube.jump sends the script; dispatcher validates the video id', a
   await d('yt.jump', { videoId: 'AAAAAAAAAAA' });
   assert.deepEqual(calls, ['AAAAAAAAAAA']);
   for (const bad of [undefined, '', 'short', 'has space!!', "x'; alert(1);//"]) await assert.rejects(d('yt.jump', { videoId: bad as any }), /valid video/);
+});
+
+test('signIn: waits for the avatar after sign-in, pushing as soon as it shows', async () => {
+  let checks = 0;
+  const cdp = fakeCdp(() => (++checks >= 2 ? { signedIn: true, avatar: 'https://a/x.png', name: null } : { signedIn: true, avatar: null, name: null }));
+  const pushed: any[] = [];
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, avatarGraceMs: 5000, onAccount: (a, t) => pushed.push([a.avatar, t]) });
+  await yt.signIn();
+  await sleep(150);
+  assert.deepEqual(pushed, [['https://a/x.png', false]]);
+});
+
+test('signIn: avatar that never shows is pushed as null after the grace', async () => {
+  const cdp = fakeCdp(() => ({ signedIn: true, avatar: null, name: null }));
+  const pushed: any[] = [];
+  const t0 = Date.now();
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, avatarGraceMs: 60, onAccount: (a, t) => pushed.push([a, t, Date.now() - t0]) });
+  await yt.signIn();
+  await sleep(250);
+  assert.equal(pushed.length, 1);
+  assert.deepEqual(pushed[0].slice(0, 2), [{ signedIn: true, avatar: null, name: null }, false]);
+  assert.ok(pushed[0][2] >= 55, 'waited for the grace');
+});
+
+test('a second signIn during a watch restarts the full timeout, still one timer', async () => {
+  const cdp = fakeCdp(() => ({ signedIn: false, avatar: null, name: null }));
+  const pushed: number[] = [];
+  const t0 = Date.now();
+  const yt = createYouTube(async () => cdp, { signInPollMs: 5, signInTimeoutMs: 120, onAccount: () => pushed.push(Date.now() - t0) });
+  await yt.signIn();
+  await sleep(80);
+  await yt.signIn();
+  await sleep(300);
+  assert.equal(pushed.length, 1);
+  assert.ok(pushed[0] >= 190, `deadline was reset (${pushed[0]})`);
 });

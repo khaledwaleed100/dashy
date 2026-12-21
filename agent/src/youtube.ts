@@ -29,8 +29,8 @@ const notRunning = <T>(v: T) => (e: Error) => { if (e.message === 'NOT_RUNNING')
 const SIGNED_OUT: YtAccount = { signedIn: false, avatar: null, name: null };
 const NOTHING = 'Nothing is playing on the laptop.';
 
-export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number; watchMs?: number; choice?: BrowserChoice; onAccount?: (a: YtAccount, timedOut: boolean) => void; signInPollMs?: number; signInTimeoutMs?: number } = {}): YouTube {
-  const { pollMs = 400, searchTimeoutMs = 8000, watchMs = 700, signInPollMs = 1000, signInTimeoutMs = 300_000 } = opts;
+export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: { pollMs?: number; searchTimeoutMs?: number; watchMs?: number; choice?: BrowserChoice; onAccount?: (a: YtAccount, timedOut: boolean) => void; signInPollMs?: number; signInTimeoutMs?: number; avatarGraceMs?: number } = {}): YouTube {
+  const { pollMs = 400, searchTimeoutMs = 8000, watchMs = 700, signInPollMs = 1000, signInTimeoutMs = 300_000, avatarGraceMs = 4000 } = opts;
   const q = createQueue();
   let watcher: ReturnType<typeof setInterval> | null = null;
   let advancedFrom = ''; // the video we already moved on from, so one ending never advances twice
@@ -73,11 +73,13 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
     if (!r || typeof r !== 'object') return { ...SIGNED_OUT };
     return { signedIn: r.signedIn === true, avatar: typeof r.avatar === 'string' ? r.avatar : null, name: typeof r.name === 'string' ? r.name : null };
   };
+  let deadline = 0;
   let signInWatch: ReturnType<typeof setInterval> | null = null;
   const watchSignIn = () => {
+    deadline = Date.now() + signInTimeoutMs;
     if (signInWatch) return;
-    const deadline = Date.now() + signInTimeoutMs;
     let busy = false;
+    let seenAt = 0; // when signed-in first showed without a picture
     const timer = signInWatch = setInterval(async () => {
       if (busy) return;
       busy = true;
@@ -85,6 +87,10 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
         let a = { ...SIGNED_OUT };
         try { a = await readAccount(); } catch { /* keep trying until the timeout */ }
         if (signInWatch !== timer) return;
+        if (a.signedIn && !a.avatar) { // the picture can render a moment after the flag: give it a few ticks
+          seenAt ||= Date.now();
+          if (Date.now() - seenAt < avatarGraceMs) return;
+        }
         const timedOut = !a.signedIn && Date.now() >= deadline;
         if (!a.signedIn && !timedOut) return;
         clearInterval(timer); signInWatch = null;

@@ -13,7 +13,7 @@ For you, on your real phone and laptop. It takes about 15 minutes. For each step
 
 3. Look at the top and bottom of Home.
    You should see: nothing hidden under the clock and battery icons at the top, and the dock (the bar at the bottom) fully above the system bar.
-4. Repeat step 3 after changing Android's navigation style (Settings → System → Navigation mode): once with **Gesture navigation**, once with **3-button navigation**.
+4. Repeat step 3 after changing Android's navigation style (for example Settings → System → Navigation mode, wherever your phone puts it): once with **Gesture navigation**, once with **3-button navigation**.
    You should see: the same in both. The dock never sits under the buttons or the gesture line.
 
 ## C. Home and moving around
@@ -64,23 +64,21 @@ For you, on your real phone and laptop. It takes about 15 minutes. For each step
 ## G. Animations off
 
 22. In Android Settings → Accessibility (look for **Remove animations**, sometimes under Visibility enhancements), switch it on. Open Dashy and move around.
-    You should see: no zooms, slides or springs. Everything still works. Switch it off again afterwards if you like the motion.
-23. Switch **Remove animations** back off (if you turned it on). On Controls, hold the **reset graphics driver** button until it completes.
-    You should see: a short vibration when the hold completes (and the screen flicker from step 31).
+    You should see: no zooms, slides or springs. Everything still works. Switch it off again afterwards to get the motion back.
 
 ## H. Everything still works
 
 Check each of these as before. Nothing about how they work was changed.
 
-24. **Media:** play some music on the laptop. You should see the song, cover and lyrics; play/pause, next and previous work. On a short phone you may need to scroll a little to reach the play buttons (a known limit).
-25. **YouTube:** search for a video, play it, use the remote buttons, add something to **Up next**.
-26. **Clipboard, laptop to phone:** copy text on the laptop. You should see it on the phone. (Pictures from the laptop are not fixed yet; that comes in Phase 2.)
-27. **Clipboard, phone to laptop:** send text from the phone, then press Ctrl+V on the laptop. You should get the same text.
-28. **Controls:** change the volume and the brightness. You should see the laptop follow.
-29. **Boost** (on **Stats**): tap it. You should see a short message that it ran.
-30. **Lock, Sleep, Shut down:** tap **Shut down**. You should see a 10-second countdown with a **Cancel** button; tap **Cancel** before it ends. Try Lock if you want (the laptop locks), and Sleep only if you are happy for it to sleep.
-31. **Reset graphics driver:** hold the button for one second. You should see the laptop screen flicker for a moment.
-32. **Unpair:** only if you want to re-test pairing. **Settings → Unpair this laptop** returns you to the pairing screen; scan the QR again to pair.
+23. **Media:** play some music on the laptop. You should see the song, cover and lyrics; play/pause, next and previous work. On a short phone you may need to scroll a little to reach the play buttons (a known limit).
+24. **YouTube:** search for a video, play it, use the remote buttons, add something to **Up next**.
+25. **Clipboard, laptop to phone:** copy text on the laptop. You should see it on the phone. (Pictures from the laptop are not fixed yet; that comes in Phase 2.)
+26. **Clipboard, phone to laptop:** send text from the phone, then press Ctrl+V on the laptop. You should get the same text.
+27. **Controls:** change the volume and the brightness. You should see the laptop follow.
+28. **Boost** (on **Stats**): tap it. You should see a message at the bottom: "Freed … of memory", or "Memory is already lean. Nothing much to free." Either one means it worked.
+29. **Lock, Sleep, Shut down:** **hold Shut down for one second.** You should see a 10-second countdown and a **Cancel shutdown** button; tap **Cancel shutdown** before it ends. Tap **Lock** if you want (the laptop locks). To test Sleep, **hold** it for one second, only if you are happy for the laptop to sleep.
+30. **Reset graphics driver:** hold the button for one second. You should see the laptop screen flicker for a moment, and the phone gives a short vibration when the hold completes (Shut down vibrates the same way).
+31. **Unpair:** only if you want to re-test pairing. **Settings → Unpair this laptop** returns you to the pairing screen; scan the QR again to pair.
 
 ## When you are done
 

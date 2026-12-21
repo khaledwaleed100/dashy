@@ -68,15 +68,21 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
     }
   }
   // never launches a browser; "not running" counts as signed out
-  const readAccount = async (): Promise<YtAccount> => {
-    const r = await use((c) => c.evaluate<Partial<YtAccount> | null | undefined>(ACCOUNT_JS), false).catch(notRunning(null));
-    if (!r || typeof r !== 'object') return { ...SIGNED_OUT };
-    return { signedIn: r.signedIn === true, avatar: typeof r.avatar === 'string' ? r.avatar : null, name: typeof r.name === 'string' ? r.name : null };
+  // onYt=false means "not on a YouTube page" (Google redirect/chooser pages, YouTube still loading): signedIn is unknown there
+  const readRaw = async (): Promise<{ a: YtAccount; onYt: boolean }> => {
+    const r = await use((c) => c.evaluate<(Partial<YtAccount> & { onYt?: boolean }) | null | undefined>(ACCOUNT_JS), false).catch(notRunning(null));
+    if (!r || typeof r !== 'object') return { a: { ...SIGNED_OUT }, onYt: true };
+    return { a: { signedIn: r.signedIn === true, avatar: typeof r.avatar === 'string' ? r.avatar : null, name: typeof r.name === 'string' ? r.name : null }, onYt: r.onYt !== false };
   };
+  const readAccount = async (): Promise<YtAccount> => (await readRaw()).a;
+  // baseline for a watch: off-YouTube or unreadable counts as signed out
+  const readBaseline = async (): Promise<YtAccount> => { try { const r = await readRaw(); return r.onYt ? r.a : { ...SIGNED_OUT }; } catch { return { ...SIGNED_OUT }; } };
   let deadline = 0;
   let signInWatch: ReturnType<typeof setInterval> | null = null;
-  const watchSignIn = (base: YtAccount) => {
+  const watchSignIn = async (first: YtAccount | null) => {
     deadline = Date.now() + signInTimeoutMs;
+    if (signInWatch) return;
+    const base = first ?? await readBaseline(); // re-entry whose earlier watch already finished: take a fresh baseline
     if (signInWatch) return;
     let busy = false;
     let seenAt = 0; // when signed-in first showed without a picture
@@ -86,16 +92,17 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
       busy = true;
       try {
         let a = { ...SIGNED_OUT };
-        try { a = await readAccount(); } catch { /* keep trying until the timeout */ }
+        let onYt = false; // unknown until read
+        try { ({ a, onYt } = await readRaw()); } catch { /* keep trying until the timeout */ }
         if (signInWatch !== timer) return;
         if (a.signedIn && !a.avatar) { // the picture can render a moment after the flag: give it a few ticks
           seenAt ||= Date.now();
           if (Date.now() - seenAt < avatarGraceMs) return;
         }
-        if (!a.signedIn) sawOut = true;
+        if (onYt && !a.signedIn) sawOut = true; // off-YouTube pages are unknown, not signed out
         // already signed in when the watch began (Switch account): the old account doesn't count as success
         const changed = (n: string | null, o: string | null) => n !== null && n !== o;
-        const qualifies = a.signedIn && (!base.signedIn || sawOut || changed(a.avatar, base.avatar) || changed(a.name, base.name));
+        const qualifies = onYt && a.signedIn && (!base.signedIn || sawOut || changed(a.avatar, base.avatar) || changed(a.name, base.name)); // (name is always null today, so that part is dormant)
         const timedOut = !qualifies && Date.now() >= deadline;
         if (!qualifies && !timedOut) return;
         clearInterval(timer); signInWatch = null;
@@ -142,9 +149,9 @@ export function createYouTube(connect: (launch: boolean) => Promise<Cdp>, opts: 
     jump: (id) => ok(jumpJs(id), "Couldn't jump to that video."),
     signIn: async () => {
       // a fresh watch first notes who is signed in now (never launching a browser); a re-entry only re-navigates
-      const base = signInWatch ? SIGNED_OUT : await readAccount().catch(() => ({ ...SIGNED_OUT }));
+      const base = signInWatch ? null : await readBaseline();
       await use((c) => c.navigate(SIGNIN_URL));
-      watchSignIn(base);
+      await watchSignIn(base);
     },
     account: readAccount,
     browsers: async () => opts.choice?.browsers() ?? [],

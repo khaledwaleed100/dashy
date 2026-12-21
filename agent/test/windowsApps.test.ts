@@ -32,22 +32,23 @@ test('icons script mentions ExtractAssociatedIcon and 64, and parses {id: dataUr
   assert.match(iconsScript, /64, 64/);
   assert.match(iconsScript, /HighQualityBicubic/);
   assert.match(iconsScript, /Transparent/);
-  assert.match(iconsScript, /IsPathRooted[\s\S]*Test-Path -LiteralPath \$id -PathType Leaf/);
+  assert.match(iconsScript, /IsPathRooted\(\$path\)[\s\S]*Test-Path -LiteralPath \$path -PathType Leaf/);
   assert.match(iconsScript, /finally \{/);
   assert.match(iconsScript, /\[Console\]::In\.ReadToEnd\(\)/, 'ids arrive on stdin');
 
   const png = 'data:image/png;base64,AAAA';
   const file = 'C:\\Program Files\\Tool & Co\\tool "x".exe', file2 = 'D:\\Games\\game.exe';
   const store = 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App', guid = '{6D809377-6AF0-444B-8957-A3773F02200E}\\App\\app.exe', unc = '\\\\server\\share\\a.exe';
+  const badGuid = '{6D809377-6AF0-444B-8957}\\App\\app.exe', bareGuid = '{6D809377-6AF0-444B-8957-A3773F02200E}';
   const calls: { script: string; timeoutMs: number; input?: string }[] = [];
   const s = windowsAppSource({ run: async (script, timeoutMs, input) => { calls.push({ script, timeoutMs, input }); return JSON.stringify({ [file]: png, [file2]: 'javascript:alert(1)' }); } });
-  assert.deepEqual(await s.icons([store, file, guid, unc, file2]), { [store]: null, [file]: png, [guid]: null, [unc]: null, [file2]: null });
+  assert.deepEqual(await s.icons([store, file, guid, unc, file2, badGuid, bareGuid]), { [store]: null, [file]: png, [guid]: null, [unc]: null, [file2]: null, [badGuid]: null, [bareGuid]: null });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].script, iconsScript, 'ids never become part of the script text');
   assert.ok(!calls[0].script.includes('Tool & Co'));
-  // stdin carries one base64 (UTF-8) id per line, only for drive-letter paths
+  // stdin carries one base64 (UTF-8) id per line, only for drive-letter paths and well-formed {KNOWNFOLDERID}\\rest ids
   const sent = calls[0].input!.trim().split('\n').map((l) => Buffer.from(l, 'base64').toString('utf8'));
-  assert.deepEqual(sent, [file, file2]);
+  assert.deepEqual(sent, [file, guid, file2]);
 
   // nothing that looks like a file: no PowerShell at all
   calls.length = 0;
@@ -58,7 +59,7 @@ test('icons script mentions ExtractAssociatedIcon and 64, and parses {id: dataUr
   assert.throws(() => parseIcons('', ['a']), /icons/);
 });
 
-test('open passes shell:AppsFolder\\<id> as ONE argument to explorer.exe through execFile with no shell, for ids containing spaces, ampersands and quotes', async () => {
+test('open passes shell:AppsFolder\\<id> as ONE argument to explorer.exe through spawn with no shell, for ids containing spaces, ampersands and quotes', async () => {
   const seen: { file: string; args: string[]; opts: any; unref: boolean; onError: boolean }[] = [];
   const fakeSpawn: any = (file: string, args: string[], opts: any) => {
     const rec = { file, args, opts, unref: false, onError: false }; seen.push(rec);
@@ -104,4 +105,24 @@ test('the list and icon scripts run in their own short-lived powershell.exe, nev
   assert.equal(seen[0].stdin, 'QQ==\n');
   const failing: any = (_f: string, _a: string[], _o: any, cb: Function) => { setImmediate(() => cb(new Error('timed out'), '', '')); return { stdin: { on: () => {}, end: () => {} } }; };
   await assert.rejects(runPowerShell(scanScript, 12_000, undefined, failing));
+});
+
+test('icons script resolves {KNOWNFOLDERID}\\rest through SHGetKnownFolderPath (freed with CoTaskMemFree), only for a well-formed GUID, and rejects ..', () => {
+  assert.match(iconsScript, /DllImport\("shell32\.dll"\)\][^\n]*SHGetKnownFolderPath/);
+  assert.match(iconsScript, /DllImport\("ole32\.dll"\)\][^\n]*CoTaskMemFree/);
+  assert.match(iconsScript, /finally \{ if \(p != IntPtr\.Zero\) CoTaskMemFree\(p\); \}/, 'the returned string is always freed');
+  // the GUID must be the full 8-4-4-4-12 hex form, followed by a backslash and something
+  const re = /\[regex\]::Match\(\$id, '(.+?)'\)/.exec(iconsScript);
+  assert.ok(re, 'a regex decides the {GUID}\\rest form');
+  const m = new RegExp(re![1]) // .NET and JS agree on this pattern;
+  assert.ok(m.test('{6D809377-6AF0-444B-8957-A3773F02200E}\\Notepad++\\notepad++.exe'));
+  for (const bad of ['{6D809377-6AF0-444B-8957}\\a.exe', '{6D809377-6AF0-444B-8957-A3773F02200E}', '{6D809377-6AF0-444B-8957-A3773F02200EZ}\\a.exe', 'x{6D809377-6AF0-444B-8957-A3773F02200E}\\a.exe', 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'])
+    assert.ok(!m.test(bad), bad);
+  // after joining: no .. segment, rooted, not a network path, an existing file — then the same extraction as any path
+  const fn = iconsScript.slice(iconsScript.indexOf('function Resolve-IconPath'), iconsScript.indexOf('foreach ($line'));
+  assert.match(fn, /-split '\[\\\\\/\]'\) -contains '\.\.'\) \{ return \$null \}/);
+  assert.ok(fn.indexOf("-contains '..'") > fn.indexOf('[KnownFolder]::Get'), '.. is checked on the joined path');
+  assert.match(fn, /StartsWith\('\\\\'\)\) \{ return \$null \}/);
+  assert.match(iconsScript, /\$path = Resolve-IconPath \$id/);
+  assert.match(iconsScript, /ExtractAssociatedIcon\(\$path\)/);
 });

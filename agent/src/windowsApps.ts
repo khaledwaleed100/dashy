@@ -17,22 +17,51 @@ Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress
 `;
 
 // Ids arrive on stdin, one base64 (UTF-8) id per line, so no id is ever part of the script text.
-// Only rooted paths to existing files get an icon; anything that fails for an id leaves it null (a letter tile).
+// Only rooted paths to existing files (after resolving a known folder) get an icon; anything that fails for an id leaves it null (a letter tile).
 export const iconsScript = String.raw`
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class KnownFolder {
+  [DllImport("shell32.dll")] static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
+  [DllImport("ole32.dll")] static extern void CoTaskMemFree(IntPtr p);
+  public static string Get(Guid id) {
+    IntPtr p = IntPtr.Zero;
+    try { return SHGetKnownFolderPath(id, 0, IntPtr.Zero, out p) == 0 ? Marshal.PtrToStringUni(p) : null; }
+    finally { if (p != IntPtr.Zero) CoTaskMemFree(p); }
+  }
+}
+"@
+# An id is either a plain path or {KNOWNFOLDERID}\rest (how Get-StartApps lists many desktop programs).
+# Whatever it is, the result must be a rooted local path to an existing file with no '..' segment; anything else is $null.
+function Resolve-IconPath([string]$id) {
+  $m = [regex]::Match($id, '^\{([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\}\\(.+)$')
+  if ($m.Success) {
+    $dir = [KnownFolder]::Get([Guid]$m.Groups[1].Value)
+    if (-not $dir) { return $null }
+    $path = $dir.TrimEnd('\') + '\' + $m.Groups[2].Value
+  } else { $path = $id }
+  if (@($path -split '[\\/]') -contains '..') { return $null }
+  if (-not [System.IO.Path]::IsPathRooted($path)) { return $null }
+  if ($path.StartsWith('\\')) { return $null }
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+  return $path
+}
 $out = @{}
 foreach ($line in ([Console]::In.ReadToEnd() -split '\r?\n')) {
   $t = $line.Trim()
   if (-not $t) { continue }
-  $id = $null; $icon = $null; $src = $null; $bmp = $null; $g = $null; $ms = $null
+  $id = $null; $path = $null; $icon = $null; $src = $null; $bmp = $null; $g = $null; $ms = $null
   try {
     $id = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($t))
     $out[$id] = $null
-    if ([System.IO.Path]::IsPathRooted($id) -and (Test-Path -LiteralPath $id -PathType Leaf)) {
-      $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($id)
+    $path = Resolve-IconPath $id
+    if ($path -and [System.IO.Path]::IsPathRooted($path) -and (Test-Path -LiteralPath $path -PathType Leaf)) {
+      $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($path)
       if ($icon) {
         $src = $icon.ToBitmap()
         $bmp = New-Object System.Drawing.Bitmap(64, 64, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -87,8 +116,9 @@ export function parseIcons(stdout: string, ids: string[]): Record<string, string
   return Object.fromEntries(ids.map((id) => { const v = got[id]; return [id, typeof v === 'string' && v.startsWith(PNG) ? v : null]; }));
 }
 
-// Drive-letter paths only: Store app ids and known-folder ids stay letter tiles this round, and network paths are never touched.
-const isFilePath = (id: string) => /^[A-Za-z]:\\/.test(id);
+// Drive-letter paths and {KNOWNFOLDERID}\rest ids (the script turns the GUID into its folder). Store app ids (Package!App)
+// stay letter tiles this round, and network paths are never touched.
+const isFilePath = (id: string) => /^[A-Za-z]:\\/.test(id) || /^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}\\./.test(id);
 
 // powershell.exe in its own process; `input` goes to stdin, which is then closed.
 export const runPowerShell = (script: string, timeoutMs: number, input?: string, exec: typeof execFile = execFile): Promise<string> =>

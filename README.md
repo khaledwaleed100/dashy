@@ -34,7 +34,7 @@ Camera not working? In the browser tab, open **Can't scan? Paste this code inste
 - Animations follow your phone: turn on Android's **Remove animations** and Dashy stops moving things too.
 - For CPU temperature, also run [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) as administrator and enable *Options → Remote Web Server*. Everything else works without it.
 
-**About the shared clipboard:** history is kept in the laptop's memory only (the last 20 items, up to 40 MB; pictures you send from the phone up to 8 MB) and is only sent to your paired phone. Whatever was on the clipboard before Dashy started is never imported, and items a password manager marks as sensitive are skipped. Android doesn't let apps watch the clipboard in the background, so on the phone you send things with a button.
+**About the shared clipboard:** history is kept in the laptop's memory only (the last 20 items, up to 40 MB; pictures you send from the phone about 8 MB) and is only sent to your paired phone. Whatever was on the clipboard before Dashy started is never imported, and items a password manager marks as sensitive are skipped. Android doesn't let apps watch the clipboard in the background, so on the phone you send things with a button.
 
 ## Problems
 

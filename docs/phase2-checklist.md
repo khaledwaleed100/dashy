@@ -4,14 +4,14 @@ For you, on your real phone and laptop. It takes about 25 minutes. For each step
 
 ## A. Install the test build
 
-1. On the phone, open the test build's page on GitHub Releases (the newest one marked **Pre-release**) and download **dashy.apk**. Install it over the current Dashy. On the laptop, unzip the matching **dashy-windows.zip** and start **Start Dashy.bat**.
+1. On the phone, open the test build's page on GitHub Releases (the newest one marked **Pre-release**) and download **dashy.apk**. Install it over the current Dashy. On the laptop, close Dashy first, then extract the new **dashy-windows.zip** over your existing Dashy folder (replace the files, keep `agent\config.json`) and start **Start Dashy.bat**. If you unzip into a new folder instead, you'll pair again (scan the QR code).
    You should see: the app installs as an update. Open Dashy: you are still paired, with no QR scan.
 
 ## B. Pictures on the clipboard
 
 2. On the laptop, take a screenshot into the clipboard (Win + Shift + S), then open **Clipboard** on the phone.
    You should see: a card **From your laptop** with a preview of the picture within about 2 seconds.
-3. While that is happening, open **Controls** and move the volume slider.
+3. While a big screenshot is still syncing, open **Controls** and move the volume slider. This checks that volume still responds while a picture is being handled.
    You should see: the laptop's volume follows right away.
 4. Back in **Clipboard**, tap **Copy to phone** on the picture, then paste it somewhere (for example a chat).
    You should see: "Copied to this phone." and the full-size picture, not the small preview.
@@ -29,7 +29,7 @@ For you, on your real phone and laptop. It takes about 25 minutes. For each step
 9. Open **Settings → Pairing**.
    You should see: **Laptop** with your laptop's name and **Address** with its address.
 10. Turn the phone's Wi‑Fi off (or join a different network). Open **Settings → Pairing → Re-pair**, tap **Scan QR code** and scan the QR on the laptop.
-    You should see: "Can't reach your laptop. Make sure Dashy is running on it and both are on the same Wi‑Fi…" and a **Try again** button. Turn Wi‑Fi back on and tap **Try again**: it connects.
+    You should see: "Can't reach your laptop. Make sure Dashy is running on it and both are on the same Wi‑Fi…" and a **Try again** button. Turn Wi‑Fi back on and tap **Try again**: it checks the same scanned code again, without scanning, and connects.
 11. Go to **Settings → Pairing → Re-pair** and then press the back arrow at the top left without scanning.
     You should see: you are back in Settings and the pairing still works (Home still shows live stats).
 12. Close Dashy on the laptop. Delete the file `agent\config.json` in the Dashy folder, start **Start Dashy.bat** again, then open the app on the phone.
@@ -56,7 +56,7 @@ For you, on your real phone and laptop. It takes about 25 minutes. For each step
 
 ## E. Look at these carefully (they can't be tested off the laptop)
 
-- **Picture saving on Windows:** the picture copy and the PowerShell helper only run on Windows. Try a very small and a very large screenshot (for example a multi-monitor capture, or Win + PrtScn on a big screen). Large ones should still arrive; one that is too large shows "That picture is too big to send." If a picture never arrives, check the Dashy window for `clipboard picture skipped after 3 failures`.
+- **Picture saving on Windows:** the picture copy and the PowerShell helper only run on Windows. Try a very small and a very large screenshot (for example a full-screen or multi-monitor capture with Win + Shift + S, or PrtScn alone). Large ones should still arrive; one that is too large shows "That picture is too big to send." If a picture never arrives, check the Dashy window for `clipboard picture skipped after 3 failures`.
 - **Temp files:** open `%TEMP%\dashy-clips\`. It should be emptied when Dashy starts, and files should disappear when you remove a card (the ✕) or the history passes 20 items.
 - **Closing the old browser:** change browser while the old Dashy window is open. It should close and the new one open. If it doesn't, the phone should say "Close the Dashy window of Chrome and try again." and the old browser should keep working.
 - **Avatar:** after signing in, your Google picture should show next to "Signed in ✓". If only the name shows, tell me which browser it was.

@@ -34,13 +34,13 @@
 4. **Android Back while a sheet is open** closes the sheet, and doesn't leave the page or exit. Pinned in Task 8 (`backAction`).
 5. **A photo the phone can't decode or a huge photo** (HEIC on an older WebView, a 12 MP JPEG, a PNG with transparency) either becomes a ≤ 1600 px JPEG or shows "Couldn't read that picture. Try a JPEG or PNG." without changing the current background. Pinned in Task 9.
 
-## Status (paused 2026-12-20)
+## Status (complete 2026-12-21)
 
-- **Tasks 1–10:** done, each reviewed and fixed until clean.
-- **Task 11 (phone layout check):** script and fixes committed; `npm run check:layout` passed at 360 × 780. The last change (Media title clamps to one line on screens ≤ 820 px tall, plus a long-title check) passed the unit tests but **has not been re-run through `npm run check:layout` or task-reviewed yet**. Resume here: build, run the layout check, then review Task 11 as a whole (`git diff 8e34daa..HEAD`).
-- **Task 12 (checklist, README, test build):** not started.
-- **Known limit:** on 360 × 640 phones the Media play buttons need a scroll (`LAYOUT_HEIGHT=640` shows it).
-- **Open minor findings** from the task reviews, to triage in the final whole-branch review: Back on a deep-linked first page can't exit the app; a brief storage error at startup turns the photo background off for good; edge fades may look like a dark band inside cards; reduced-motion and rapid-tap leftovers in page transitions; dock blur during page changes (check on the phone); Sand accents used as the fallback on photos.
+- **All 12 tasks:** done, each reviewed and fixed until clean. A final whole-branch review was followed by one fix wave, and its re-review is clean.
+- **Checks at the end:** unit tests 171/171, production and development builds succeed, `npm run check:layout` reports "all layout checks passed".
+- **Not yet done:** test build `v0.5.0-beta.1` is waiting for the owner's go-ahead (Task 12, Step 5).
+- **Known limit:** on 360 × 640 phones the Media play buttons need a scroll.
+- **Remaining minor items** are listed in the final hand-off message; none blocks testing on the phone.
 
 ---
 
@@ -585,18 +585,18 @@ git commit -m "app: automated phone layout check (insets, 48 px targets, dock cl
 - Create: `docs/phase1-checklist.md`
 - Modify: `README.md` (Everyday use: Home, the dock, Settings → Background and Dock). `PROTOCOL.md` doesn't change in Phase 1.
 
-- [ ] **Step 1: Write the owner's checklist**
+- [x] **Step 1: Write the owner's checklist**
 
 Short numbered steps for the phone and laptop, each with what to look for: install the pre-release over the current app, the pairing is still there; nothing covered at the top or bottom, in gesture and 3-button navigation; tap each Home card, check the zoom in and out and that Android Back works; the dock slide, choosing 4 dock sections; Background: each theme, then your photo, with both sliders; lists scroll without moving the page; turn on "Remove animations" in Android's accessibility settings and check nothing moves; every existing section still works (music, YouTube, clipboard text both ways, volume, brightness, Boost, lock/sleep/shut down with cancel, graphics reset).
 
-- [ ] **Step 2: Update the README's Everyday use section for Home, the dock and Settings**
+- [x] **Step 2: Update the README's Everyday use section for Home, the dock and Settings**
 
-- [ ] **Step 3: Run everything once more**
+- [x] **Step 3: Run everything once more**
 
 Run: `cd app && npx ng test --watch=false && npx ng build && npm run check:layout && cd ../agent && npm test`
 Expected: all pass.
 
-- [ ] **Step 4: Commit and push**
+- [x] **Step 4: Commit and push**
 
 ```bash
 git add docs/phase1-checklist.md README.md
@@ -604,6 +604,6 @@ git commit -m "docs: Phase 1 phone checklist and README for the new Home"
 git push -u origin claude/affectionate-hopper-7s40sv
 ```
 
-- [ ] **Step 5: Ask the owner before publishing the test build**
+- [x] **Step 5: Ask the owner before publishing the test build**
 
 Publishing is the owner's call. Ask: "Shall I publish test build v0.5.0-beta.1 from this branch?" Only after a yes, push the tag (`git tag v0.5.0-beta.1 && git push origin v0.5.0-beta.1`), which runs `release.yml` as a pre-release. Then report the release page and the checklist to the owner.

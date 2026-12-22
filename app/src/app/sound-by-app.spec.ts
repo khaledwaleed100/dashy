@@ -207,4 +207,44 @@ describe('SoundByApp', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(calls('mixer.list')).toBe(during + 1);
   });
+
+  it('a release outside the row (window pointerup) releases the held row, and listeners go away on destroy', async () => {
+    const { f, el } = await render();
+    el.querySelectorAll('.row')[0].dispatchEvent(new Event('pointerdown'));
+    drag(el, 0, 80);
+    await vi.advanceTimersByTimeAsync(4000);
+    f.detectChanges();
+    expect(slider(el, 0).value).toBe('80'); // still held
+    window.dispatchEvent(new Event('pointerup'));
+    await vi.advanceTimersByTimeAsync(1000);
+    f.detectChanges();
+    expect(slider(el, 0).value).toBe('80'); // hold-off after release
+    await vi.advanceTimersByTimeAsync(2000);
+    f.detectChanges();
+    expect(slider(el, 0).value).toBe('40');
+    // pointercancel does the same
+    el.querySelectorAll('.row')[0].dispatchEvent(new Event('pointerdown'));
+    drag(el, 0, 90);
+    window.dispatchEvent(new Event('pointercancel'));
+    await vi.advanceTimersByTimeAsync(4000);
+    f.detectChanges();
+    expect(slider(el, 0).value).toBe('40');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    f.destroy();
+    expect(remove.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['pointerup', 'pointercancel']));
+  });
+
+  it('row order is frozen while a row is held and follows activity again after release', async () => {
+    const { f, el } = await render();
+    const names = () => [...el.querySelectorAll('.row .mute')].map((x) => x.getAttribute('aria-label')?.replace(/^(Un)?[Mm]ute /, ''));
+    expect(names()).toEqual(['CHROME', '<B>X</B>', 'IDLE']);
+    el.querySelectorAll('.row')[0].dispatchEvent(new Event('pointerdown'));
+    reply = [row('chrome', 40, false, false), row('idle', 10, false, true), row('<b>x</b>', 20), row('new', 5)];
+    await vi.advanceTimersByTimeAsync(2000);
+    f.detectChanges();
+    expect(names()).toEqual(['CHROME', '<B>X</B>', 'IDLE', 'NEW']); // chrome kept its place; the new program is last
+    window.dispatchEvent(new Event('pointerup'));
+    f.detectChanges();
+    expect(names()).toEqual(['IDLE', '<B>X</B>', 'NEW', 'CHROME']);
+  });
 });

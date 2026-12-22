@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { describeUntil, lengthFor } from './power-util';
 import type { PowerInfo, PowerMode } from './protocol';
 import { Session } from './session';
@@ -38,6 +38,7 @@ type Minutes = 60 | 120 | 0;
     }`,
   styles: `
     :host { display: block; }
+    section { margin-top: var(--gap); }
     .sub { margin-top: var(--s3); }
     .seg { display: flex; gap: var(--s2); }
     .chip { flex: 1; min-height: var(--tap); padding: 0 var(--s2); border-radius: 16px; border: 1px solid var(--glass-border); background: var(--glass); color: var(--text); font: 600 15px Barlow, sans-serif; cursor: pointer; transition: background .2s var(--ease), border-color .2s var(--ease);
@@ -56,9 +57,20 @@ export class PowerCard {
   protected readonly lengths: { id: Minutes; label: string }[] = [{ id: 60, label: '1 hour' }, { id: 120, label: '2 hours' }, { id: 0, label: 'Until I turn it off' }];
   protected readonly modes: { id: PowerMode; label: string }[] = [{ id: 'efficiency', label: 'Best power efficiency' }, { id: 'balanced', label: 'Balanced' }, { id: 'performance', label: 'Best performance' }];
 
+  private recheck: ReturnType<typeof setTimeout> | null = null;
+
   constructor() {
     effect(() => { if (this.conn.state() === 'online') void this.read(); });
+    inject(DestroyRef).onDestroy(() => this.clearRecheck());
   }
+
+  /** Just after the deadline; if the laptop's clock puts it already in the past while still held, back off instead of polling every second. */
+  private recheckDelay(until: number): number {
+    const left = until - Date.now();
+    return left > 0 ? Math.min(left + 1000, 2_000_000_000) : 15_000;
+  }
+
+  private clearRecheck(): void { if (this.recheck !== null) clearTimeout(this.recheck); this.recheck = null; }
 
   private async read(): Promise<void> {
     try { this.take(await this.conn.send('power.get')); } catch { /* quiet: keep what is shown */ }
@@ -67,6 +79,9 @@ export class PowerCard {
   private take(v: unknown): boolean {
     const p = v as Partial<PowerInfo> | null;
     if (!p || typeof p !== 'object' || typeof p.keepAwake !== 'boolean') return false;
+    // One re-read just after the deadline, so a card left open never offers controls for a hold that has already ended.
+    this.clearRecheck();
+    if (p.keepAwake && typeof p.until === 'number') this.recheck = setTimeout(() => { this.recheck = null; void this.read(); }, this.recheckDelay(p.until));
     if (p.keepAwake) this.length.set(lengthFor(typeof p.until === 'number' ? p.until : null, Date.now(), this.length()));
     this.info.set({ keepAwake: p.keepAwake, screen: p.screen === true, until: typeof p.until === 'number' ? p.until : null, mode: p.mode ?? null });
     return true;

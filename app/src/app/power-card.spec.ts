@@ -182,4 +182,42 @@ describe('PowerCard', () => {
     for (const o of ['1 hour', '2 hours', 'Until I turn it off'])
       expect(radio(el, 'Keep awake for', o)?.getAttribute('aria-checked')).toBe(String(o === label));
   });
+
+  it('re-reads once just after the deadline, re-arms from each read, and stops on destroy', async () => {
+    info = { keepAwake: true, screen: false, until: Date.now() + 60_000, mode: 'balanced' };
+    const { f, el } = await render();
+    expect(calls('power.get').length).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls('power.get').length).toBe(1); // not yet: one second of grace
+    info = { keepAwake: false, screen: false, until: null, mode: 'balanced' }; // the laptop released at the deadline
+    await vi.advanceTimersByTimeAsync(1000);
+    f.detectChanges();
+    expect(calls('power.get').length).toBe(2);
+    expect(sw(el, 'Keep screen on')).toBeUndefined(); // no stale Keep screen on switch
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(calls('power.get').length).toBe(2); // off: nothing armed
+    // a new deadline arms again; destroy clears it
+    info = { keepAwake: true, screen: false, until: Date.now() + 30_000, mode: 'balanced' };
+    await tap(f, sw(el, 'Keep awake'));
+    const n = calls('power.get').length;
+    f.destroy();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls('power.get').length).toBe(n);
+  });
+
+  it('a change clears the pending re-read and arms a new one for the new deadline', async () => {
+    info = { keepAwake: true, screen: false, until: Date.now() + 60_000, mode: 'balanced' };
+    const { f, el } = await render();
+    await tap(f, radio(el, 'Keep awake for', '2 hours'));
+    const n = calls('power.get').length;
+    await vi.advanceTimersByTimeAsync(61_000); // the old deadline passes: no extra read
+    expect(calls('power.get').length).toBe(n);
+    await vi.advanceTimersByTimeAsync(2 * 3_600_000 - 61_000);
+    expect(calls('power.get').length).toBe(n); // grace second not over yet
+    info = { keepAwake: false, screen: false, until: null, mode: 'balanced' };
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls('power.get').length).toBe(n + 1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls('power.get').length).toBe(n + 1);
+  });
 });

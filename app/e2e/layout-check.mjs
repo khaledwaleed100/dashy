@@ -224,6 +224,18 @@ async function checkRoute(page, route, fail) {
     else if (t > dock.top - 8) fail(route, 'media-fold', `transport row ends at ${t.toFixed(1)} before scrolling, dock top is ${dock.top.toFixed(1)} (needs ${(t - dock.top + 8).toFixed(1)} px more room)`);
   }
 
+  // card-gap (Controls): consecutive visible cards must not touch; the .glass + .glass rule does not reach across component hosts.
+  if (route === 'controls') {
+    const gaps = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('main .glass')].filter(window.__visible).map((el) => ({ r: el.getBoundingClientRect(), label: window.__label(el) }));
+      const out = [];
+      for (let i = 1; i < cards.length; i++) out.push({ gap: cards[i].r.top - cards[i - 1].r.bottom, between: `${cards[i - 1].label} and ${cards[i].label}` });
+      return { n: cards.length, out };
+    });
+    if (gaps.n < 2) fail(route, 'card-gap', `expected several cards on Controls, found ${gaps.n}`);
+    for (const g of gaps.out) if (g.gap < 4) fail(route, 'card-gap', `${g.between} are ${g.gap.toFixed(1)} px apart`);
+  }
+
   const suffix = VIEWPORT.height === 780 ? '' : `-${VIEWPORT.height}`;
   await page.screenshot({ path: join(SHOTS, `${route}${suffix}.png`) });
 

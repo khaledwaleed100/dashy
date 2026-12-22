@@ -19,7 +19,7 @@ import { throttle } from '../throttle';
     </section>
     <app-sound-by-app />
     <app-power-card />
-    <section class="glass group">
+    <section class="glass group brightness">
       <app-fader label="Built-in screen brightness" [value]="brightness() ?? 0" [disabled]="brightness() === null" (changed)="setBrightness($event)" />
       <p class="hint">{{ brightness() === null ? "This laptop's screen doesn't allow brightness changes." : "Changes the laptop's own screen. External monitors can't be controlled from here." }}</p>
     </section>
@@ -40,7 +40,8 @@ import { throttle } from '../throttle';
     </section>`,
   styles: `
     :host { display: block; }
-    .cancel { margin-top: var(--s3); }`,
+    .cancel { margin-top: var(--s3); }
+    .brightness { margin-top: var(--gap); } /* the cards before it live inside component hosts, so .glass + .glass does not reach it */`,
 })
 export class ControlsPage {
   private readonly session = inject(Session);

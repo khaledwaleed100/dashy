@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { Fader } from './fader';
 import { mergeMixer, type LocalMix } from './mixer-util';
 import type { MixerApp } from './protocol';
@@ -24,6 +24,7 @@ import { throttle } from './throttle';
     }`,
   styles: `
     :host { display: block; }
+    section { margin-top: var(--gap); }
     .row { display: grid; grid-template-columns: 1fr auto; gap: var(--s3); align-items: end; transition: opacity .2s var(--ease); }
     .row.idle { opacity: .55; }
     .mute { min-width: 84px; min-height: var(--tap); padding: 0 var(--s3); border-radius: 16px; border: 1px solid var(--glass-border); background: var(--glass); color: var(--text); font: 600 15px Barlow, sans-serif; cursor: pointer;
@@ -37,7 +38,15 @@ export class SoundByApp {
   private readonly rows = signal<MixerApp[]>([]);
   protected readonly loaded = signal(false);
   protected readonly hidden = signal(false);
-  protected readonly shown = computed(() => [...this.rows()].sort((a, b) => Number(b.active) - Number(a.active)));
+  // While a finger is on any row the order is frozen, so a program starting or stopping cannot move the slider being dragged.
+  private readonly frozen = signal<string[] | null>(null);
+  protected readonly shown = computed(() => {
+    const byActive = [...this.rows()].sort((a, b) => Number(b.active) - Number(a.active));
+    const f = this.frozen();
+    if (!f) return byActive;
+    const pos = (app: string) => { const i = f.indexOf(app); return i < 0 ? f.length : i; }; // new programs go last
+    return byActive.sort((a, b) => pos(a.app) - pos(b.app));
+  });
   protected readonly muting = new Set<string>(); // programs with a mute request in flight
   private readonly local = new Map<string, LocalMix>(); // program -> its last local change
   private readonly senders = new Map<string, (n: number) => void>();
@@ -52,6 +61,11 @@ export class SoundByApp {
       const id = setInterval(() => void this.refresh(), 2000);
       onCleanup(() => clearInterval(id));
     });
+    // Fail-safe: a release that happens outside the row (or whose event is missed) must not leave a row held for ever.
+    const up = () => this.releaseAll();
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    inject(DestroyRef).onDestroy(() => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); });
   }
 
   private async refresh(force = false): Promise<void> {
@@ -86,11 +100,22 @@ export class SoundByApp {
   protected press(r: MixerApp): void {
     const l = this.local.get(r.app);
     this.local.set(r.app, { at: l?.at ?? Date.now(), volume: l?.volume ?? r.volume, held: true });
+    if (this.frozen() === null) this.frozen.set(this.shown().map((x) => x.app));
   }
 
   protected release(r: MixerApp): void {
     const l = this.local.get(r.app);
     if (l?.held) this.local.set(r.app, { at: Date.now(), volume: l.volume }); // the hold-off starts now
+    this.unfreezeIfFree();
+  }
+
+  private releaseAll(): void {
+    for (const [app, l] of this.local) if (l.held) this.local.set(app, { at: Date.now(), volume: l.volume });
+    this.unfreezeIfFree();
+  }
+
+  private unfreezeIfFree(): void {
+    if (this.frozen() !== null && ![...this.local.values()].some((l) => l.held)) this.frozen.set(null);
   }
 
   protected async mute(r: MixerApp): Promise<void> {

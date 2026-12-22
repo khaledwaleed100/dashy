@@ -51,8 +51,8 @@ describe('routes', () => {
     expect(TestBed.inject(Router).url).toBe('/home');
   });
 
-  it('HOME_GRID lists eleven cards in the agreed order', () => {
-    expect(HOME_GRID).toEqual(['stats', 'media', 'youtube', 'clipboard', 'files', 'tasks', 'apps', 'remote', 'touchpad', 'controls', 'settings']);
+  it('HOME_GRID lists twelve cards in the agreed order', () => {
+    expect(HOME_GRID).toEqual(['stats', 'media', 'youtube', 'clipboard', 'files', 'tasks', 'apps', 'remote', 'touchpad', 'screen', 'controls', 'settings']);
   });
 
   for (const id of HOME_GRID) {

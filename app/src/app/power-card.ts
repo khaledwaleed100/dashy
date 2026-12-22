@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { describeUntil } from './power-util';
+import { describeUntil, lengthFor } from './power-util';
 import type { PowerInfo, PowerMode } from './protocol';
 import { Session } from './session';
 
@@ -67,6 +67,7 @@ export class PowerCard {
   private take(v: unknown): boolean {
     const p = v as Partial<PowerInfo> | null;
     if (!p || typeof p !== 'object' || typeof p.keepAwake !== 'boolean') return false;
+    if (p.keepAwake) this.length.set(lengthFor(typeof p.until === 'number' ? p.until : null, Date.now(), this.length()));
     this.info.set({ keepAwake: p.keepAwake, screen: p.screen === true, until: typeof p.until === 'number' ? p.until : null, mode: p.mode ?? null });
     return true;
   }

@@ -1,25 +1,27 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { PowerCard } from './power-card';
+import { describeUntil } from './power-util';
 import type { PowerInfo } from './protocol';
 import { CONNECTION, Session } from './session';
 
 describe('PowerCard', () => {
   const state = signal<string>('online');
   let send: ReturnType<typeof vi.fn>;
-  let info: PowerInfo | Error;
+  let info: PowerInfo;
   let applyKeep: boolean; // false = the laptop ignores a keepAwake change
   let modeFail: string | null;
+  let getFail: boolean;
 
   beforeEach(() => {
     localStorage.clear();
     vi.useFakeTimers();
     state.set('online');
     info = { keepAwake: false, screen: false, until: null, mode: 'balanced' };
-    applyKeep = true; modeFail = null;
+    applyKeep = true; modeFail = null; getFail = false;
     send = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
-      if (cmd === 'power.get') { if (info instanceof Error) throw info; return info; }
-      if (cmd === 'power.keepAwake' && !(info instanceof Error) && applyKeep) {
+      if (cmd === 'power.get') { if (getFail) throw new Error('nope'); return info; }
+      if (cmd === 'power.keepAwake' && applyKeep) {
         const a = args as { on: boolean; minutes?: number; screen?: boolean };
         info = a.on
           ? { ...info, keepAwake: true, screen: a.screen ?? info.screen, until: a.minutes === undefined ? info.until : a.minutes ? Date.now() + a.minutes * 60000 : null }
@@ -28,7 +30,7 @@ describe('PowerCard', () => {
       }
       if (cmd === 'power.mode') {
         if (modeFail) throw new Error(modeFail);
-        info = { ...(info as PowerInfo), mode: (args as { mode: PowerInfo['mode'] }).mode };
+        info = { ...info, mode: (args as { mode: PowerInfo['mode'] }).mode };
         return info;
       }
       return info;
@@ -92,7 +94,8 @@ describe('PowerCard', () => {
     await tap(f, radio(el, 'Keep awake for', '1 hour'));
     expect(calls('power.keepAwake')[1][1]).toEqual({ on: true, minutes: 60, screen: false });
     expect(radio(el, 'Keep awake for', '1 hour')?.getAttribute('aria-checked')).toBe('true');
-    expect(el.textContent).toMatch(/awake until \d{1,2}:\d{2}\s?[ap]m\./i);
+    expect(el.textContent).toContain(describeUntil({ keepAwake: true, until: info.until }, new Date()));
+    expect(info.until).not.toBeNull();
     await tap(f, radio(el, 'Keep awake for', '2 hours'));
     expect(calls('power.keepAwake')[2][1]).toEqual({ on: true, minutes: 120, screen: false });
   });
@@ -139,16 +142,44 @@ describe('PowerCard', () => {
 
   it('a failed power.get shows no toast and keeps what is shown', async () => {
     const { f, el, session } = await render();
-    info = new Error('nope');
+    getFail = true;
     await tap(f, sw(el, 'Keep awake'));
+    expect(calls('power.keepAwake').length).toBe(1);
     expect(session.notice()).toBeNull();
-    expect(el.querySelector('[role=switch]')).not.toBeNull();
+    expect(el.querySelector('section')).not.toBeNull();
+    expect(sw(el, 'Keep awake')).toBeDefined();
   });
 
   it('shows nothing when the very first read fails', async () => {
-    info = new Error('nope');
+    getFail = true;
     const { el, session } = await render();
     expect(el.querySelector('section')).toBeNull();
     expect(session.notice()).toBeNull();
+  });
+
+  it('a tap while a change is in flight is ignored', async () => {
+    let release!: () => void;
+    const base = send.getMockImplementation() as (c: string, a?: Record<string, unknown>) => Promise<unknown>;
+    send.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
+      cmd === 'power.keepAwake' ? new Promise((r) => { release = () => r(base(cmd, args)); }) : base(cmd, args));
+    const { f, el } = await render();
+    const b = sw(el, 'Keep awake') as HTMLElement;
+    b.click(); b.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('power.keepAwake').length).toBe(1);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+  });
+
+  it.each([
+    [3_600_000, '1 hour'],
+    [7_000_000, '2 hours'],
+    [null, 'Until I turn it off'],
+  ])('a read-back deadline of %s selects %s', async (ms, label) => {
+    info = { keepAwake: true, screen: false, until: ms === null ? null : Date.now() + ms, mode: 'balanced' };
+    const { el } = await render();
+    for (const o of ['1 hour', '2 hours', 'Until I turn it off'])
+      expect(radio(el, 'Keep awake for', o)?.getAttribute('aria-checked')).toBe(String(o === label));
   });
 });

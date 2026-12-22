@@ -9,3 +9,10 @@ export function describeUntil(info: Pick<PowerInfo, 'keepAwake' | 'until'>, now:
   const sameDay = at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth() && at.getDate() === now.getDate();
   return `Keeping your laptop awake until ${sameDay ? '' : 'tomorrow '}${time}.`;
 }
+
+/** Which "Keep awake for" choice a read-back deadline stands for: the deadline is a little under 60 or 120 minutes away, null means until turned off. */
+export function lengthFor(until: number | null, now: number, current: 0 | 60 | 120): 0 | 60 | 120 {
+  if (until === null) return 0;
+  const rem = (until - now) / 60000;
+  return rem <= 65 ? 60 : rem <= 125 ? 120 : current;
+}

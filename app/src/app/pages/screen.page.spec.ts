@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { SAVE_FILE, type SaveFile } from '../save-file';
+import { FAST_LINK_NATIVE } from '../fast-link';
 import { CONNECTION, Session } from '../session';
 import { ScreenPage } from './screen.page';
 
@@ -523,5 +524,23 @@ describe('ScreenPage', () => {
     pairing.set('p2'); await tick(); await tick();
     expect(img()).toBeNull();
     expect(el.querySelector('[role="radiogroup"]')).toBeNull();
+  });
+});
+
+describe('ScreenPage Wi-Fi', () => {
+  it('keeps Wi-Fi awake while the page is open', async () => {
+    const hold = vi.fn(async () => ({ held: true })), release = vi.fn(async () => ({ held: false }));
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]),
+        { provide: CONNECTION, useValue: { state: signal('online'), send: vi.fn(async () => []), sendFast: vi.fn(() => true), stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } },
+        { provide: FAST_LINK_NATIVE, useValue: { link: { hold, release }, app: { addListener: async () => ({ remove: async () => {} }) } } }],
+    });
+    const f = TestBed.createComponent(ScreenPage);
+    f.detectChanges();
+    TestBed.tick();
+    expect(hold).toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+    f.destroy();
+    expect(release).toHaveBeenCalled();
   });
 });

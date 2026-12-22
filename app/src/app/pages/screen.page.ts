@@ -1,6 +1,7 @@
 import { Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { PageHead } from '../page-head';
 import { clockTime } from '../power-util';
+import { FastLink } from '../fast-link';
 import { SAVE_FILE, savedText } from '../save-file';
 import { Session } from '../session';
 import { Skeleton } from '../skeleton';
@@ -104,6 +105,7 @@ export class ScreenPage {
   private readonly saveFile = inject(SAVE_FILE);
 
   constructor() {
+    inject(FastLink).use(inject(DestroyRef));
     const onVis = () => {
       this.visible.set(document.visibilityState !== 'hidden');
       if (document.visibilityState === 'hidden') { this.hides++; this.drop(); }

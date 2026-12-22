@@ -1,4 +1,5 @@
 import { Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { FastLink } from '../fast-link';
 import { createGestures, type PadAction } from '../gestures';
 import { chunkText, createSticky, type Sticky } from '../keyboard-keys';
 import { createBatcher } from '../move-batcher';
@@ -137,6 +138,7 @@ export class TouchpadPage {
   });
 
   constructor() {
+    inject(FastLink).use(inject(DestroyRef));
     const onVis = () => { if (document.visibilityState === 'hidden') this.release(); };
     document.addEventListener('visibilitychange', onVis);
     const vv = window.visualViewport;

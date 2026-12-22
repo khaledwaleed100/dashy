@@ -29,7 +29,30 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     const writtenOf = (ws: WebSocket): number => sockOf(ws)?.bytesWritten ?? 0;
     const held = new Map<WebSocket, Set<string>>(); // mouse buttons each signed-in socket pressed and has not let go
     const releaseInput = () => { held.clear(); Promise.resolve().then(() => o.input!.release()).catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] input release failed: ${(e as Error).message}`)); };
-    const send = (ws: WebSocket, m: ServerMsg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
+    // Every message to a phone goes through ONE queue per socket, so frames never interleave. A message over FRAGMENT bytes is sent as
+    // fragments, each from the previous one's send callback: pings and pongs travel between fragments (a healthy phone on a slow link
+    // answers while a 16 MB clipboard picture is still arriving) and the liveness counters advance per fragment.
+    // Trade-off: stats / now-playing messages wait behind a big reply instead of overtaking it. A socket that closes drops the rest of its queue.
+    const FRAGMENT = 262_144;
+    const outq = new WeakMap<WebSocket, { q: Buffer[]; busy: boolean }>();
+    const send = (ws: WebSocket, m: ServerMsg) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      let st = outq.get(ws);
+      if (!st) outq.set(ws, st = { q: [], busy: false });
+      st.q.push(Buffer.from(JSON.stringify(m)));
+      if (st.busy) return;
+      st.busy = true;
+      const stop = () => { st.q.length = 0; st.busy = false; };
+      const pump = (b?: Buffer, i = 0): void => {
+        b ??= st.q.shift();
+        if (!b || ws.readyState !== WebSocket.OPEN) return stop();
+        const end = i + FRAGMENT, fin = end >= b.length;
+        try {
+          ws.send(fin && i === 0 ? b : b.subarray(i, end), { binary: false, fin }, (err) => { if (err) return stop(); if (fin) pump(); else pump(b, end); });
+        } catch { stop(); }
+      };
+      pump();
+    };
 
     const hub = createMediaHub({ source: media, lyrics, emit: (m) => authed.forEach((ws) => send(ws, m)) });
     const clipFiles = o.clipFiles ?? memoryClipFiles().files; // picture files; in memory unless the laptop provides a temp folder

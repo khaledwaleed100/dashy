@@ -70,7 +70,7 @@ const screen = createScreen({ source: win ? windowsScreenSource() : fakeScreenSo
 const filesDir = real ? join(homedir(), 'Downloads', 'Dashy') : (process.env.DASHY_FAKE_FILES_DIR || join(tmpdir(), 'dashy-fake-files'));
 const fileStore = nodeFileStore({ dir: filesDir });
 const files = createFiles({ store: fileStore });
-setInterval(() => { files.expire().catch(() => {}); }, 60_000).unref();
+setInterval(() => { files.expire().catch(() => {}); fileStore.cleanStale().catch(() => {}); }, 60_000).unref(); // cleanStale skips live transfers and parts younger than 10 min
 process.on('exit', () => power.close());
 installShutdownRelease(input, process); // Ctrl+C / closing the window: let go of any held button or key first
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan

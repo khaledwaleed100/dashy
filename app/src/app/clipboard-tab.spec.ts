@@ -35,7 +35,10 @@ describe('ClipboardTab full pictures', () => {
     HTMLCanvasElement.prototype.getContext = (() => ({ drawImage: () => {} })) as never;
     HTMLCanvasElement.prototype.toBlob = function (cb: BlobCallback) { cb(new Blob(['png'], { type: 'image/png' })); };
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    for (const k of ['share', 'canShare']) delete (navigator as unknown as Record<string, unknown>)[k]; // or later spec files share instead of downloading
+  });
 
   it('Copy to phone fetches the full picture first and shows the card busy meanwhile', async () => {
     const t = setup();

@@ -12,7 +12,7 @@ export type Sender = {
 
 export type UploadState = 'queued' | 'sending' | 'waiting' | 'done' | 'failed' | 'cancelled';
 export type Upload = { id: number; name: string; size: number; sent: number; state: UploadState; error?: string; savedAs?: string };
-export type DownloadState = 'reading' | 'waiting' | 'done' | 'failed' | 'cancelled';
+export type DownloadState = 'queued' | 'reading' | 'waiting' | 'ready' | 'done' | 'failed' | 'cancelled';
 export type Download = { name: string; size: number; got: number; state: DownloadState; error?: string };
 
 export const CHUNK = 262_144;
@@ -30,33 +30,52 @@ export const MSG = {
   cantSave: "Couldn't save that file.",
   badPart: "That part of the file isn't valid.",
   incomplete: "That file didn't arrive completely.",
+  saveFail: "Couldn't save that file on this phone.",
+  stopped: 'Transfers stopped because you paired with a different laptop.',
 } as const;
+// The laptop answered with a definite no and has already dropped the transfer: show its sentence and stop.
+const FINAL_MSGS = new Set([
+  "The laptop couldn't save that file.",
+  "The laptop doesn't have enough free space for that file.",
+  'That file is too large to send (2 GB limit).',
+  "That name isn't allowed.",
+  'Too many transfers are running. Finish or cancel one first.',
+  "That file didn't arrive completely.",
+]);
 
 const defaultBackoff = (n: number) => Math.min(500 * 2 ** (n - 1), 4000);
 const msgOf = (e: unknown) => (e instanceof Error && e.message ? e.message : 'That did not work.');
 const isFinal = (s: string) => s === 'done' || s === 'failed' || s === 'cancelled';
 
 class Stop extends Error {}
-type Cancel = { promise: Promise<never>; trigger(): void };
+// A cancel switch. Waiters register a listener that is removed again the moment their own promise settles,
+// so nothing (least of all a 256 KiB chunk) stays reachable from a long-lived promise.
+type Cancel = { subs: Set<() => void>; hit: boolean; trigger(): void };
 function makeCancel(): Cancel {
-  let trigger!: () => void;
-  const promise = new Promise<never>((_, rej) => { trigger = () => rej(new Stop()); });
-  promise.catch(() => undefined); // never an unhandled rejection
-  return { promise, trigger };
+  const c: Cancel = { subs: new Set(), hit: false, trigger() { c.hit = true; for (const f of [...c.subs]) f(); c.subs.clear(); } };
+  return c;
 }
 // Waits for p, but gives up (throws Stop) the moment c fires.
-const raced = <T>(p: Promise<T>, c: Cancel): Promise<T> => Promise.race([p, c.promise]);
-const sleep = (ms: number, c: Cancel): Promise<void> => {
-  let t: ReturnType<typeof setTimeout>;
-  const p = new Promise<void>((r) => { t = setTimeout(r, ms); });
-  return raced(p, c).finally(() => clearTimeout(t)); // a cancelled wait leaves no timer behind
-};
+const raced = <T>(p: Promise<T>, c: Cancel): Promise<T> => new Promise<T>((res, rej) => {
+  const f = () => rej(new Stop());
+  if (c.hit) { p.catch(() => undefined); f(); return; }
+  c.subs.add(f);
+  p.then((v) => { c.subs.delete(f); res(v); }, (e) => { c.subs.delete(f); rej(e); });
+});
+const sleep = (ms: number, c: Cancel): Promise<void> => new Promise<void>((res, rej) => {
+  if (c.hit) { rej(new Stop()); return; }
+  const f = () => { clearTimeout(t); rej(new Stop()); }; // a cancelled wait leaves no timer behind, at once
+  const t = setTimeout(() => { c.subs.delete(f); res(); }, ms);
+  c.subs.add(f);
+});
 
 // ---------------------------------------------------------------- uploads
 
 type Job = {
   u: Upload; file: File | Blob; fileId: string | null; cancelled: boolean; running: boolean;
   restarted: boolean; fails: number; c: Cancel; cancelSent: boolean;
+  endSent: boolean; // file.end has been sent for this laptop transfer: a restart could save the file twice
+  err: string | null; // the last online failure, counted when the resume that follows makes no progress
 };
 
 export function createUploader(o: {
@@ -70,6 +89,7 @@ export function createUploader(o: {
   const chunk = o.chunk ?? CHUNK, maxParallel = o.maxParallel ?? 2, tries = o.resumeTries ?? 3, backoff = o.backoff ?? defaultBackoff;
   let jobs: Job[] = [];
   let nextId = 1;
+  const orphans = new Set<string>(); // laptop transfers we could not cancel (link down): cancelled on reconnect
 
   const list = (): Upload[] => jobs.map((j) => ({ ...j.u }));
   const emit = () => onChange(list());
@@ -80,40 +100,34 @@ export function createUploader(o: {
     if (state === 'failed') j.u.error = text; else delete j.u.error;
     emit();
   }
+  // Best-effort close of a laptop transfer. If it turns out the laptop had already saved it, the row is done.
+  function sendCancel(j: Job | null, id: string): void {
+    if (j) { if (j.cancelSent) return; j.cancelSent = true; }
+    sender.send('file.cancel', { fileId: id }).then((r) => {
+      orphans.delete(id);
+      const x = r as { saved?: boolean; name?: string } | null;
+      if (j && x?.saved === true && (j.u.state === 'cancelled' || j.u.state === 'failed') && jobs.includes(j)) {
+        j.u.state = 'done'; j.u.savedAs = typeof x.name === 'string' ? x.name : undefined; delete j.u.error; emit();
+      }
+    }, () => { orphans.add(id); });
+  }
   // Fail the row (and free the laptop's slot, best effort), then unwind the loop.
   function fail(j: Job, text: string): never {
     const id = j.fileId;
     j.fileId = null;
     setFinal(j, 'failed', text);
-    if (id && sender.online()) sender.send('file.cancel', { fileId: id }).catch(() => undefined);
+    if (id) { if (sender.online()) sendCancel(j, id); else orphans.add(id); }
     throw new Stop();
   }
-  function sendCancel(j: Job, id: string): void {
-    if (j.cancelSent) return;
-    j.cancelSent = true;
-    sender.send('file.cancel', { fileId: id }).then((r) => {
-      const x = r as { saved?: boolean; name?: string } | null;
-      if (x?.saved === true && j.cancelled && jobs.includes(j)) {
-        j.u.state = 'done'; j.u.savedAs = typeof x.name === 'string' ? x.name : undefined; delete j.u.error; emit();
-      }
-    }, () => undefined);
-  }
+  const pause = async (j: Job) => { const ms = backoff(Math.max(j.fails, 1)); if (ms > 0) await sleep(ms, j.c); };
 
-  // After an error that is not a lost link: count it, give up after `tries`, otherwise pause a moment.
-  async function stumble(j: Job, text: string): Promise<void> {
-    if (!sender.online()) return; // the loop waits for the link, then asks status
-    j.fails++;
-    if (j.fails >= tries) fail(j, text);
-    const ms = backoff(j.fails);
-    if (ms > 0) await sleep(ms, j.c);
-  }
   function restartOrFail(j: Job): void {
     if (j.restarted) fail(j, GONE);
-    j.restarted = true; j.fileId = null; j.u.sent = 0; j.fails = 0; emit();
+    j.restarted = true; j.fileId = null; j.u.sent = 0; j.fails = 0; j.endSent = false; j.err = null; emit();
   }
 
   // Ask the laptop how much it has; continue from that, never from our own counter.
-  async function resync(j: Job, afterEnd = false): Promise<void> {
+  async function resync(j: Job): Promise<void> {
     for (;;) {
       check(j);
       if (!sender.online()) return;
@@ -121,17 +135,35 @@ export function createUploader(o: {
       try { s = (await raced(sender.send('file.status', { fileId: j.fileId }), j.c)) as { received?: unknown } | null; }
       catch (e) {
         if (e instanceof Stop) throw e;
-        await stumble(j, msgOf(e));
         if (!sender.online()) return;
+        j.fails++;
+        if (j.fails >= tries) fail(j, msgOf(e));
+        await pause(j);
         continue;
       }
       check(j);
-      if (s === null || s === undefined) { if (afterEnd) fail(j, MSG.unsure); restartOrFail(j); return; }
+      if (s === null || s === undefined) { if (j.endSent) fail(j, MSG.unsure); restartOrFail(j); return; }
       const r = s.received;
       if (typeof r !== 'number' || !Number.isInteger(r) || r < 0 || r > j.u.size) fail(j, MSG.odd);
-      j.u.sent = r; emit();
+      const progressed = r > j.u.sent;
+      j.u.sent = r;
+      if (r < j.u.size) j.endSent = false; // the laptop cannot have finished with less than all of it
+      if (progressed) j.fails = 0;
+      else if (j.err !== null && ++j.fails >= tries) fail(j, j.err);
+      j.err = null;
+      emit();
       return;
     }
+  }
+
+  // A chunk or end that did not come back. Definite answers stop here; anything else asks the laptop where it is.
+  async function failed(j: Job, text: string): Promise<void> {
+    if (FINAL_MSGS.has(text)) fail(j, text);
+    if (text === GONE) { if (j.endSent) fail(j, MSG.unsure); restartOrFail(j); return; }
+    if (!sender.online()) return; // the loop waits for the link, then asks status
+    j.err = text;
+    await pause(j);
+    if (j.fileId) await resync(j);
   }
 
   async function begin(j: Job): Promise<void> {
@@ -147,38 +179,32 @@ export function createUploader(o: {
       return fail(j, msgOf(e));
     }
     if (!r || typeof r.fileId !== 'string') fail(j, MSG.odd);
-    j.fileId = r.fileId;
+    j.fileId = r.fileId; j.endSent = false;
     j.u.sent = typeof r.received === 'number' && r.received >= 0 && r.received < j.u.size ? r.received : 0;
     emit();
   }
 
   async function sendChunk(j: Job): Promise<void> {
     const start = j.u.sent, end = Math.min(start + chunk, j.u.size);
-    let bytes: Uint8Array;
-    try { bytes = await raced(read(j.file, start, end), j.c); }
+    let data: string;
+    try { data = toBase64(await raced(read(j.file, start, end), j.c)); }
     catch (e) { if (e instanceof Stop) throw e; return fail(j, MSG.read); }
     check(j);
     let r: { received?: unknown } | null;
-    try { r = (await raced(sender.send('file.chunk', { fileId: j.fileId, offset: start, data: toBase64(bytes) }), j.c)) as typeof r; }
+    try { r = (await raced(sender.send('file.chunk', { fileId: j.fileId, offset: start, data }), j.c)) as typeof r; }
     catch (e) {
       if (e instanceof Stop) throw e;
-      const text = msgOf(e);
-      if (text === GONE) { restartOrFail(j); return; }
-      await stumble(j, text);
-      if (j.fileId && sender.online()) await resync(j);
+      await failed(j, msgOf(e));
       return;
     }
     check(j);
     const rec = r?.received;
-    if (typeof rec !== 'number' || !Number.isInteger(rec) || rec <= start || rec > j.u.size) {
-      await stumble(j, MSG.odd);
-      if (j.fileId && sender.online()) await resync(j);
-      return;
-    }
-    j.fails = 0; j.u.sent = rec; emit();
+    if (typeof rec !== 'number' || !Number.isInteger(rec) || rec <= start || rec > j.u.size) { await failed(j, MSG.odd); return; }
+    j.fails = 0; j.err = null; j.u.sent = rec; emit();
   }
 
   async function finish(j: Job): Promise<boolean> {
+    j.endSent = true; // set BEFORE sending: a lost reply must never lead to a second copy
     try {
       const r = (await raced(sender.send('file.end', { fileId: j.fileId }), j.c)) as { name?: unknown } | null;
       check(j);
@@ -188,11 +214,7 @@ export function createUploader(o: {
       return true;
     } catch (e) {
       if (e instanceof Stop) throw e;
-      const text = msgOf(e);
-      if (text === MSG.incomplete) fail(j, text);
-      if (text === GONE) fail(j, MSG.unsure);
-      await stumble(j, text);
-      if (j.fileId && sender.online()) await resync(j, true);
+      await failed(j, msgOf(e));
       return false;
     }
   }
@@ -240,7 +262,7 @@ export function createUploader(o: {
       if (!files.length) return;
       for (const f of files) {
         const u: Upload = { id: nextId++, name: f.name, size: f.size, sent: 0, state: 'queued' };
-        const j: Job = { u, file: f, fileId: null, cancelled: false, running: false, restarted: false, fails: 0, c: makeCancel(), cancelSent: false };
+        const j: Job = { u, file: f, fileId: null, cancelled: false, running: false, restarted: false, fails: 0, c: makeCancel(), cancelSent: false, endSent: false, err: null };
         jobs.push(j);
         if (!(f.size > 0)) { u.state = 'failed'; u.error = MSG.empty; }
         else if (f.size > MAX_SEND) { u.state = 'failed'; u.error = MSG.large; }
@@ -253,22 +275,26 @@ export function createUploader(o: {
       if (!j || isFinal(j.u.state)) return;
       j.cancelled = true; j.u.state = 'cancelled'; delete j.u.error;
       j.c.trigger();
-      if (j.fileId) sendCancel(j, j.fileId);
+      if (j.fileId) { if (sender.online()) sendCancel(j, j.fileId); else orphans.add(j.fileId); }
       emit();
       pump();
     },
     retry(id: number): void {
       const j = jobs.find((x) => x.u.id === id);
       if (!j || j.u.state !== 'failed' || j.u.size <= 0 || j.u.size > MAX_SEND) return;
-      j.fileId = null; j.restarted = false; j.fails = 0; j.u.sent = 0; j.u.state = 'queued'; delete j.u.error; j.c = makeCancel();
+      j.fileId = null; j.restarted = false; j.fails = 0; j.err = null; j.endSent = false; j.cancelSent = false;
+      j.u.sent = 0; j.u.state = 'queued'; delete j.u.error; j.c = makeCancel();
       emit();
       pump();
     },
     clearFinished(): void { jobs = jobs.filter((j) => !isFinal(j.u.state)); emit(); },
+    /** The link is back: close laptop transfers we could not cancel while it was down (best effort). */
+    flushOrphans(): void { for (const id of [...orphans]) sendCancel(null, id); },
     /** Stop everything without talking to the laptop (the link is gone for good). */
     stopAll(): void {
       for (const j of jobs) if (!isFinal(j.u.state)) { j.cancelled = true; j.cancelSent = true; j.u.state = 'cancelled'; j.c.trigger(); }
       jobs = [];
+      orphans.clear();
       emit();
     },
     list,
@@ -277,25 +303,27 @@ export function createUploader(o: {
 
 // ---------------------------------------------------------------- downloads
 
-type DJob = { d: Download; cancelled: boolean; c: Cancel; chunks: Uint8Array[]; first: number | null };
+type DJob = { d: Download; cancelled: boolean; c: Cancel; chunks: Uint8Array[]; first: number | null; blob: Blob | null; saving: boolean; running: boolean };
 
 export function createDownloader(o: {
   sender: Sender;
   save: (blob: Blob, name: string) => Promise<unknown>;
-  chunk?: number; resumeTries?: number; backoff?: (n: number) => number;
+  chunk?: number; resumeTries?: number; maxParallel?: number; backoff?: (n: number) => number;
   onChange: (d: Download[]) => void;
 }) {
   const { sender, save, onChange } = o;
-  const chunk = o.chunk ?? CHUNK, tries = o.resumeTries ?? 3, backoff = o.backoff ?? defaultBackoff;
+  const chunk = o.chunk ?? CHUNK, tries = o.resumeTries ?? 3, maxParallel = o.maxParallel ?? 2, backoff = o.backoff ?? defaultBackoff;
   let jobs: DJob[] = [];
 
   const list = (): Download[] => jobs.map((j) => ({ ...j.d }));
   const emit = () => onChange(list());
   const check = (j: DJob) => { if (j.cancelled) throw new Stop(); };
-  function fail(j: DJob, text: string): never { j.d.state = 'failed'; j.d.error = text; j.chunks = []; emit(); throw new Stop(); }
+  function fail(j: DJob, text: string): never { j.d.state = 'failed'; j.d.error = text; j.chunks = []; j.blob = null; emit(); throw new Stop(); }
+  const release = (j: DJob) => { j.chunks = []; j.blob = null; };
 
   async function run(j: DJob): Promise<void> {
     let fails = 0;
+    j.d.state = 'reading'; emit();
     try {
       for (;;) {
         check(j);
@@ -320,28 +348,40 @@ export function createDownloader(o: {
         }
         check(j);
         if (!r || typeof r.data !== 'string' || typeof r.size !== 'number' || !Number.isFinite(r.size)) fail(j, MSG.badPart);
+        const size = r.size, eof = r.eof === true;
         if (j.first === null) {
-          if (r.size > MAX_SAVE) fail(j, MSG.tooBig);
-          j.first = r.size; j.d.size = r.size;
-        } else if (r.size !== j.first) fail(j, MSG.changed);
+          if (size > MAX_SAVE) fail(j, MSG.tooBig);
+          j.first = size; j.d.size = size;
+        } else if (size !== j.first) fail(j, MSG.changed);
         let bytes: Uint8Array;
         try { bytes = fromBase64(r.data); } catch { return fail(j, MSG.badPart); }
+        r = null; // the base64 text is no longer needed
         fails = 0;
         if (bytes.length > 0) { j.chunks.push(bytes); j.d.got += bytes.length; }
         if (j.d.got > j.first) fail(j, MSG.changed);
         emit();
-        if (r.eof === true || j.d.got >= j.first) {
+        if (eof || j.d.got >= j.first) {
           if (j.d.got !== j.first) fail(j, MSG.changed);
           break;
         }
         if (bytes.length === 0) fail(j, MSG.badPart); // no progress and no end: never loop
       }
-      const blob = new Blob(j.chunks as BlobPart[]);
+      j.blob = new Blob(j.chunks as BlobPart[]);
       j.chunks = [];
-      j.d.state = 'done'; emit();
-      try { await save(blob, j.d.name); } catch { j.d.state = 'failed'; j.d.error = MSG.cantSave; emit(); }
+      j.d.state = 'ready'; emit(); // the user taps Save: a fresh gesture the share sheet will accept
     } catch (e) {
       if (!(e instanceof Stop)) { try { fail(j, MSG.cantSave); } catch { /* unwound */ } }
+    } finally {
+      j.running = false;
+      pump();
+    }
+  }
+
+  function pump(): void {
+    let running = jobs.filter((j) => j.running).length;
+    for (const j of jobs) {
+      if (running >= maxParallel) break;
+      if (j.d.state === 'queued' && !j.running && !j.cancelled) { j.running = true; running++; void run(j); }
     }
   }
 
@@ -349,21 +389,37 @@ export function createDownloader(o: {
     start(name: string, size: number): void {
       const old = jobs.find((j) => j.d.name === name);
       if (old && !isFinal(old.d.state)) return;
+      if (old) release(old);
       jobs = jobs.filter((j) => j !== old);
-      const j: DJob = { d: { name, size, got: 0, state: 'reading' }, cancelled: false, c: makeCancel(), chunks: [], first: null };
+      const j: DJob = { d: { name, size, got: 0, state: 'queued' }, cancelled: false, c: makeCancel(), chunks: [], first: null, blob: null, saving: false, running: false };
       jobs.push(j);
       if (size > MAX_SAVE) { j.d.state = 'failed'; j.d.error = MSG.tooBig; emit(); return; }
       emit();
-      void run(j);
+      pump();
+    },
+    /** Hand a finished download (state `ready`, or a failed save) to the user. Done only once `save` has resolved. */
+    async save(name: string): Promise<void> {
+      const j = jobs.find((x) => x.d.name === name);
+      if (!j || !j.blob || j.saving || (j.d.state !== 'ready' && j.d.state !== 'failed')) return;
+      j.saving = true;
+      try {
+        await save(j.blob, j.d.name);
+        if (!jobs.includes(j) || !j.blob) return; // dismissed meanwhile
+        release(j); j.d.state = 'done'; delete j.d.error; emit();
+      } catch (e) {
+        if (!jobs.includes(j) || !j.blob) return;
+        if ((e as Error)?.name === 'AbortError') return; // the user closed the share sheet: still ready
+        j.d.state = 'failed'; j.d.error = MSG.saveFail; emit();
+      } finally { j.saving = false; }
     },
     cancel(name: string): void {
       const j = jobs.find((x) => x.d.name === name);
       if (!j || isFinal(j.d.state)) return;
-      j.cancelled = true; j.d.state = 'cancelled'; delete j.d.error; j.chunks = []; j.c.trigger(); emit();
+      j.cancelled = true; j.d.state = 'cancelled'; delete j.d.error; release(j); j.c.trigger(); emit(); pump();
     },
-    clearFinished(): void { jobs = jobs.filter((j) => !isFinal(j.d.state)); emit(); },
+    clearFinished(): void { for (const j of jobs) if (isFinal(j.d.state)) release(j); jobs = jobs.filter((j) => !isFinal(j.d.state)); emit(); },
     stopAll(): void {
-      for (const j of jobs) if (!isFinal(j.d.state)) { j.cancelled = true; j.d.state = 'cancelled'; j.chunks = []; j.c.trigger(); }
+      for (const j of jobs) { if (!isFinal(j.d.state)) { j.cancelled = true; j.d.state = 'cancelled'; j.c.trigger(); } release(j); }
       jobs = [];
       emit();
     },

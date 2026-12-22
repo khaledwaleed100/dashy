@@ -2,6 +2,7 @@ import { createDownloader, createUploader, type Download, type Sender, type Uplo
 import { toBase64, fromBase64 } from './bytes';
 
 const GONE = "That transfer isn't running any more.";
+const SAVE = "The laptop couldn't save that file.";
 const ORDER = 'That file got out of order. Try again.';
 const flush = async (n = 30) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
 const deferred = <T = unknown>() => { let resolve!: (v: T) => void, reject!: (e: Error) => void; const promise = new Promise<T>((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
@@ -31,11 +32,12 @@ function laptop() {
         if (args['offset'] !== x.received) throw new Error(ORDER);
         const bytes = fromBase64(args['data'] as string);
         const apply = () => { x.received += bytes.length; return { received: x.received }; };
-        await hooks.chunk?.(args, i); // a hook may stall or throw (nothing written then)
+        try { await hooks.chunk?.(args, i); } // a hook may stall or throw (nothing written then)
+        catch (e) { if ((e as Error).message === SAVE) t.delete(args['fileId'] as string); throw e; } // the real agent drops the transfer on a save error
         return apply();
       }
       if (cmd === 'file.status') { await hooks.status?.(); return x ? { received: x.received, size: x.size, name: x.name } : null; }
-      if (cmd === 'file.end') { await hooks.end?.(); if (!x) throw new Error(GONE); if (x.received !== x.size) throw new Error("That file didn't arrive completely."); t.delete(args['fileId'] as string); return { name: `saved-${x.name}` }; }
+      if (cmd === 'file.end') { try { await hooks.end?.(); } catch (e) { if ((e as Error).message === SAVE) t.delete(args['fileId'] as string); throw e; } if (!x) throw new Error(GONE); if (x.received !== x.size) throw new Error("That file didn't arrive completely."); t.delete(args['fileId'] as string); return { name: `saved-${x.name}` }; }
       if (cmd === 'file.cancel') { const had = t.delete(args['fileId'] as string); void had; return { saved: false }; }
       throw new Error('?');
     },
@@ -144,12 +146,12 @@ describe('uploader', () => {
 
   it('fails after three failed resumes and retry restarts from file.begin', async () => {
     const { l, up } = setup();
-    l.hooks.chunk = () => { throw new Error("The laptop couldn't save that file."); };
+    l.hooks.chunk = () => { throw new Error('The laptop took too long to respond.'); };
     up.add([fakeFile('a', 1000)]);
     await flush(100);
     const u = up.list()[0];
     expect(u.state).toBe('failed');
-    expect(u.error).toBe("The laptop couldn't save that file.");
+    expect(u.error).toBe('The laptop took too long to respond.');
     expect(l.cmds('file.chunk').length).toBe(3);
     l.hooks.chunk = undefined;
     up.retry(u.id);
@@ -374,6 +376,9 @@ describe('downloader', () => {
     dl.start('x.bin', 600_000);
     await flush(100);
     expect(s.calls.map((c) => [c['offset'], c['length']])).toEqual([[0, 262_144], [262_144, 262_144], [524_288, 262_144]]);
+    expect(dl.list()[0].state).toBe('ready');
+    expect(save).not.toHaveBeenCalled(); // only the user's Save tap hands it over
+    await dl.save('x.bin');
     expect(save).toHaveBeenCalledTimes(1);
     const [blob, name] = save.mock.calls[0];
     expect(name).toBe('x.bin');
@@ -403,7 +408,7 @@ describe('downloader', () => {
     dl.start('a', 1000);
     await flush(50);
     expect(s.calls.map((c) => c['offset'])).toEqual([0, 400]);
-    expect(dl.list()[0].state).toBe('done');
+    expect(dl.list()[0]).toMatchObject({ state: 'ready', got: 1000 });
   });
 
   it('fails when the file size changes between replies', async () => {
@@ -443,6 +448,7 @@ describe('downloader', () => {
     s.setOnline(true);
     await flush(100);
     expect(s.calls.map((c) => c['offset'])).toEqual([0, 262_144, 262_144, 524_288]);
+    await dl.save('x');
     expect(new Uint8Array(await save.mock.calls[0][0].arrayBuffer())).toEqual(data);
   });
 
@@ -464,15 +470,258 @@ describe('downloader', () => {
     expect(dl.list()[0]).toMatchObject({ state: 'failed', error: 'The laptop took too long to respond.' });
   });
 
-  it('handles an empty file and a save failure', async () => {
+  it('handles an empty file', async () => {
     const e = make(new Uint8Array(0));
     e.dl.start('e', 0);
     await flush(50);
+    expect(e.dl.list()[0].state).toBe('ready');
+    await e.dl.save('e');
     expect(e.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('becomes done only after save resolves; a dismissed share sheet stays ready; a real failure can be retried', async () => {
     const { dl, save } = make(makeData(10));
-    save.mockRejectedValueOnce(new Error('x'));
     dl.start('x', 10);
     await flush(50);
-    expect(dl.list()[0]).toMatchObject({ state: 'failed', error: "Couldn't save that file." });
+    const d = deferred();
+    save.mockImplementationOnce(() => d.promise as Promise<undefined>);
+    const p = dl.save('x');
+    await flush();
+    expect(dl.list()[0].state).toBe('ready');
+    void dl.save('x'); // a second tap while saving does nothing
+    d.resolve(undefined);
+    await p;
+    expect(dl.list()[0].state).toBe('done');
+    expect(save).toHaveBeenCalledTimes(1);
+
+    const b = make(makeData(10));
+    b.dl.start('x', 10);
+    await flush(50);
+    b.save.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'AbortError' }));
+    await b.dl.save('x');
+    expect(b.dl.list()[0]).toMatchObject({ state: 'ready' });
+    b.save.mockRejectedValueOnce(new Error('nope'));
+    await b.dl.save('x');
+    expect(b.dl.list()[0]).toMatchObject({ state: 'failed', error: "Couldn't save that file on this phone." });
+    await b.dl.save('x'); // Retry
+    expect(b.dl.list()[0].state).toBe('done');
+  });
+
+  it('runs two downloads at once and queues the rest', async () => {
+    const { s, dl } = make(makeData(10));
+    const d = deferred();
+    s.hooks.read = () => d.promise;
+    for (const n of ['a', 'b', 'c', 'd', 'e']) dl.start(n, 10);
+    await flush();
+    expect(s.calls.length).toBe(2);
+    expect(dl.list().map((x) => x.state)).toEqual(['reading', 'reading', 'queued', 'queued', 'queued']);
+    d.resolve(undefined);
+    await flush(100);
+    expect(dl.list().every((x) => x.state === 'ready')).toBe(true);
+    expect(s.calls.length).toBe(5);
+  });
+
+  it('fails (never loops) on an empty reply that is not the end', async () => {
+    const s = server(makeData(10));
+    s.sender.send = async (_c, a) => { s.calls.push(a ?? {}); return { data: '', size: 10, eof: false }; };
+    const dl = createDownloader({ sender: s.sender, save: vi.fn(async () => undefined), backoff: () => 0, onChange: () => {} });
+    dl.start('x', 10);
+    await flush(100);
+    expect(s.calls.length).toBe(1);
+    expect(dl.list()[0].state).toBe('failed');
+  });
+
+  it('fails when eof arrives with fewer bytes than the size', async () => {
+    const s = server(makeData(10));
+    s.sender.send = async () => ({ data: toBase64(makeData(4)), size: 10, eof: true });
+    const dl = createDownloader({ sender: s.sender, save: vi.fn(async () => undefined), backoff: () => 0, onChange: () => {} });
+    dl.start('x', 10);
+    await flush(50);
+    expect(dl.list()[0]).toMatchObject({ state: 'failed', error: 'That file changed while saving it.' });
+  });
+
+  it('cancelling a ready download releases it and never saves', async () => {
+    const { dl, save } = make(makeData(10));
+    dl.start('x', 10);
+    await flush(50);
+    dl.cancel('x');
+    await dl.save('x');
+    expect(save).not.toHaveBeenCalled();
+    expect(dl.list()[0].state).toBe('cancelled');
+  });
+});
+
+describe('uploader: failures, ambiguity and memory', () => {
+  beforeEach(() => { readFake.mockReset(); readFake.mockImplementation(defaultRead); });
+  afterEach(() => vi.useRealTimers());
+
+  it('a link lost during file.end after the laptop saved the file never saves it twice', async () => {
+    const { l, up } = setup();
+    let finalised = 0;
+    l.hooks.end = () => { finalised++; l.t.delete('f1'); l.setOnline(false); throw new Error('Connection lost.'); };
+    up.add([fakeFile('a.bin', 10)]);
+    await flush(60);
+    expect(up.list()[0].state).toBe('waiting');
+    l.setOnline(true);
+    await flush(60);
+    expect(up.list()[0]).toMatchObject({ state: 'failed', error: "Couldn't confirm that the file arrived. Check the laptop's Dashy folder." });
+    expect(l.cmds('file.begin').length).toBe(1);
+    expect(finalised).toBe(1);
+  });
+
+  it('an end whose reply timed out (laptop saved it) fails as unconfirmed, never restarts', async () => {
+    const { l, up } = setup();
+    l.hooks.end = () => { l.t.delete('f1'); throw new Error('The laptop took too long to respond.'); };
+    up.add([fakeFile('a.bin', 10)]);
+    await flush(60);
+    expect(up.list()[0].error).toContain("Couldn't confirm");
+    expect(l.cmds('file.begin').length).toBe(1);
+  });
+
+  it('shows the laptop\'s own save error and does not restart or relabel it (chunk and end)', async () => {
+    for (const where of ['chunk', 'end'] as const) {
+      const { l, up } = setup();
+      l.hooks[where] = () => { throw new Error(SAVE); };
+      up.add([fakeFile('a', 10)]);
+      await flush(60);
+      expect(up.list()[0]).toMatchObject({ state: 'failed', error: SAVE });
+      expect(l.cmds('file.begin').length).toBe(1);
+    }
+    for (const m of ["The laptop doesn't have enough free space for that file.", "That name isn't allowed.", 'Too many transfers are running. Finish or cancel one first.']) {
+      const { l, up } = setup();
+      l.hooks.begin = () => { throw new Error(m); };
+      up.add([fakeFile('a', 10)]);
+      await flush(30);
+      expect(up.list()[0].error).toBe(m);
+    }
+  });
+
+  it('a slow link that writes every chunk but answers late still completes', async () => {
+    const { l, up } = setup({ chunk: 1000 });
+    const orig = l.sender.send;
+    l.sender.send = async (cmd, args, t) => {
+      const r = await orig(cmd, args, t);
+      if (cmd === 'file.chunk') throw new Error('The laptop took too long to respond.');
+      return r;
+    };
+    up.add([fakeFile('a', 10_000)]);
+    await flush(400);
+    expect(up.list()[0]).toMatchObject({ state: 'done', sent: 10_000 });
+    expect(l.cmds('file.chunk').length).toBe(10); // nothing was sent twice
+  });
+
+  it('fails when file.status keeps failing', async () => {
+    const { l, up } = setup();
+    l.hooks.chunk = () => { throw new Error('The laptop took too long to respond.'); };
+    l.hooks.status = () => { throw new Error('The laptop took too long to respond.'); };
+    up.add([fakeFile('a', 10)]);
+    await flush(100);
+    expect(up.list()[0]).toMatchObject({ state: 'failed', error: 'The laptop took too long to respond.' });
+    expect(l.cmds('file.status').length).toBe(3);
+  });
+
+  it('fails plainly when status says received more than the size', async () => {
+    const { l, up } = setup();
+    l.hooks.chunk = () => { throw new Error('The laptop took too long to respond.'); };
+    l.hooks.status = () => { l.t.get('f1')!.received = 99; };
+    up.add([fakeFile('a', 10)]);
+    await flush(60);
+    expect(up.list()[0]).toMatchObject({ state: 'failed', error: 'The laptop gave an odd answer.' });
+  });
+
+  it('maps an unreadable chunk (not bytes) to the read message', async () => {
+    const { up } = setup();
+    readFake.mockResolvedValueOnce(null as never);
+    up.add([fakeFile('a', 10)]);
+    await flush(40);
+    expect(up.list()[0]).toMatchObject({ state: 'failed', error: "Couldn't read that file." });
+  });
+
+  it('retry right after a failure starts a fresh transfer', async () => {
+    const { l, up } = setup();
+    l.hooks.begin = () => { throw new Error("The laptop doesn't have enough free space for that file."); };
+    up.add([fakeFile('a', 10)]);
+    await flush(30);
+    l.hooks.begin = undefined;
+    up.retry(up.list()[0].id);
+    up.retry(up.list()[0].id); // a second tap while queued does nothing
+    await flush(60);
+    expect(l.cmds('file.begin').length).toBe(2);
+    expect(up.list()[0].state).toBe('done');
+  });
+
+  it('honours saved:true in the reply to its own file.cancel after a failure', async () => {
+    const { l, up } = setup();
+    const orig = l.sender.send;
+    l.sender.send = async (cmd, args, t) => (cmd === 'file.cancel' ? { saved: true, name: 'z (2)' } : orig(cmd, args, t));
+    readFake.mockRejectedValueOnce(new Error('x'));
+    up.add([fakeFile('a', 10)]);
+    await flush(60);
+    expect(up.list()[0]).toMatchObject({ state: 'done', savedAs: 'z (2)' });
+  });
+
+  it('cancelling while offline sends the cancel once the link is back', async () => {
+    const { l, up } = setup();
+    const d = deferred();
+    l.hooks.chunk = () => d.promise;
+    up.add([fakeFile('a', 600_000)]);
+    await flush();
+    l.setOnline(false);
+    d.reject(new Error('Connection lost.'));
+    await flush(40);
+    expect(up.list()[0].state).toBe('waiting');
+    up.cancel(up.list()[0].id);
+    expect(l.cmds('file.cancel').length).toBe(0);
+    l.setOnline(true);
+    up.flushOrphans();
+    await flush(20);
+    expect(l.cmds('file.cancel')[0].args).toEqual({ fileId: 'f1' });
+    expect(up.list()[0].state).toBe('cancelled');
+  });
+
+  it('uses the default backoff with fake timers and clears its timer when cancelled during the pause', async () => {
+    vi.useFakeTimers();
+    const l = laptop();
+    const up = createUploader({ sender: l.sender, read: readFake, onChange: () => undefined });
+    let n = 0;
+    l.hooks.chunk = () => { if (n++ === 0) throw new Error('The laptop took too long to respond.'); };
+    up.add([fakeFile('a', 10)]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(l.cmds('file.chunk').length).toBe(1);
+    expect(vi.getTimerCount()).toBe(1); // the backoff pause
+    await vi.advanceTimersByTimeAsync(500);
+    expect(up.list()[0].state).toBe('done');
+
+    const l2 = laptop();
+    const up2 = createUploader({ sender: l2.sender, read: readFake, onChange: () => undefined });
+    l2.hooks.chunk = () => { throw new Error('The laptop took too long to respond.'); };
+    up2.add([fakeFile('b', 10)]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    up2.cancel(up2.list()[0].id);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not keep sent chunks alive (memory regression)', async () => {
+    const v8 = await import('node:v8' as string).catch(() => null);
+    const vm = await import('node:vm' as string).catch(() => null);
+    if (!v8 || !vm) return; // not a node test runner
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc') as () => void;
+    const first: WeakRef<Uint8Array>[] = [];
+    const l = laptop();
+    const slowSend = l.sender.send;
+    l.sender.send = async (c, a, t) => { await new Promise((r) => setTimeout(r, 0)); return slowSend(c, a, t); };
+    const up = createUploader({
+      sender: l.sender, chunk: 65_536,
+      read: async (_f, s, e) => { const b = new Uint8Array(e - s).fill(1); if (first.length < 3) first.push(new WeakRef(b)); return b; },
+      onChange: () => undefined,
+    });
+    up.add([fakeFile('big', 65_536 * 30)]);
+    await new Promise((r) => setTimeout(r, 150));
+    await vi.waitFor(() => expect(up.list()[0].state).toBe('done'), { timeout: 5000 });
+    gc(); await new Promise((r) => setTimeout(r, 0)); gc();
+    // the row is still listed, yet the early chunks must be collectable
+    expect(first.map((w) => w.deref())).toEqual([undefined, undefined, undefined]);
   });
 });

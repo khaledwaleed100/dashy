@@ -1,14 +1,14 @@
 import { Injectable, OnDestroy, effect, inject, signal, untracked } from '@angular/core';
 import { CONNECTION, Session } from './session';
-import { createDownloader, createUploader, type Download, type Sender, type Upload } from './transfer-engine';
+import { MSG, createDownloader, createUploader, type Download, type Sender, type Upload } from './transfer-engine';
 
-/** Hands a downloaded file to the user: the share sheet when the phone offers it, else a normal download. */
+/** Hands a downloaded file to the user: the share sheet when the phone offers it, else a normal download. Rejects with an AbortError when the user dismisses the share sheet. */
 export async function saveBlob(blob: Blob, name: string): Promise<void> {
   try {
     const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
     if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
   } catch (e) {
-    if ((e as Error)?.name === 'AbortError') return; // closing the share sheet is not an error
+    if ((e as Error)?.name === 'AbortError') throw e; // the user closed the share sheet: the caller keeps the file ready
     // anything else: fall through to the plain download
   }
   const a = document.createElement('a');
@@ -29,6 +29,7 @@ export class Transfers implements OnDestroy {
   readonly downloads = signal<Download[]>([]);
   private waiters: (() => void)[] = [];
   private told = new Set<string>();
+  private lastPairing = '';
 
   private readonly sender: Sender = {
     send: (cmd, args, timeoutMs) => this.conn.send(cmd, args, timeoutMs),
@@ -48,7 +49,16 @@ export class Transfers implements OnDestroy {
 
   constructor() {
     effect(() => {
-      if (this.conn.state() === 'online') untracked(() => this.wake());
+      if (this.conn.state() === 'online') untracked(() => { this.wake(); this.up.flushOrphans(); });
+    });
+    effect(() => {
+      // pairing with a different laptop: whatever was queued must never go to the new one
+      const id = this.session.pairingId();
+      untracked(() => {
+        const prev = this.lastPairing;
+        this.lastPairing = id;
+        if (prev && id && id !== prev) { this.stopAll(); this.session.say(MSG.stopped, true); }
+      });
     });
     effect(() => {
       // unpaired, or the laptop refused our code: nothing can continue
@@ -64,10 +74,16 @@ export class Transfers implements OnDestroy {
 
   add(files: File[]): void { this.up.add(files); }
   cancel(id: number): void { this.up.cancel(id); }
-  retry(id: number): void { this.told.delete(`u${id}`); this.up.retry(id); }
+  retry(id: number): void {
+    this.told.delete(`u${id}`);
+    this.up.retry(id);
+    if (this.up.list().find((u) => u.id === id)?.state === 'failed') this.told.add(`u${id}`); // refused again (empty / too large): no second toast
+  }
   clearFinished(): void { this.up.clearFinished(); this.down.clearFinished(); }
   download(name: string, size: number): void { this.told.delete(`d${name}`); this.down.start(name, size); }
   cancelDownload(name: string): void { this.down.cancel(name); }
+  /** Tapped Save on a finished download: a fresh gesture for the share sheet. */
+  saveDownload(name: string): Promise<void> { this.told.delete(`d${name}`); return this.down.save(name); }
 
   stopAll(): void {
     this.up.stopAll();

@@ -17,6 +17,8 @@ export class Session {
   readonly conn = inject(CONNECTION);
   private readonly _paired = signal(false);
   readonly paired = this._paired.asReadonly();
+  /** Who we are paired with (the laptop's secret code), '' when unpaired. Changes when the user pairs with a different laptop. */
+  readonly pairingId = signal('');
   readonly error = signal('');
   private readonly _laptopName = signal(localStorage.getItem(NAME_KEY) || '');
   /** The laptop's name for screens; "Your laptop" until we learn it (older agents never say). */
@@ -72,6 +74,7 @@ export class Session {
     localStorage.removeItem(KEY);
     this.setName(null);
     this._paired.set(false);
+    this.pairingId.set('');
   }
 
   private setName(name: string | null): void {
@@ -82,6 +85,7 @@ export class Session {
   private start(p: Pairing): void {
     this.error.set('');
     this._paired.set(true);
+    this.pairingId.set(p.token);
     this.conn.connect(p);
   }
 }

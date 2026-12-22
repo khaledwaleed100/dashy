@@ -43,6 +43,7 @@ const FINAL_MSGS = new Set([
   "That file didn't arrive completely.",
 ]);
 
+const TOO_LONG = 'The laptop took too long to respond.'; // said by the phone's own timer and by the laptop's
 const defaultBackoff = (n: number) => Math.min(500 * 2 ** (n - 1), 4000);
 const msgOf = (e: unknown) => (e instanceof Error && e.message ? e.message : 'That did not work.');
 const isFinal = (s: string) => s === 'done' || s === 'failed' || s === 'cancelled';
@@ -176,10 +177,12 @@ export function createUploader(o: {
         throw e;
       }
       if (!sender.online()) return;
-      return fail(j, msgOf(e));
+      // No answer at all (6 s) comes before the 8 s dead-link rule: try again, so a dead link ends as "waiting", not "failed".
+      if (msgOf(e) !== TOO_LONG || ++j.fails >= tries) return fail(j, msgOf(e));
+      return pause(j);
     }
     if (!r || typeof r.fileId !== 'string') fail(j, MSG.odd);
-    j.fileId = r.fileId; j.endSent = false;
+    j.fileId = r.fileId; j.endSent = false; j.fails = 0;
     j.u.sent = typeof r.received === 'number' && r.received >= 0 && r.received < j.u.size ? r.received : 0;
     emit();
   }

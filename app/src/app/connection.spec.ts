@@ -337,6 +337,17 @@ describe('Connection', () => {
         expect(up.list().map((u) => u.state)).toEqual(['waiting', 'waiting']);
         up.stopAll(); c.disconnect();
       });
+      it('a laptop that stays online but never answers file.begin fails the row after three tries', async () => {
+        vi.useFakeTimers();
+        const { createUploader } = await import('./transfer-engine');
+        let begins = 0;
+        const sender = { send: () => { begins++; return Promise.reject(new Error('The laptop took too long to respond.')); }, online: () => true, whenOnline: () => Promise.resolve() };
+        const up = createUploader({ sender, read: async (_f, x, y) => new Uint8Array(y - x), onChange: () => undefined });
+        up.add([{ name: 'a', size: 10 } as File]);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(begins).toBe(3);
+        expect(up.list()[0]).toMatchObject({ state: 'failed', error: 'The laptop took too long to respond.' });
+      });
       it('a 30 s command holds a silent link until its own deadline, then it drops', () => {
         vi.useFakeTimers();
         const c = silent();

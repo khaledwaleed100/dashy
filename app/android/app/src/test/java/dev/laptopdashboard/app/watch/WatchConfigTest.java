@@ -165,4 +165,38 @@ public class WatchConfigTest {
         String s = WatchConfig.load(file).toString();
         assertFalse(s.contains("s3cret") || s.contains("192.168"));
     }
+
+    /** Something in the way of the temporary file: nothing can be written. */
+    private void blockWriting() throws Exception {
+        File tmp = new File(file.getPath() + ".tmp");
+        assertTrue(tmp.mkdir() && new File(tmp, "x").createNewFile());
+    }
+
+    @Test
+    public void whenNothingCanBeWrittenTurningOffDeletesTheFile() throws Exception {
+        WatchConfig.begin(file, "ws://a:1", "one", "A");
+        blockWriting();
+        WatchConfig.erase(file);
+        assertFalse(file.exists());
+        assertFalse(WatchConfig.load(file).on);
+    }
+
+    @Test
+    public void whenNothingCanBeWrittenARefusalStillTurnsAlertsOff() throws Exception {
+        WatchConfig.begin(file, "ws://a:1", "one", "A");
+        blockWriting();
+        assertTrue(WatchConfig.refuse(file, "one"));
+        assertFalse(WatchConfig.load(file).on);
+    }
+
+    @Test
+    public void turningOffSaysWhenEvenDeletingFails() throws Exception {
+        assertTrue(file.mkdir() && new File(file, "x").createNewFile());
+        try {
+            WatchConfig.erase(file);
+            fail("should have failed");
+        } catch (java.io.IOException expected) {
+            assertFalse("no half-written copy stays behind", new File(file.getPath() + ".tmp").exists());
+        }
+    }
 }

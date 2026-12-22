@@ -46,11 +46,13 @@ public class WatchService extends Service {
 
     static final String CHANNEL_ALERTS = "alerts";
     private static final String CHANNEL_WATCH = "watch", TAG = "DashyWatch";
-    private static final int NOTE_WATCH = 1, NOTE_ALERT = 2, NOTE_REFUSED = 3;
+    private static final int NOTE_WATCH = 1, NOTE_ALERT = 2, NOTE_REFUSED = 3, NOTE_STOPPED = 4;
     private static final long ALARM_AT_LEAST = 2 * 60_000; // shorter waits use the handler; the alarm only backs it up
     private static final long WAKE_LIMIT = 10_000;
+    private static final long START_LIMIT = 10_000; // Android ends an app whose service takes longer than this to appear
 
     private static volatile WatchService instance; // set and cleared on the main thread
+    private static volatile long startingUntil; // a start is on its way, and instance not there yet
 
     private HandlerThread thread;
     private Handler handler; // everything below "worker only" happens on its thread
@@ -59,7 +61,7 @@ public class WatchService extends Service {
     private AlarmManager alarms;
     private PowerManager.WakeLock wakeLock;
     private final AtomicInteger alertsWaiting = new AtomicInteger();
-    private volatile String state = "connecting";
+    private volatile String state = "connecting"; // of the pairing in token
     private volatile String text = "Dashy is watching your laptop";
     private boolean dead; // guarded by this: nothing may be posted or armed after onDestroy
 
@@ -68,7 +70,8 @@ public class WatchService extends Service {
     private OkHttpClient client;
     private Watcher watcher;
     private WebSocket socket;
-    private String url = "", token = "", name = "";
+    private String url = "", name = "";
+    private volatile String token = ""; // read elsewhere
     private int startId;
     private long armedFor = Watcher.NEVER;
     private final Runnable tick = () -> {
@@ -82,14 +85,19 @@ public class WatchService extends Service {
         return new File(context.getNoBackupFilesDir(), "watch.json");
     }
 
-    /** Starts the service, or has a running one read its settings again. false when Android doesn't allow it now. */
+    /**
+     * Starts the service, or has a running one read its settings again, show its notification again and try the laptop now.
+     * false when Android doesn't allow it.
+     */
     static boolean start(Context context) {
         Intent intent = new Intent(context, WatchService.class);
+        startingUntil = now() + START_LIMIT;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent);
             else context.startService(intent);
             return true;
         } catch (IllegalStateException | SecurityException e) { // Android 12+: ForegroundServiceStartNotAllowedException
+            startingUntil = 0;
             Log.w(TAG, "start not allowed: " + e.getClass().getSimpleName());
             return false;
         }
@@ -99,18 +107,33 @@ public class WatchService extends Service {
      * Call after the settings were erased. Never stopService(): if a start is still on its way, Android would crash the
      * app for not showing the notification in time. That start finds alerts off and stops by itself.
      */
-    static void settingsErased() {
+    static void settingsErased(Context context) {
+        NotificationManager manager = manager(context);
+        manager.cancel(NOTE_STOPPED);
+        manager.cancel(NOTE_REFUSED);
         WatchService s = instance;
         if (s != null) s.handler.post(() -> s.apply(s.startId));
     }
 
-    static boolean isRunning() {
-        return instance != null;
+    /** How it goes with this pairing, which the settings say is on. "stopped": alerts are wanted but nothing runs. */
+    static String stateOf(String token) {
+        boolean starting = now() < startingUntil; // read before instance, which is set before this is cleared
+        WatchService s = instance;
+        if (s == null) return starting ? "connecting" : "stopped";
+        boolean known = s.token.equals(token); // read before state, which is reset before token changes
+        String state = s.state;
+        return known || state.equals("stopped") ? state : "connecting";
     }
 
-    static String currentState() {
-        WatchService s = instance;
-        return s == null ? "unreachable" : s.state;
+    /** Alerts are on but Android didn't let the service start: say so, or they would end without anyone noticing. */
+    static void showStopped(Context context) {
+        NotificationManager manager = manager(context);
+        channels(manager);
+        manager.notify(NOTE_STOPPED, alertNote(context, "Alerts have stopped", "Open Dashy to start them again.", 0));
+    }
+
+    private static NotificationManager manager(Context context) {
+        return (NotificationManager) context.getSystemService(NOTIFICATION_SERVICE);
     }
 
     /** The alarm went off. done runs once it has been dealt with; false when there is no service to do so. */
@@ -129,7 +152,7 @@ public class WatchService extends Service {
     public void onCreate() {
         super.onCreate();
         connectivity = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-        notifications = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        notifications = manager(this);
         alarms = (AlarmManager) getSystemService(ALARM_SERVICE);
         wakeLock = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Dashy:alert");
         wakeLock.setReferenceCounted(false);
@@ -138,6 +161,7 @@ public class WatchService extends Service {
         thread.start();
         handler = new Handler(thread.getLooper());
         instance = this;
+        startingUntil = 0;
         // Wi-Fi OR Ethernet, with or without internet. Never mobile data: the laptop's address only means something at home.
         NetworkRequest request = new NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
@@ -158,6 +182,8 @@ public class WatchService extends Service {
             }
         } catch (IllegalStateException | SecurityException e) { // Android 12+ after a restart in the background; Android 14+ type rules
             Log.w(TAG, "foreground not allowed: " + e.getClass().getSimpleName());
+            state = "stopped";
+            if (WatchConfig.load(file(this)).on) showStopped(this);
             stopSelf(id);
             return START_NOT_STICKY;
         }
@@ -217,6 +243,8 @@ public class WatchService extends Service {
             stopSelf(id); // does nothing if a newer start is on its way; that one reads the settings again
             return;
         }
+        notifications.cancel(NOTE_STOPPED);
+        notifications.cancel(NOTE_REFUSED);
         name = c.name;
         if (watcher == null || !c.url.equals(url) || !c.token.equals(token)) {
             halt();
@@ -225,6 +253,8 @@ public class WatchService extends Service {
             watcher = new Watcher(new Protocol.Seen(c.seen), out);
             watcher.start(now());
             for (Long net : nets.keySet()) watcher.networkUp(net, now());
+        } else {
+            watcher.retryNow(now());
         }
         settle();
     }
@@ -232,6 +262,7 @@ public class WatchService extends Service {
     private void halt() {
         if (watcher != null) watcher.stop();
         watcher = null;
+        state = "connecting";
         url = token = name = "";
         handler.removeCallbacks(tick);
     }
@@ -259,7 +290,7 @@ public class WatchService extends Service {
 
         @Override
         public void show(Protocol.Alert alert) {
-            post(alert.kind, NOTE_ALERT, alertNote(alert.title, alert.text, alert.at));
+            post(alert.kind, NOTE_ALERT, alertNote(WatchService.this, alert.title, alert.text, alert.at));
             try {
                 WatchConfig.sawAlert(file(WatchService.this), token, alert.id);
             } catch (IOException e) {
@@ -277,7 +308,7 @@ public class WatchService extends Service {
             }
             Log.i(TAG, "refused by the laptop");
             // not mine: the user has just paired again or turned alerts off, and that is handled next
-            if (mine) post(null, NOTE_REFUSED, alertNote("Alerts are off", "Scan the laptop's code again to get alerts.", 0));
+            if (mine) post(null, NOTE_REFUSED, alertNote(WatchService.this, "Alerts are off", "Scan the laptop's code again to get alerts.", 0));
             handler.post(() -> apply(startId));
         }
     };
@@ -435,30 +466,30 @@ public class WatchService extends Service {
     }
 
     @SuppressWarnings("deprecation") // the old constructor and setPriority are for Android 7
-    private Notification.Builder note(String channel) {
+    private static Notification.Builder note(Context context, String channel) {
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            b = new Notification.Builder(this, channel);
+            b = new Notification.Builder(context, channel);
         } else {
             boolean loud = channel.equals(CHANNEL_ALERTS);
-            b = new Notification.Builder(this).setPriority(loud ? Notification.PRIORITY_HIGH : Notification.PRIORITY_LOW);
+            b = new Notification.Builder(context).setPriority(loud ? Notification.PRIORITY_HIGH : Notification.PRIORITY_LOW);
             if (loud) b.setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_LIGHTS);
         }
-        Intent open = new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return b.setSmallIcon(R.drawable.ic_watch).setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE));
+        Intent open = new Intent(context, MainActivity.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return b.setSmallIcon(R.drawable.ic_watch).setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE));
     }
 
     private Notification permanent() {
         Notification.Action off = new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_watch), "Off", broadcast(RestartReceiver.OFF)).build();
-        Notification.Builder b = note(CHANNEL_WATCH).setContentTitle(text).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).addAction(off);
+        Notification.Builder b = note(this, CHANNEL_WATCH).setContentTitle(text).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).addAction(off);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
     }
 
     /** at: the laptop's time of the alert; used when it is believable, because a missed alert can be minutes old. */
-    private Notification alertNote(String title, String body, long at) {
+    private static Notification alertNote(Context context, String title, String body, long at) {
         long now = System.currentTimeMillis();
-        Notification.Builder b = note(CHANNEL_ALERTS).setContentTitle(title).setAutoCancel(true).setShowWhen(true).setWhen(at <= now && now - at < 3_600_000 ? at : now);
+        Notification.Builder b = note(context, CHANNEL_ALERTS).setContentTitle(title).setAutoCancel(true).setShowWhen(true).setWhen(at <= now && now - at < 3_600_000 ? at : now);
         if (!body.isEmpty()) b.setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body));
         return b.build();
     }

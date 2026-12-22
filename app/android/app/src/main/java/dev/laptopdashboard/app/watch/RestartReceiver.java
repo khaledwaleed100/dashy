@@ -20,7 +20,7 @@ public class RestartReceiver extends BroadcastReceiver {
             } catch (IOException e) {
                 Log.w("DashyWatch", "could not turn alerts off");
             }
-            WatchService.settingsErased();
+            WatchService.settingsErased(context);
             return;
         }
         if (ALARM.equals(action)) {
@@ -31,6 +31,6 @@ public class RestartReceiver extends BroadcastReceiver {
             return;
         }
         // after a restart or an update, or the alarm outlived a service that Android had ended
-        if (WatchConfig.load(WatchService.file(context)).on) WatchService.start(context);
+        if (WatchConfig.load(WatchService.file(context)).on && !WatchService.start(context)) WatchService.showStopped(context);
     }
 }

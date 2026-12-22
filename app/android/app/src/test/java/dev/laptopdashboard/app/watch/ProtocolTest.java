@@ -20,7 +20,7 @@ public class ProtocolTest {
     }
 
     @Test
-    public void helloCarriesEverythingEscaped() {
+    public void helloCarriesEverythingEscaped() throws Exception {
         JSONObject o = new JSONObject(new Protocol.Hello("a\"b\\c\n", "dev-1", 42L).json());
         assertEquals("hello", o.getString("type"));
         assertEquals("watch", o.getString("role"));
@@ -30,7 +30,7 @@ public class ProtocolTest {
     }
 
     @Test
-    public void firstHelloLeavesSinceOut() {
+    public void firstHelloLeavesSinceOut() throws Exception {
         assertFalse(new JSONObject(new Protocol.Hello("t", "d", null).json()).has("since"));
     }
 
@@ -86,7 +86,7 @@ public class ProtocolTest {
     }
 
     @Test
-    public void longAndMultilineTextIsCutAndFlattened() {
+    public void longAndMultilineTextIsCutAndFlattened() throws Exception {
         Protocol.Alert a = alert(new JSONObject().put("type", "alert").put("id", 1)
             .put("title", repeat("t", 500)).put("text", "a\nb\u0000c" + repeat("x", 1000)).toString());
         assertEquals(Protocol.MAX_TITLE, a.title.length());

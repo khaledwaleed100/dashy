@@ -24,10 +24,17 @@ import java.io.IOException;
 @CapacitorPlugin(name = "Watch", permissions = @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }))
 public class WatchPlugin extends Plugin {
 
-    /** Some phones end background apps, and Android may refuse a restart then: opening the app puts it right. */
+    /**
+     * Opening the app puts things right: a service that Android ended starts again, a permanent notification that was
+     * hidden comes back, and a laptop that was away is tried at once.
+     */
     @Override
     protected void handleOnResume() {
-        if (!WatchService.isRunning() && WatchConfig.load(WatchService.file(getContext())).on) WatchService.start(getContext());
+        startIfOn();
+    }
+
+    private void startIfOn() {
+        if (WatchConfig.load(WatchService.file(getContext())).on) WatchService.start(getContext());
     }
 
     @PluginMethod
@@ -43,8 +50,17 @@ public class WatchPlugin extends Plugin {
             call.reject("Couldn't save the alert settings on this phone.");
             return;
         }
-        if (WatchService.start(getContext())) call.resolve();
-        else call.reject("Android didn't let alerts start. Open Dashy and try again.");
+        if (WatchService.start(getContext())) {
+            call.resolve();
+            return;
+        }
+        try {
+            WatchConfig.erase(WatchService.file(getContext())); // the switch goes back to off, so the settings must too
+            WatchService.settingsErased(getContext());
+        } catch (IOException e) {
+            // they stay on: status() says "stopped", and opening the app tries again
+        }
+        call.reject("Android didn't let alerts start. Open Dashy and try again.");
     }
 
     @PluginMethod
@@ -55,7 +71,7 @@ public class WatchPlugin extends Plugin {
             call.reject("Couldn't turn alerts off. Try again.");
             return;
         }
-        WatchService.settingsErased();
+        WatchService.settingsErased(getContext());
         call.resolve();
     }
 
@@ -76,6 +92,7 @@ public class WatchPlugin extends Plugin {
 
     @PermissionCallback
     private void notificationsAnswered(PluginCall call) {
+        startIfOn(); // the permanent notification could not be shown until now
         call.resolve(status());
     }
 
@@ -99,9 +116,10 @@ public class WatchPlugin extends Plugin {
 
     private JSObject status() {
         WatchConfig c = WatchConfig.load(WatchService.file(getContext()));
+        String state = c.on ? WatchService.stateOf(c.token) : c.refused ? "refused" : "off";
         return new JSObject()
-            .put("running", c.on && WatchService.isRunning())
-            .put("state", c.on ? WatchService.currentState() : c.refused ? "refused" : "off")
+            .put("running", c.on && !state.equals("stopped"))
+            .put("state", state)
             .put("notifications", notificationsAllowed())
             .put("batteryUnrestricted", batteryUnrestricted());
     }

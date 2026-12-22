@@ -330,4 +330,82 @@ public class WatcherTest {
         assertEquals(Watcher.NEVER, w.wakeAt());
         assertEquals(Watcher.NEVER, w.changeAt(now));
     }
+
+    @Test
+    public void openingTheAppTriesAtOnceAndStartsTheWaitsAgain() {
+        startOnWifi();
+        failsThenRetriesAfter(5 * SEC);
+        failsThenRetriesAfter(30 * SEC);
+        w.failed(conn, now);
+        expect("close");
+        w.retryNow(now);
+        expect("open 7");
+        failsThenRetriesAfter(5 * SEC);
+    }
+
+    @Test
+    public void openingTheAppLeavesALinkAlone() {
+        startOnWifi();
+        w.retryNow(now);
+        expect();
+        w.ready(conn, true, now);
+        expect("watching");
+        w.retryNow(now);
+        expect();
+    }
+
+    @Test
+    public void openingTheAppRespectsALaptopThatAskedForQuiet() {
+        startOnWifi();
+        w.closed(conn, 1013, "too many", now);
+        expect("close");
+        w.retryNow(now + 14 * MIN);
+        expect();
+        assertEquals(now + 15 * MIN, w.wakeAt());
+        w.retryNow(now + 15 * MIN);
+        expect("open 7");
+    }
+
+    @Test
+    public void openingTheAppAsksAnOldLaptopAgain() {
+        startOnWifi();
+        w.ready(conn, false, now);
+        expect("close");
+        w.retryNow(now + SEC);
+        expect("open 7");
+    }
+
+    @Test
+    public void openingTheAppWithoutWifiOrAfterStopDoesNothing() {
+        w.start(now);
+        w.retryNow(now);
+        expect();
+        w.stop();
+        w.networkUp(WIFI, now);
+        w.retryNow(now);
+        expect();
+    }
+
+    @Test
+    public void afterAFailedAttemptTheNextNetworkGetsItsTurn() {
+        startOnWifi();
+        w.networkUp(LAN, now);
+        String[] turns = { "open 8", "open 7", "open 8" };
+        for (String turn : turns) {
+            w.failed(conn, now);
+            now += 15 * MIN;
+            w.tick(now);
+            expect("close", turn);
+        }
+    }
+
+    @Test
+    public void aNetworkThatWorkedIsTriedFirstAgain() {
+        watching();
+        w.networkUp(LAN, now);
+        w.failed(conn, now);
+        now += 5 * SEC;
+        w.tick(now);
+        expect("close", "open 7");
+    }
 }

@@ -68,16 +68,25 @@ final class WatchConfig {
         save(file, new WatchConfig(true, false, url, token, Protocol.clean(name, 40), old.device, same ? old.last : null, same ? old.seen : new ArrayList<Long>()));
     }
 
-    /** Turns alerts off and forgets the address and the code. */
+    /** Turns alerts off and forgets the address and the code. Fails only when the file can't even be deleted. */
     static synchronized void erase(File file) throws IOException {
-        save(file, off(load(file).device, false));
+        turnOff(file, off(load(file).device, false));
+    }
+
+    // Off must work on a full phone too: no file also means off.
+    private static void turnOff(File file, WatchConfig off) throws IOException {
+        try {
+            save(file, off);
+        } catch (IOException e) {
+            if (!file.delete() && file.exists()) throw e;
+        }
     }
 
     /** As erase(), because the laptop refused this code. false if alerts are off or paired differently by now. */
     static synchronized boolean refuse(File file, String token) throws IOException {
         WatchConfig c = load(file);
         if (!c.on || !c.token.equals(token)) return false;
-        save(file, off(c.device, true));
+        turnOff(file, off(c.device, true));
         return true;
     }
 
@@ -109,11 +118,17 @@ final class WatchConfig {
             throw new IOException("settings");
         }
         File tmp = new File(file.getPath() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(o.toString().getBytes(StandardCharsets.UTF_8));
-            out.getFD().sync();
+        boolean saved = false;
+        try {
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(o.toString().getBytes(StandardCharsets.UTF_8));
+                out.getFD().sync();
+            }
+            saved = tmp.renameTo(file);
+        } finally {
+            if (!saved) tmp.delete(); // it may hold the code
         }
-        if (!tmp.renameTo(file)) throw new IOException("rename");
+        if (!saved) throw new IOException("rename");
     }
 
     private static String read(File file) throws IOException {

@@ -63,6 +63,14 @@ final class Watcher {
         drop();
     }
 
+    /** The user is here (opened the app, or turned alerts on again): don't keep them waiting. */
+    void retryNow(long now) {
+        if (hold && !oldLaptop && now < tryAt) return; // the laptop asked for quiet; an old one may just have been updated
+        hold = false;
+        retry.reset();
+        connect(now);
+    }
+
     void networkUp(long id, long now) {
         if (!nets.add(id) || link != Link.NONE) return;
         retry.reset();
@@ -120,6 +128,7 @@ final class Watcher {
 
     void failed(int c, long now) {
         if (c != conn || link == Link.NONE) return;
+        if (link == Link.OPENING && nets.remove(net)) nets.add(net); // to the back: another network gets the next turn
         drop();
         lost(now);
         tryAt = now + retry.next();

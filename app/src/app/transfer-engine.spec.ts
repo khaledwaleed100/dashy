@@ -487,7 +487,7 @@ describe('downloader', () => {
     save.mockImplementationOnce(() => d.promise as Promise<undefined>);
     const p = dl.save('x');
     await flush();
-    expect(dl.list()[0].state).toBe('ready');
+    expect(dl.list()[0].state).toBe('saving');
     void dl.save('x'); // a second tap while saving does nothing
     d.resolve(undefined);
     await p;
@@ -505,6 +505,27 @@ describe('downloader', () => {
     expect(b.dl.list()[0]).toMatchObject({ state: 'failed', error: "Couldn't save that file on this phone." });
     await b.dl.save('x'); // Retry
     expect(b.dl.list()[0].state).toBe('done');
+  });
+
+  it('cancel during a save: the save is told to stop, its late answer changes nothing, and the file can be fetched again', async () => {
+    const { dl, save } = make(makeData(10));
+    dl.start('x', 10);
+    await flush(50);
+    const d = deferred();
+    save.mockImplementationOnce(() => d.promise as Promise<undefined>);
+    const p = dl.save('x');
+    dl.clearFinished(); // a row being saved is not finished
+    dl.start('x', 10); // nor may it be replaced
+    expect(dl.list().map((x) => x.state)).toEqual(['saving']);
+    dl.cancel('x');
+    const signal = (save.mock.calls[0] as unknown[])[2] as AbortSignal;
+    expect(signal.aborted).toBe(true);
+    dl.start('x', 10);
+    await flush(50);
+    d.resolve(undefined);
+    expect(await p).toBeNull();
+    expect(dl.list()).toHaveLength(1);
+    expect(dl.list()[0].state).toBe('ready');
   });
 
   it('runs two downloads at once and queues the rest', async () => {

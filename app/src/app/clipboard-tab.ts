@@ -2,6 +2,7 @@ import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { ScrollFade } from './scroll-fade';
 import { fitWithin, timeAgo } from './cliputil';
 import type { ClipFull, ClipItem } from './protocol';
+import { SAVE_FILE, savedText } from './save-file';
 import { Session } from './session';
 
 const FULL_TIMEOUT_MS = 30_000; // a big full picture takes longer than a normal command over Wi-Fi
@@ -35,7 +36,7 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
         <footer>
           <button class="btn ghost small" [disabled]="busyId() === it.id" (click)="copyToPhone(it)">Copy to phone</button>
           <button class="btn ghost small" [disabled]="busyId() === it.id" (click)="putOnLaptop(it)">Put on laptop</button>
-          @if (it.kind === 'image') { <button class="btn ghost small" [disabled]="busyId() === it.id" (click)="save(it)">Save</button> }
+          @if (it.kind === 'image') { <button class="btn ghost small" [disabled]="busyId() === it.id" (click)="save(it)">{{ savingId() === it.id ? 'Saving…' : 'Save' }}</button> }
         </footer>
       </article>
     } @empty {
@@ -71,6 +72,8 @@ export class ClipboardTab {
   protected readonly conn = () => this.session.conn;
   protected readonly busy = signal(false);
   protected readonly busyId = signal<number | null>(null); // the card whose full picture is being fetched
+  protected readonly savingId = signal<number | null>(null); // the card being saved, from the fetch to the last byte
+  private readonly saveFile = inject(SAVE_FILE);
   private readonly now = signal(Date.now());
 
   constructor() {
@@ -154,18 +157,18 @@ export class ClipboardTab {
   protected remove(it: ClipItem): void { void this.cmd('clip.delete', { id: it.id }); }
 
   protected async save(it: ClipItem): Promise<void> {
-    if (it.kind !== 'image') return;
+    if (it.kind !== 'image' || this.busyId() !== null) return;
+    this.savingId.set(it.id);
     await this.withFull(it.id, async (full) => {
       try {
         const blob = await (await fetch(full)).blob();
-        const file = new File([blob], `dashy-${it.id}.${blob.type.split('/')[1] ?? 'png'}`, { type: blob.type });
-        if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+        const { where } = await this.saveFile(blob, `dashy-${it.id}.${blob.type.split('/')[1] ?? 'png'}`);
+        if (where) this.tell(savedText(where), false);
       } catch (e) {
         if ((e as Error)?.name !== 'AbortError') this.tell("Couldn't save the picture.", true); // closing the share sheet is not an error
       }
     });
+    this.savingId.set(null);
   }
 
   private async toPng(dataUrl: string): Promise<Blob> {

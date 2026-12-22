@@ -1,6 +1,7 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { formatBytes } from '../bytes';
 import { PageHead } from '../page-head';
+import { savedText } from '../save-file';
 import { Session } from '../session';
 import { MAX_SAVE, MAX_SEND, type Download, type Upload } from '../transfer-engine';
 import { Transfers } from '../transfers';
@@ -55,7 +56,7 @@ const POLL_MS = 5000;
               @if (r.size > max) { <small class="warn">Too big to save on the phone (200 MB limit).</small> }
               <div class="act">
                 <span class="st" [attr.role]="r.dl && isFinal(r.dl.state) ? 'status' : null">{{ downText(r.dl) }}</span>
-                @if (running(r.dl)) {
+                @if (running(r.dl) || r.dl?.state === 'saving') {
                   <button class="btn ghost" type="button" [attr.aria-label]="'Cancel ' + r.name" (click)="transfers.cancelDownload(r.name)">Cancel</button>
                 } @else if (r.dl?.state === 'ready') {
                   <button class="btn" type="button" [attr.aria-label]="'Save ' + r.name" (click)="save(r.name)">Save</button>
@@ -187,7 +188,8 @@ export class FilesPage {
       case 'reading': return `Getting… ${this.pct(d.got, d.size)}%`;
       case 'waiting': return 'Waiting for the laptop…';
       case 'ready': return 'Ready to save';
-      case 'done': return 'Saved';
+      case 'saving': return 'Saving…';
+      case 'done': return savedText(d.savedIn ?? '');
       case 'failed': return d.error ?? 'That did not work.';
       case 'cancelled': return 'Cancelled';
       default: return '';

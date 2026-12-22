@@ -1,9 +1,9 @@
 import { Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { PageHead } from '../page-head';
 import { clockTime } from '../power-util';
+import { SAVE_FILE, savedText } from '../save-file';
 import { Session } from '../session';
 import { Skeleton } from '../skeleton';
-import { saveBlob } from '../transfers';
 import { createZoom, type Size, type View } from '../zoom';
 
 type Screen = { id: number; name: string; primary: boolean };
@@ -43,7 +43,7 @@ const FAILED = "Couldn't capture the screen. The laptop may be locked.";
     @if (!online()) { <p class="hint" role="status">Connect to your laptop to see its screen.</p> }
     <div class="act">
       <button class="btn" type="button" [disabled]="!online() || busy()" (click)="peekNow()">{{ shot() ? 'Refresh' : 'Peek' }}</button>
-      @if (shot()) { <button class="btn ghost" type="button" (click)="save()">Save</button> }
+      @if (shot()) { <button class="btn ghost" type="button" [disabled]="saving()" (click)="save()">{{ saving() ? 'Saving…' : 'Save' }}</button> }
     </div>
     <button class="switch" type="button" role="switch" [attr.aria-checked]="live()" (click)="live.set(!live())">
       <span>Live, a new picture every 2 seconds</span><span class="knob" aria-hidden="true"></span>
@@ -100,7 +100,8 @@ export class ScreenPage {
   private hides = 0; // times the page has been hidden
   private relisted = false; // screen.list was already asked again in this run of failures
   private gone = false;
-  private saving = false;
+  protected readonly saving = signal(false);
+  private readonly saveFile = inject(SAVE_FILE);
 
   constructor() {
     const onVis = () => {
@@ -267,17 +268,18 @@ export class ScreenPage {
 
   protected async save(): Promise<void> {
     const s = this.shot();
-    if (!s || this.saving) return;
-    this.saving = true;
+    if (!s || this.saving()) return;
+    this.saving.set(true);
     try {
       const bytes = Uint8Array.from(atob(s.jpeg.replace(JPEG, '')), (c) => c.charCodeAt(0));
       const d = new Date(s.at), p = (n: number) => String(n).padStart(2, '0');
       const name = `screen-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.jpg`;
-      await saveBlob(new Blob([bytes], { type: 'image/jpeg' }), name);
+      const { where } = await this.saveFile(new Blob([bytes], { type: 'image/jpeg' }), name);
+      if (where) this.session.say(savedText(where));
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') this.error.set("Couldn't save the picture. Try again.");
     } finally {
-      this.saving = false;
+      this.saving.set(false);
     }
   }
 }

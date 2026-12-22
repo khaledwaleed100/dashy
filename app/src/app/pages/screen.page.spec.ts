@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { SAVE_FILE, type SaveFile } from '../save-file';
 import { CONNECTION, Session } from '../session';
 import { ScreenPage } from './screen.page';
 
@@ -477,7 +478,7 @@ describe('ScreenPage', () => {
       const { click } = await render();
       await click('Peek');
       await click('Save');
-      await click('Save');
+      await click('Saving…');
       expect(share).toHaveBeenCalledTimes(1);
       const file = share.mock.calls[0][0].files[0];
       expect(file.type).toBe('image/jpeg');
@@ -488,6 +489,22 @@ describe('ScreenPage', () => {
       delete (navigator as unknown as Record<string, unknown>)['share'];
       delete (navigator as unknown as Record<string, unknown>)['canShare'];
     }
+  });
+
+  it('Save shows Saving… and blocks a second tap, then says where the picture went', async () => {
+    let done!: (r: { where: string }) => void;
+    const save = vi.fn<SaveFile>(() => new Promise((r) => { done = r; }));
+    TestBed.overrideProvider(SAVE_FILE, { useValue: save });
+    shot = { jpeg: jpg('/9j/') };
+    const { click, btn, tick } = await render();
+    await click('Peek');
+    await click('Save');
+    expect(btn('Saving…').disabled).toBe(true);
+    done({ where: 'Documents/Dashy' });
+    await tick();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(btn('Save').disabled).toBe(false);
+    expect(say).toHaveBeenCalledWith('Saved in Documents/Dashy');
   });
 
   it('offline: says so and disables Peek', async () => {

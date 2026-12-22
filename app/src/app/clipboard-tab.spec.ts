@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { ClipboardTab } from './clipboard-tab';
+import { SAVE_FILE, type SaveFile } from './save-file';
 import { Session } from './session';
 import type { ClipItem } from './protocol';
 
@@ -72,6 +73,26 @@ describe('ClipboardTab full pictures', () => {
     expect(t.send).toHaveBeenCalledWith('clip.get', { id: 1 }, 30_000);
     expect(fetch).toHaveBeenCalledWith('data:image/png;base64,FULL');
     expect(share).toHaveBeenCalledTimes(1);
+  });
+
+  it('Save shows Saving…, saves once and says where the picture went', async () => {
+    let done!: (r: { where: string }) => void;
+    const save = vi.fn<SaveFile>(() => new Promise((r) => { done = r; }));
+    TestBed.overrideProvider(SAVE_FILE, { useValue: save });
+    const t = setup();
+    t.send.mockResolvedValue({ image: 'data:image/png;base64,FULL' });
+    t.btn(0, 'Save').click();
+    await flush();
+    t.fixture.detectChanges();
+    expect(t.btn(0, 'Saving…').disabled).toBe(true);
+    t.btn(0, 'Saving…').click();
+    done({ where: 'Documents/Dashy' });
+    await flush();
+    t.fixture.detectChanges();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][1]).toBe('dashy-1.png');
+    expect(t.btn(0, 'Save').disabled).toBe(false);
+    expect(t.say).toHaveBeenCalledWith('Saved in Documents/Dashy', false);
   });
 
   it('a failed fetch shows the agent message as a red toast and clears the busy state', async () => {

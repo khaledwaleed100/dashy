@@ -208,6 +208,19 @@ describe('FilesPage', () => {
     expect(rows(el, 1)[0].textContent).toContain('Saved');
   });
 
+  it('saving shows Saving… with only Cancel; done says where the file went', async () => {
+    downloads.set([dl({ name: 'b.pdf', size: 2048, got: 2048, state: 'saving' })]);
+    const { f, el } = await render();
+    const r = () => rows(el, 1)[0];
+    expect(r().textContent).toContain('Saving…');
+    expect([...r().querySelectorAll('button')].map((b) => b.textContent!.trim())).toEqual(['Cancel']);
+    btn(r(), 'Cancel').click();
+    expect(tr.cancelDownload).toHaveBeenCalledWith('b.pdf');
+    downloads.set([dl({ name: 'b.pdf', size: 2048, state: 'done', savedIn: 'Documents/Dashy' })]);
+    f.detectChanges();
+    expect(r().querySelector('.st')!.textContent).toBe('Saved in Documents/Dashy');
+  });
+
   it('a failed download shows the message and Retry', async () => {
     downloads.set([dl({ name: 'b.pdf', size: 2048, state: 'failed', error: 'That file changed while saving it.' })]);
     const { el } = await render();

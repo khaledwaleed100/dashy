@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { CONNECTION, Session } from './session';
-import { Transfers, saveBlob } from './transfers';
+import { SAVE_FILE, type SaveFile } from './save-file';
+import { Transfers } from './transfers';
 
 const flush = async (n = 40) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
 const file = (name: string, bytes: number[]) => new File([new Uint8Array(bytes)], name);
@@ -110,6 +111,35 @@ describe('Transfers', () => {
     click.mockRestore();
   });
 
+  it('says where the file went, once, and nothing when the save was dismissed meanwhile', async () => {
+    const s = setup();
+    let done!: (r: { where: string }) => void;
+    const save = vi.fn<SaveFile>(() => new Promise((r) => { done = r; }));
+    TestBed.overrideProvider(SAVE_FILE, { useValue: save });
+    const t = s.svc();
+    t.download('x.txt', 5);
+    await flush();
+    const p = t.saveDownload('x.txt');
+    void t.saveDownload('x.txt'); // double tap
+    expect(t.downloads()[0].state).toBe('saving');
+    done({ where: 'Documents/Dashy' });
+    await p;
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(t.downloads()[0]).toMatchObject({ state: 'done', savedIn: 'Documents/Dashy' });
+    expect(s.say.mock.calls).toEqual([['Saved in Documents/Dashy', false]]);
+
+    t.download('y.txt', 5);
+    await flush();
+    const q = t.saveDownload('y.txt');
+    s.paired.set(false); // unpaired during the save
+    TestBed.tick();
+    expect(save.mock.calls[1][2]!.aborted).toBe(true);
+    done({ where: 'Documents/Dashy' });
+    await q;
+    expect(t.downloads()).toEqual([]);
+    expect(s.say).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a big download without a command', async () => {
     const s = setup();
     const t = s.svc();
@@ -151,38 +181,5 @@ describe('Transfers', () => {
     t.add([file('e2.txt', [])]);
     await flush();
     expect(s.say).toHaveBeenCalledTimes(2); // one toast per failed row, never repeated for the first
-  });
-});
-
-describe('saveBlob', () => {
-  const blob = new Blob(['hi']);
-  const set = (k: string, v: unknown) => Object.defineProperty(navigator, k, { value: v, configurable: true, writable: true });
-  beforeEach(() => { URL.createObjectURL = vi.fn(() => 'blob:x'); URL.revokeObjectURL = vi.fn(); });
-  afterEach(() => { set('canShare', undefined); set('share', undefined); vi.restoreAllMocks(); });
-
-  it('uses the share sheet when files can be shared', async () => {
-    const share = vi.fn(async () => undefined);
-    set('canShare', () => true); set('share', share);
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    await saveBlob(blob, 'a.txt');
-    expect(share).toHaveBeenCalledTimes(1);
-    expect(click).not.toHaveBeenCalled();
-  });
-
-  it('rethrows an AbortError (the user dismissed the sheet) and does not download', async () => {
-    set('canShare', () => true); set('share', vi.fn(async () => { throw Object.assign(new Error('x'), { name: 'AbortError' }); }));
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    await expect(saveBlob(blob, 'a.txt')).rejects.toMatchObject({ name: 'AbortError' });
-    expect(click).not.toHaveBeenCalled();
-  });
-
-  it('falls back to a download when sharing is unavailable or fails', async () => {
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    set('canShare', undefined);
-    await saveBlob(blob, 'a.txt');
-    expect(click).toHaveBeenCalledTimes(1);
-    set('canShare', () => true); set('share', vi.fn(async () => { throw new Error('NotAllowedError'); }));
-    await saveBlob(blob, 'a.txt');
-    expect(click).toHaveBeenCalledTimes(2);
   });
 });

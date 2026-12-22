@@ -1,22 +1,7 @@
 import { Injectable, OnDestroy, effect, inject, signal, untracked } from '@angular/core';
+import { SAVE_FILE, savedText } from './save-file';
 import { CONNECTION, Session } from './session';
 import { MSG, createDownloader, createUploader, type Download, type Sender, type Upload } from './transfer-engine';
-
-/** Hands a downloaded file to the user: the share sheet when the phone offers it, else a normal download. Rejects with an AbortError when the user dismisses the share sheet. */
-export async function saveBlob(blob: Blob, name: string): Promise<void> {
-  try {
-    const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
-    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
-  } catch (e) {
-    if ((e as Error)?.name === 'AbortError') throw e; // the user closed the share sheet: the caller keeps the file ready
-    // anything else: fall through to the plain download
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-}
 
 const readSlice = async (f: File | Blob, start: number, end: number): Promise<Uint8Array> => new Uint8Array(await f.slice(start, end).arrayBuffer());
 
@@ -43,7 +28,7 @@ export class Transfers implements OnDestroy {
   });
   private readonly down = createDownloader({
     sender: this.sender,
-    save: saveBlob,
+    save: inject(SAVE_FILE),
     onChange: (d) => { this.downloads.set(d); this.tellFailures(d.filter((x) => x.state === 'failed').map((x) => `d${x.name}`), d.filter((x) => x.state === 'failed').map((x) => `${x.name}: ${x.error ?? ''}`)); },
   });
 
@@ -87,7 +72,11 @@ export class Transfers implements OnDestroy {
   download(name: string, size: number): void { this.told.delete(`d${name}`); this.down.start(name, size); }
   cancelDownload(name: string): void { this.down.cancel(name); }
   /** Tapped Save on a finished download: a fresh gesture for the share sheet. */
-  saveDownload(name: string): Promise<void> { this.told.delete(`d${name}`); return this.down.save(name); }
+  async saveDownload(name: string): Promise<void> {
+    this.told.delete(`d${name}`);
+    const where = await this.down.save(name);
+    if (where) this.session.say(savedText(where), false);
+  }
 
   stopAll(): void {
     this.up.stopAll();

@@ -12,8 +12,8 @@ export type Sender = {
 
 export type UploadState = 'queued' | 'sending' | 'waiting' | 'done' | 'failed' | 'cancelled';
 export type Upload = { id: number; name: string; size: number; sent: number; state: UploadState; error?: string; savedAs?: string };
-export type DownloadState = 'queued' | 'reading' | 'waiting' | 'ready' | 'done' | 'failed' | 'cancelled';
-export type Download = { name: string; size: number; got: number; state: DownloadState; error?: string };
+export type DownloadState = 'queued' | 'reading' | 'waiting' | 'ready' | 'saving' | 'done' | 'failed' | 'cancelled';
+export type Download = { name: string; size: number; got: number; state: DownloadState; error?: string; savedIn?: string };
 
 export const CHUNK = 262_144;
 export const MAX_SEND = 2_147_483_648;
@@ -306,11 +306,11 @@ export function createUploader(o: {
 
 // ---------------------------------------------------------------- downloads
 
-type DJob = { d: Download; cancelled: boolean; c: Cancel; chunks: Uint8Array[]; first: number | null; blob: Blob | null; saving: boolean; running: boolean };
+type DJob = { d: Download; cancelled: boolean; c: Cancel; chunks: Uint8Array[]; first: number | null; blob: Blob | null; saving: AbortController | null; running: boolean };
 
 export function createDownloader(o: {
   sender: Sender;
-  save: (blob: Blob, name: string) => Promise<unknown>;
+  save: (blob: Blob, name: string, signal: AbortSignal) => Promise<{ where: string } | undefined>;
   chunk?: number; resumeTries?: number; maxParallel?: number; backoff?: (n: number) => number;
   onChange: (d: Download[]) => void;
 }) {
@@ -394,35 +394,39 @@ export function createDownloader(o: {
       if (old && !isFinal(old.d.state)) return;
       if (old) release(old);
       jobs = jobs.filter((j) => j !== old);
-      const j: DJob = { d: { name, size, got: 0, state: 'queued' }, cancelled: false, c: makeCancel(), chunks: [], first: null, blob: null, saving: false, running: false };
+      const j: DJob = { d: { name, size, got: 0, state: 'queued' }, cancelled: false, c: makeCancel(), chunks: [], first: null, blob: null, saving: null, running: false };
       jobs.push(j);
       if (size > MAX_SAVE) { j.d.state = 'failed'; j.d.error = MSG.tooBig; emit(); return; }
       emit();
       pump();
     },
-    /** Hand a finished download (state `ready`, or a failed save) to the user. Done only once `save` has resolved. */
-    async save(name: string): Promise<void> {
+    /** Hand a finished download (state `ready`, or a failed save) to the user. Done only once `save` has resolved: then it answers where the file went, otherwise null. */
+    async save(name: string): Promise<string | null> {
       const j = jobs.find((x) => x.d.name === name);
-      if (!j || !j.blob || j.saving || (j.d.state !== 'ready' && j.d.state !== 'failed')) return;
-      j.saving = true;
+      if (!j || !j.blob || j.saving || (j.d.state !== 'ready' && j.d.state !== 'failed')) return null;
+      const stop = j.saving = new AbortController();
+      j.d.state = 'saving'; delete j.d.error; emit();
       try {
-        await save(j.blob, j.d.name);
-        if (!jobs.includes(j) || !j.blob) return; // dismissed meanwhile
-        release(j); j.d.state = 'done'; delete j.d.error; emit();
+        const where = (await save(j.blob, j.d.name, stop.signal))?.where ?? '';
+        if (!jobs.includes(j) || !j.blob) return null; // cancelled meanwhile
+        release(j); j.d.state = 'done'; if (where) j.d.savedIn = where; emit();
+        return where;
       } catch (e) {
-        if (!jobs.includes(j) || !j.blob) return;
-        if ((e as Error)?.name === 'AbortError') return; // the user closed the share sheet: still ready
-        j.d.state = 'failed'; j.d.error = MSG.saveFail; emit();
-      } finally { j.saving = false; }
+        if (!jobs.includes(j) || !j.blob) return null;
+        if ((e as Error)?.name === 'AbortError') j.d.state = 'ready'; // the user closed the share sheet
+        else { j.d.state = 'failed'; j.d.error = MSG.saveFail; }
+        emit();
+        return null;
+      } finally { j.saving = null; }
     },
     cancel(name: string): void {
       const j = jobs.find((x) => x.d.name === name);
       if (!j || isFinal(j.d.state)) return;
-      j.cancelled = true; j.d.state = 'cancelled'; delete j.d.error; release(j); j.c.trigger(); emit(); pump();
+      j.cancelled = true; j.d.state = 'cancelled'; delete j.d.error; release(j); j.saving?.abort(); j.c.trigger(); emit(); pump();
     },
     clearFinished(): void { for (const j of jobs) if (isFinal(j.d.state)) release(j); jobs = jobs.filter((j) => !isFinal(j.d.state)); emit(); },
     stopAll(): void {
-      for (const j of jobs) { if (!isFinal(j.d.state)) { j.cancelled = true; j.d.state = 'cancelled'; j.c.trigger(); } release(j); }
+      for (const j of jobs) { if (!isFinal(j.d.state)) { j.cancelled = true; j.d.state = 'cancelled'; j.saving?.abort(); j.c.trigger(); } release(j); }
       jobs = [];
       emit();
     },

@@ -83,7 +83,7 @@ describe('move batcher', () => {
       const sent: number[] = [];
       const b = createBatcher({ send: (dx) => sent.push(dx), speed: () => bad, schedule: () => 1, cancel: () => {} });
       b.add(3, 0, 0); b.flush();
-      expect(sent).toEqual(bad === Infinity ? [3] : [3]);
+      expect(sent).toEqual([3]);
     }
   });
   it('flush() sends immediately and cancels the timer', () => {

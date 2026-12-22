@@ -1,6 +1,10 @@
 /**
  * Touchpad gesture recogniser: raw pointer events in, pointer actions out.
  * Pure TypeScript, no timers (event timestamps only), so it is tested with scripted sequences.
+ * Recovering from a lost `up` is the PAGE's job, not this file's: on `pointerdown`, if `e.isPrimary` is true and the
+ * page's own set of tracked pointer ids is not empty, the page calls `reset()` and clears its set (a primary touch means
+ * no other touch is active, so every tracked id is stale). The page must NOT call `reset()` on every first pointerdown:
+ * it erases the tap memory that tap-then-drag needs. (A repeated `down` for the same id is handled here: abort and restart.)
  * Coordinates are CSS pixels; the recogniser emits raw pixel deltas (speed is applied by the move batcher).
  */
 export type PadEvent = { type: 'down' | 'move' | 'up' | 'cancel'; id: number; x: number; y: number; t: number };
@@ -24,7 +28,7 @@ export interface Gestures {
   reset(): void;
 }
 
-type Pt = { sx: number; sy: number; x: number; y: number; lx: number; ly: number; seen: number };
+type Pt = { sx: number; sy: number; x: number; y: number; lx: number; ly: number };
 type Mode = 'idle' | 'one' | 'two' | 'dead'; // dead: three fingers, or a lifted two-finger gesture; inert until every finger is up
 
 export function createGestures(emit: (a: PadAction) => void, opts: GestureOptions = {}): Gestures {
@@ -36,6 +40,7 @@ export function createGestures(emit: (a: PadAction) => void, opts: GestureOption
   const pts = new Map<number, Pt>();
   let mode: Mode = 'idle';
   let startT = 0; // when the first finger of this gesture landed
+  let triple = false; // three or more fingers were down: inert until every finger is up
   let secondT = 0; // when the second finger landed (two-finger tap window)
   let moved = false; // any finger left its slop circle
   let dragCand = false; // this touch began within dragHoldMs of a tap
@@ -48,7 +53,6 @@ export function createGestures(emit: (a: PadAction) => void, opts: GestureOption
   let totX = 0; // signed two-finger centroid travel since the second finger landed (for the dominant axis)
   let totY = 0;
   const dirty = new Set<number>(); // fingers that moved since the last two-finger accounting
-  const GHOST_MS = 1500; // a finger silent this long is assumed lost (a missed pointerup)
   const DOUBLE_HOLD_MS = 500; // longest still touch, after a tap, that still counts as the second click of a double click
   const TWO_CAP_MS = 350; // overall cap from the first finger landing for a two-finger tap
 
@@ -65,6 +69,7 @@ export function createGestures(emit: (a: PadAction) => void, opts: GestureOption
     totX = 0;
     totY = 0;
     dirty.clear();
+    triple = false;
   };
   const abort = () => {
     endDrag();
@@ -82,15 +87,7 @@ export function createGestures(emit: (a: PadAction) => void, opts: GestureOption
   function down(e: PadEvent): void {
     // A repeated down for a known finger means we missed its lift: start over with this finger.
     if (pts.has(e.id)) { abort(); }
-    // Ghost sweep: drop fingers that have been silent for a long time (a lift we never heard about).
-    let ghosts = 0;
-    for (const [id, p] of pts) if (e.t - p.seen > GHOST_MS) { pts.delete(id); ghosts++; }
-    if (ghosts > 0) {
-      endDrag();
-      if (pts.size === 0) clear();
-      else mode = 'dead';
-    }
-    pts.set(e.id, { sx: e.x, sy: e.y, x: e.x, y: e.y, lx: e.x, ly: e.y, seen: e.t });
+    pts.set(e.id, { sx: e.x, sy: e.y, x: e.x, y: e.y, lx: e.x, ly: e.y });
     if (pts.size === 1) {
       mode = 'one';
       startT = e.t;
@@ -106,17 +103,29 @@ export function createGestures(emit: (a: PadAction) => void, opts: GestureOption
       const c = centroid();
       lcx = c.x; lcy = c.y;
       accX = 0; accY = 0; totX = 0; totY = 0; dirty.clear();
+    } else if (pts.size === 2 && mode === 'dead' && !triple) {
+      // one finger of a two-finger gesture lifted and a finger landed again (resting thumb + repeated strokes):
+      // scroll again; never a tap (startT = -Infinity fails the tap cap)
+      mode = 'two';
+      startT = -Infinity;
+      secondT = e.t;
+      moved = false;
+      for (const q of pts.values()) { q.sx = q.x; q.sy = q.y; q.lx = q.x; q.ly = q.y; }
+      const c = centroid();
+      lcx = c.x; lcy = c.y;
+      accX = 0; accY = 0; totX = 0; totY = 0; dirty.clear();
     } else {
       endDrag();
       dragCand = false;
       mode = 'dead';
+      if (pts.size >= 3) triple = true;
     }
   }
 
   function move(e: PadEvent): void {
     const p = pts.get(e.id);
     if (!p) return;
-    p.x = e.x; p.y = e.y; p.seen = e.t;
+    p.x = e.x; p.y = e.y;
     if (mode === 'one') {
       if (!moved) {
         if (Math.hypot(p.x - p.sx, p.y - p.sy) <= slop) return; // jitter
@@ -124,11 +133,19 @@ export function createGestures(emit: (a: PadAction) => void, opts: GestureOption
       }
       const dx = p.x - p.lx, dy = p.y - p.ly;
       p.lx = p.x; p.ly = p.y;
-      if (dx !== 0 || dy !== 0) emit({ a: 'move', dx, dy });
-      // Drag start: the slop-crossing move goes out BEFORE `down left`, so the pointer has already left
-      // Windows' small double-click area and tap-then-drag is not taken for a double click. The grab point
-      // therefore shifts by about the slop; the total travel still equals the finger movement exactly.
-      if (moved && dragCand && !dragging) { dragging = true; emit({ a: 'down', b: 'left' }); }
+      if (moved && dragCand && !dragging) {
+        // Drag start: a slop-sized part of the crossing move goes out BEFORE `down left`, so the pointer has already
+        // left Windows' small double-click area and tap-then-drag is not taken for a double click; the REST follows
+        // after it. The grab point shifts by at most the slop, and the total travel still equals the finger movement.
+        const len = Math.hypot(dx, dy);
+        const k = len > slop ? slop / len : 1;
+        const fx = dx * k, fy = dy * k;
+        if (fx !== 0 || fy !== 0) emit({ a: 'move', dx: fx, dy: fy });
+        dragging = true;
+        emit({ a: 'down', b: 'left' });
+        const rx = dx - fx, ry = dy - fy;
+        if (rx !== 0 || ry !== 0) emit({ a: 'move', dx: rx, dy: ry });
+      } else if (dx !== 0 || dy !== 0) emit({ a: 'move', dx, dy });
     } else if (mode === 'two') {
       if (!moved) {
         for (const q of pts.values()) if (Math.hypot(q.x - q.sx, q.y - q.sy) > slop) moved = true;

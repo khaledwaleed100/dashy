@@ -17,9 +17,20 @@ export const CMDS = [
   'apps.list', 'apps.icons', 'apps.open',
   'mixer.list', 'mixer.set', 'mixer.mute',
   'power.get', 'power.keepAwake', 'power.mode',
+  'input.key', 'input.text', 'input.click', 'input.release',
 ] as const;
 export type Cmd = (typeof CMDS)[number];
-export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number; videoId?: string; app?: string; title?: string; channel?: string; duration?: string; next?: boolean; browser?: string; name?: string; appId?: string; appIds?: string[]; refresh?: boolean; on?: boolean; minutes?: number; screen?: boolean; mode?: string };
+export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number; videoId?: string; app?: string; title?: string; channel?: string; duration?: string; next?: boolean; browser?: string; name?: string; appId?: string; appIds?: string[]; refresh?: boolean; on?: boolean; minutes?: number; screen?: boolean; mode?: string; key?: string; mods?: string[]; b?: string; double?: boolean };
+export const KEYS = [
+  'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+  'Space', 'Enter', 'Tab', 'Esc', 'Backspace', 'Delete', 'Up', 'Down', 'Left', 'Right', 'Home', 'End', 'PageUp', 'PageDown',
+  'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
+] as const;
+export type KeyId = (typeof KEYS)[number];
+export const MODS = ['ctrl', 'alt', 'shift', 'win'] as const;
+// Fire-and-forget input from the phone (no reply, accepted only after login).
+export type InMsg = { type: 'in'; k: 'move' | 'scroll'; dx: number; dy: number } | { type: 'in'; k: 'btn'; b: 'left' | 'right'; down: boolean };
 export type MixerApp = { app: string; name: string; volume: number; muted: boolean; active: boolean }; // app = lowercase program key, name = display name, volume 0-100
 export type PowerMode = 'efficiency' | 'balanced' | 'performance';
 export type PowerInfo = { keepAwake: boolean; screen: boolean; until: number | null; mode: PowerMode | null }; // until = epoch ms the laptop may sleep again, null = until turned off

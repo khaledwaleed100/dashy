@@ -4,6 +4,7 @@ import type { AppsHub } from './apps.ts';
 import type { TasksHub } from './tasks.ts';
 import type { MixerHub } from './mixer.ts';
 import type { PowerHub } from './power.ts';
+import type { InputHub } from './input.ts';
 import type { YouTube } from './youtube.ts';
 import { isBrowserId } from './browsers.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
@@ -46,8 +47,9 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input } = opts;
+  const inHub = () => { if (!input) throw new Error("Remote input isn't available on this laptop."); return input; };
   const powHub = () => { if (!power) throw new Error('Power controls are not available on this laptop.'); return power; };
   const mixHub = () => { if (!mixer) throw new Error("Sound by app isn't available on this laptop."); return mixer; };
   const mixApp = (a?: CmdArgs) => { if (typeof a?.app !== 'string' || a.app.length < 1 || a.app.length > 200) throw new Error('Which program?'); return a.app; };
@@ -122,6 +124,10 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'mixer.list': return mixHub().list();
       case 'mixer.set': { const h = mixHub(), a = mixApp(args); return h.set(a, level(args)); }
       case 'mixer.mute': { const h = mixHub(); return h.mute(mixApp(args)); }
+      case 'input.key': return inHub().key({ key: args?.key, mods: args?.mods });
+      case 'input.text': return inHub().text(args?.text);
+      case 'input.click': return inHub().click({ b: args?.b, double: args?.double });
+      case 'input.release': return inHub().release();
       case 'power.get': return powHub().get();
       case 'power.keepAwake': {
         const h = powHub(), { on, minutes, screen } = args ?? {};

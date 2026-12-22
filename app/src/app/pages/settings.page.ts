@@ -4,6 +4,8 @@ import { Backgrounds } from '../backdrop';
 import { BLUR_RANGE, DARKEN_RANGE } from '../bg-prefs';
 import { DockSlots } from '../dock-prefs';
 import { PageHead } from '../page-head';
+import { AlertsCard } from '../alerts-card';
+import { StartupCard } from '../startup-card';
 import { SECTIONS, type SectionId } from '../sections';
 import { Session } from '../session';
 import { Sheet } from '../sheet';
@@ -13,7 +15,7 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
 
 @Component({
   selector: 'app-settings-page',
-  imports: [PageHead, Sheet],
+  imports: [PageHead, Sheet, AlertsCard, StartupCard],
   template: `
     <app-page-head section="settings" />
     <section class="glass group">
@@ -32,6 +34,9 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
       }
       @if (picked().includes(null)) { <p class="hint lead" role="status">Turn on one more to update the dock.</p> }
     </section>
+
+    <app-alerts-card />
+    <app-startup-card />
 
     <section class="glass group">
       <h2>Pairing</h2>
@@ -82,6 +87,9 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
       .addr { font: 400 14px ui-monospace, monospace; user-select: text; -webkit-user-select: text; } }
     .pair-acts { display: grid; gap: var(--s2); }
     .lead { margin: 0; }
+    app-alerts-card, app-startup-card { display: block; margin-top: var(--gap); }
+    app-startup-card:not(:has(section)) { margin: 0; }
+    app-startup-card + section { margin-top: var(--gap); }
     .bgbtn { display: flex; justify-content: space-between; align-items: center; padding: 0 var(--s4);
       small { color: var(--dim); font-weight: 400; font-size: 14px; } }
     .switch svg { width: 22px; height: 22px; fill: currentColor; opacity: .8; flex: none; }

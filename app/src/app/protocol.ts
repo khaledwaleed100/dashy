@@ -46,3 +46,8 @@ export type PowerInfo = { keepAwake: boolean; screen: boolean; until: number | n
 
 /** One entry of `file.list`: a file in the laptop's "To phone" folder (`at` = modified time, epoch ms). */
 export type OutFile = { name: string; size: number; at: number };
+
+/** Reply of `startup.get` / `startup.set`. other: a Dashy in another folder is the one that starts with Windows. */
+export type StartupInfo = { supported: boolean; on: boolean; other?: boolean };
+/** The laptop's alert choices, shared by every paired phone. */
+export type AlertSettings = { hot: { on: boolean; limit: number }; low: { on: boolean; limit: number }; charged: { on: boolean; limit: number }; power: { on: boolean } };

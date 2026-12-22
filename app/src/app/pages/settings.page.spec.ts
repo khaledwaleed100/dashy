@@ -4,6 +4,7 @@ import { PHOTO_STORE } from '../backdrop';
 import { DockSlots } from '../dock-prefs';
 import { memoryPhotoStore } from '../photo-store';
 import { Session } from '../session';
+import { fakeConn } from '../watch.fake';
 import { applyTheme } from '../themes';
 import { SettingsPage } from './settings.page';
 
@@ -15,7 +16,7 @@ describe('Settings', () => {
     applyTheme('mint');
     say = vi.fn();
     unpair = vi.fn();
-    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: Session, useValue: { say, unpair, laptopName: () => 'LAPTOP' } }, { provide: PHOTO_STORE, useValue: memoryPhotoStore() }] });
+    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: Session, useValue: { say, unpair, laptopName: () => 'LAPTOP', pairingId: () => 'p', conn: fakeConn() } }, { provide: PHOTO_STORE, useValue: memoryPhotoStore() }] });
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.documentElement.classList.remove('sheet-open'); });
 
@@ -59,6 +60,12 @@ describe('Settings', () => {
     expect(document.documentElement.dataset['theme']).toBe('mint');
     expect(localStorage.getItem('bg-v1')).toBeNull();
     expect(f.nativeElement.querySelector('.bgs .addp')).not.toBeNull();
+  });
+
+  it('has the Alerts and start-up cards', async () => {
+    const f = await open();
+    expect(f.nativeElement.querySelector('app-alerts-card')).not.toBeNull();
+    expect(f.nativeElement.querySelector('app-startup-card')).not.toBeNull();
   });
 
   it('shows the laptop name and address', async () => {

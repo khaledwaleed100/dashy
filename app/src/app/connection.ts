@@ -18,6 +18,7 @@ export class Connection {
   readonly agentVersion = signal<string | null>(null); // from the laptop's ready message; null for older agents (they never push the sign-in result)
   readonly badCode = signal(false); // the laptop refused our code (1008 unauthorized) before ready; reconnecting stops
   readonly offlineSince = signal(Date.now()); // when the link was last lost, for the "can't reach your laptop" notice
+  readonly features = signal<string[] | null>(null); // what the laptop program can do, from ready; [] for older agents, null until known
   private ws: WebSocket | null = null;
   private pairing: Pairing | null = null;
   private attempt = 0;
@@ -78,6 +79,7 @@ export class Connection {
     this.badCode.set(false);
     this.laptopName.set(null);
     this.agentVersion.set(null);
+    this.features.set(null);
     this.ytAccount.set(null);
     this.offlineSince.set(Date.now());
     this.open();
@@ -103,6 +105,7 @@ export class Connection {
     this.pairing = null;
     this.laptopName.set(null);
     this.agentVersion.set(null);
+    this.features.set(null);
     this.ytAccount.set(null);
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -122,13 +125,14 @@ export class Connection {
     this.ws = ws;
     ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token }));
     ws.onmessage = (e) => {
-      let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines']; name?: string; version?: string; account?: YtAccount; timedOut?: boolean } & Partial<Stats>;
+      let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines']; name?: string; version?: string; features?: unknown; account?: YtAccount; timedOut?: boolean } & Partial<Stats>;
       this.lastMsg = Date.now();
       try { m = JSON.parse(e.data as string); } catch { return; }
       if (m?.type === 'ready') {
         this.attempt = 0; this.lastMsg = Date.now();
         this.laptopName.set(typeof m.name === 'string' && m.name ? m.name : null);
         this.agentVersion.set(typeof m.version === 'string' && m.version ? m.version : null);
+        this.features.set(Array.isArray(m.features) ? m.features.filter((f): f is string => typeof f === 'string') : []);
         this.state.set('online');
       }
       else if (m?.type === 'result' && typeof m.id === 'number') {

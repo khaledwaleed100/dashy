@@ -8,7 +8,7 @@ import { Session } from './session';
 
 function stubSession(paired: boolean) {
   const conn = {
-    stats: signal(null), history: signal([]), state: signal('online'), offlineSince: signal(0),
+    stats: signal(null), history: signal([]), state: signal('online'), offlineSince: signal(0), features: signal(null),
     clips: signal([]), ytAccount: signal(null), track: signal(null), art: signal(null), lyrics: signal(null),
     send: () => Promise.resolve(null),
   };

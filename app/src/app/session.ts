@@ -3,6 +3,7 @@ import { Connection } from './connection';
 import { PAIR_MESSAGES } from './pair-probe';
 import { parsePairing } from './pairing';
 import type { Pairing } from './protocol';
+import { Watch } from './watch';
 
 const KEY = 'pairing';
 const NAME_KEY = 'laptop-name';
@@ -15,6 +16,7 @@ export type Notice = { text: string; bad: boolean };
 @Injectable({ providedIn: 'root' })
 export class Session {
   readonly conn = inject(CONNECTION);
+  private readonly watch = inject(Watch);
   private readonly _paired = signal(false);
   readonly paired = this._paired.asReadonly();
   /** Who we are paired with (the laptop's secret code), '' when unpaired. Changes when the user pairs with a different laptop. */
@@ -67,6 +69,7 @@ export class Session {
     localStorage.setItem(KEY, JSON.stringify(p));
     this.setName(name);
     this.start(p);
+    void this.watch.repaired(); // alerts that are on move to the new pairing
   }
 
   unpair(): void {
@@ -75,6 +78,8 @@ export class Session {
     this.setName(null);
     this._paired.set(false);
     this.pairingId.set('');
+    // the alert service must not outlive the pairing
+    void this.watch.disable().then(() => { if (this.watch.problem()) this.say(this.watch.problem(), true); });
   }
 
   private setName(name: string | null): void {

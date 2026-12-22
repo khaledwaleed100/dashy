@@ -1,0 +1,220 @@
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import type { AlertSettings } from './protocol';
+import { Session } from './session';
+import { Watch, onResume } from './watch';
+
+type Laptop = { settings: AlertSettings; cpuTemp: boolean; gpuTemp: boolean };
+type Kind = keyof AlertSettings;
+type Limited = 'hot' | 'low' | 'charged';
+type Row = { kind: Kind; label: string; limit?: { kind: Limited; min: number; max: number; unit: string; text: (v: string) => string } };
+
+const ROWS: Row[] = [
+  { kind: 'hot', label: 'Too hot', limit: { kind: 'hot', min: 70, max: 105, unit: ' °C', text: (v) => `At ${v} or more` } },
+  { kind: 'low', label: 'Battery low', limit: { kind: 'low', min: 5, max: 50, unit: '%', text: (v) => `At ${v} or less` } },
+  { kind: 'charged', label: 'Charging finished', limit: { kind: 'charged', min: 60, max: 100, unit: '%', text: (v) => `At ${v}` } },
+  { kind: 'power', label: 'Sleep or shutdown' },
+];
+
+@Component({
+  selector: 'app-alerts-card',
+  template: `
+    <section class="glass group">
+      <h2>Alerts</h2>
+      @if (!watch.supported) {
+        <p class="hint">Alerts work in the Android app.</p>
+      } @else {
+        <button class="switch" role="switch" [attr.aria-checked]="watch.on()" [disabled]="!watch.status() || watch.busy() || (old() && !watch.on())" (click)="toggle()">
+          <span>Alerts on this phone</span><i class="knob" aria-hidden="true"></i>
+        </button>
+        <div class="warns" role="status">
+          @if (watch.problem()) { <p class="warn">{{ watch.problem() }}</p> }
+          @if (watch.on() && (watch.settling() || watch.status()?.state === 'connecting')) { <p class="hint">Connecting to your laptop…</p> }
+          @if (!watch.settling() && watch.status(); as s) {
+            @if (s.state === 'stopped') {
+              <p class="warn">Alerts have stopped.</p>
+              <button class="btn ghost small rip" [disabled]="watch.busy()" (click)="watch.enable()">Start again</button>
+            }
+            @if (s.state === 'refused') { <p class="warn">Your laptop refused the code. Scan its code again to get alerts.</p> }
+            @if (old() || s.state === 'old-laptop') { <p class="warn">Update Dashy on your laptop to use alerts.</p> }
+            @if (s.state === 'unreachable') { <p class="warn">Your phone can't reach the laptop. Alerts resume when both are on the same Wi-Fi.</p> }
+            @if (watch.on() && !s.notifications) { <p class="warn">Notifications are blocked, so alerts can't show.</p> }
+            @if (!s.notifications && (watch.on() || watch.problem())) {
+              <button class="btn ghost small rip" (click)="watch.openNotificationSettings()">Open notification settings</button>
+            }
+            @if (watch.on() && !s.batteryUnrestricted) {
+              <p class="warn">Battery saving may stop alerts. Let Dashy run in the background.</p>
+              <button class="btn ghost small rip" (click)="watch.openBatterySettings()">Open battery setting</button>
+            }
+          }
+        </div>
+
+        @if (laptop(); as l) {
+          <h2 class="sub">What to tell you about</h2>
+          <p class="hint">The same for every paired phone.</p>
+          @for (row of rows; track row.kind) {
+            <div class="kind">
+              <button class="switch" role="switch" [attr.aria-checked]="l.settings[row.kind].on" (click)="flip(row.kind)">
+                <span>{{ row.label }}</span><i class="knob" aria-hidden="true"></i>
+              </button>
+              @if (row.limit; as r) {
+                @if (l.settings[row.kind].on) {
+                  <label class="slider"><span>{{ r.text(shown(l, r.kind) + r.unit) }}</span>
+                    <input type="range" [attr.aria-label]="row.label + ' limit'" [attr.aria-valuetext]="shown(l, r.kind) + r.unit"
+                      [min]="r.min" [max]="r.max" step="1" [value]="shown(l, r.kind)" [style.--p]="((shown(l, r.kind) - r.min) / (r.max - r.min)) * 100"
+                      (input)="drag(r.kind, $event)" (change)="release(r.kind, $event)" />
+                  </label>
+                }
+              }
+              @if (row.kind === 'hot') {
+                <div class="temps">
+                  <p class="hint">{{ watched(l) }}</p>
+                </div>
+              }
+            </div>
+          }
+          @if (watch.on() && watch.status()?.state !== 'stopped') {
+            <button class="btn ghost rip" (click)="test()">Test alert</button>
+            <p class="hint" role="status">{{ sent() ? 'Sent. It should appear in a few seconds.' : '' }}</p>
+          }
+        } @else if (old()) {
+          @if (!watch.status()) { <p class="warn">Update Dashy on your laptop to use alerts.</p> }
+        } @else if (session.conn.state() !== 'online') {
+          <p class="hint">Can't reach your laptop. Its alert settings show once it's back.</p>
+        } @else if (failed()) {
+          <p class="hint">Couldn't read the laptop's alert settings.</p>
+          <button class="btn ghost small rip" (click)="read()">Try again</button>
+        }
+      }
+    </section>`,
+  styles: `
+    :host { display: block; }
+    .hint, .warn { margin: 0; }
+    .warn { font-size: 14px; color: var(--text); border-left: 3px solid var(--hot); padding-left: var(--s3); }
+    .warns { display: grid; gap: var(--s2); &:empty { display: none; } }
+    .sub { margin-top: var(--s3); }
+    .kind { display: grid; border-top: 1px solid var(--line); padding-top: var(--s1); }
+    .slider { gap: 0; }`,
+})
+export class AlertsCard {
+  protected readonly session = inject(Session);
+  protected readonly watch = inject(Watch);
+  private readonly conn = this.session.conn;
+  protected readonly rows = ROWS;
+  protected readonly laptop = signal<Laptop | null>(null);
+  protected readonly failed = signal(false);
+  protected readonly sent = signal(false);
+  private readonly dragged = signal<Partial<Record<Limited, number>>>({});
+  protected readonly old = computed(() => this.conn.state() === 'online' && !!this.conn.features() && !this.conn.features()!.includes('alerts'));
+  private readonly ready = computed(() => this.conn.state() === 'online' && !!this.conn.features()?.includes('alerts'));
+
+  private generation = 0; // a reply for an earlier laptop or connection is dropped
+  private lastSet = 0;
+  private recheck: ReturnType<typeof setTimeout> | null = null;
+  private rechecks = 0;
+
+  constructor() {
+    if (this.watch.supported) {
+      void this.watch.refresh();
+      effect(() => {
+        this.session.pairingId();
+        this.ready();
+        untracked(() => {
+          this.generation++;
+          this.laptop.set(null);
+          this.failed.set(false);
+          this.sent.set(false);
+          this.dragged.set({});
+          void this.read();
+        });
+      });
+      // the service needs a moment after starting: look again a few times
+      effect(() => {
+        const s = this.watch.status();
+        this.watch.settling();
+        untracked(() => {
+          this.clearRecheck();
+          if (s?.state !== 'connecting' || this.watch.settling()) this.rechecks = 0;
+          else if (this.rechecks++ < 20) this.recheck = setTimeout(() => void this.watch.refresh(), 3000);
+        });
+      });
+      const stop = onResume(() => { this.rechecks = 0; void this.watch.refresh(); void this.read(); });
+      inject(DestroyRef).onDestroy(() => { stop(); this.clearRecheck(); this.watch.quiet(); this.rechecks = Infinity; });
+    }
+  }
+
+  private clearRecheck(): void { if (this.recheck !== null) clearTimeout(this.recheck); this.recheck = null; }
+
+  protected async read(): Promise<void> {
+    if (!this.ready()) return;
+    const mine = this.generation;
+    this.failed.set(false);
+    try {
+      const r = (await this.conn.send('alerts.get')) as Partial<Laptop> | null;
+      if (mine !== this.generation) return;
+      if (!r?.settings?.hot) throw new Error('unusable');
+      this.laptop.set({ settings: r.settings, cpuTemp: r.cpuTemp === true, gpuTemp: r.gpuTemp === true });
+    } catch {
+      if (mine === this.generation && !this.laptop()) this.failed.set(true);
+    }
+  }
+
+  protected toggle(): Promise<void> {
+    this.sent.set(false);
+    return this.watch.on() ? this.watch.disable() : this.watch.enable();
+  }
+
+  protected flip(kind: Kind): void {
+    const l = this.laptop();
+    if (l) void this.set(kind, { on: !l.settings[kind].on });
+  }
+
+  protected shown(l: Laptop, kind: Limited): number { return this.dragged()[kind] ?? l.settings[kind].limit; }
+
+  protected drag(kind: Limited, e: Event): void {
+    const v = Number((e.target as HTMLInputElement).value);
+    this.dragged.update((d) => ({ ...d, [kind]: v }));
+  }
+
+  // only the final value: every change of a limit restarts the laptop's timing for that alert
+  protected async release(kind: Limited, e: Event): Promise<void> {
+    const input = e.target as HTMLInputElement;
+    this.drag(kind, e);
+    await this.set(kind, { limit: this.dragged()[kind]! });
+    // The binding may not have changed (refused, or back to the old value), so put the thumb where the laptop is.
+    const l = this.laptop();
+    if (l && this.dragged()[kind] === undefined) input.value = String(l.settings[kind].limit);
+  }
+
+  private async set(kind: Kind, patch: { on?: boolean; limit?: number }): Promise<void> {
+    const mine = this.generation, n = ++this.lastSet;
+    try {
+      const r = (await this.conn.send('alerts.set', { alerts: { [kind]: patch } })) as AlertSettings | null;
+      if (mine !== this.generation || n !== this.lastSet) return;
+      if (r?.hot) this.laptop.update((l) => l && { ...l, settings: r });
+      this.dragged.set({});
+    } catch (e) {
+      if (mine !== this.generation) return;
+      this.session.say((e as Error).message, true);
+      this.dragged.set({});
+      void this.read();
+    }
+  }
+
+  protected async test(): Promise<void> {
+    const mine = this.generation;
+    this.sent.set(false);
+    try {
+      await this.conn.send('alerts.test');
+      if (mine === this.generation) this.sent.set(true);
+    } catch (e) {
+      if (mine === this.generation) this.session.say((e as Error).message, true);
+    }
+  }
+
+  protected watched(l: Laptop): string {
+    if (l.cpuTemp && l.gpuTemp) return 'Watching processor and graphics card.';
+    if (l.gpuTemp) return "Watching graphics card only. The processor's temperature can't be read.";
+    if (l.cpuTemp) return "Watching processor only. The graphics card's temperature can't be read.";
+    return 'No temperature available: run LibreHardwareMonitor.';
+  }
+}

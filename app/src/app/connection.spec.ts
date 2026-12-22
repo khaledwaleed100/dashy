@@ -32,6 +32,16 @@ describe('Connection', () => {
     s.recv({ type: 'ready' });
     expect(c.state()).toBe('online');
   });
+  it('keeps the feature list from ready, and forgets it with the pairing', () => {
+    const c = mk(); c.connect(P);
+    expect(c.features()).toBeNull();
+    const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready', features: ['watch', 'alerts', 5] });
+    expect(c.features()).toEqual(['watch', 'alerts']);
+    s.recv({ type: 'ready' }); // an older laptop program says nothing
+    expect(c.features()).toEqual([]);
+    c.connect(P);
+    expect(c.features()).toBeNull();
+  });
   it('updates stats and ignores garbage', () => {
     const c = mk(); c.connect(P);
     const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });

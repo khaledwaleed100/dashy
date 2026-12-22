@@ -5,7 +5,7 @@ export type Stats = {
   gpu: { name: string; load: number; temp: number; vramUsed: number; vramTotal: number; fan: number | null; power: number | null } | null;
   disk: { used: number; total: number } | null;
   net: { rx: number; tx: number }; // bytes per second
-  battery: { percent: number; charging: boolean } | null;
+  battery: { percent: number; charging: boolean; plugged?: boolean } | null; // plugged: on the charger, also when full
   procs: { name: string; cpu: number; mem: number }[]; // top by CPU, mem in bytes
 };
 export const CMDS = [

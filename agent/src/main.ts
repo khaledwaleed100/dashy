@@ -76,7 +76,7 @@ installShutdownRelease(input, process); // Ctrl+C / closing the window: let go o
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
 server = await startServer({
   port, token, info, input,
-  getStats: process.env.FAKE ? undefined : createCollector(),
+  getStats: process.env.FAKE ? undefined : createCollector().full,
   clipboard: win ? win.clipboard : fakeClip.source,
   clipFiles: win ? nodeClipFiles(CLIP_DIR) : fakeClip.files, // the server empties it at start
   dispatchFor: (clipboard) => createDispatcher(win ? win.controls : fakeControls(fake.control, fake.pick), {

@@ -14,17 +14,57 @@ test('parseNvidiaSmi: [N/A] fan/power -> null; garbage/empty -> null', () => {
   assert.equal(parseNvidiaSmi('NVIDIA-SMI has failed because it could not communicate'), null);
 });
 
-const tree = (v: string, text = 'CPU Package') => ({
-  Text: 'Sensor', Children: [{ Text: 'PC', Children: [{ Text: 'Intel Core i7', Children: [
-    { Text: 'Temperatures', Children: [{ Text: text, Value: v, Children: [] }] },
-    { Text: 'Powers', Children: [{ Text: 'CPU Package', Value: '17,5 W', Children: [] }] },
-  ] }] }],
+// Shaped like LibreHardwareMonitor's data.json (HttpServer.cs): hardware nodes carry ImageURL (and,
+// in newer versions, HardwareId), type groups are "Temperatures"/"Powers", sensors carry formatted text.
+type N = { Text: string; Value?: string; ImageURL?: string; HardwareId?: string; Children?: N[] };
+const s = (Text: string, Value: string): N => ({ Text, Value, ImageURL: 'images/transparent.png', Children: [] });
+const group = (Text: string, ...Children: N[]): N => ({ Text, Value: '', ImageURL: 'images_icon/temperature.png', Children });
+const hw = (Text: string, image: string, id: string | undefined, ...Children: N[]): N =>
+  ({ Text, Value: '', ImageURL: `images_icon/${image}`, ...(id ? { HardwareId: id } : {}), Children });
+const pc = (...Children: N[]): N => ({ Text: 'Sensor', Value: 'Value', ImageURL: '', Children: [{ Text: 'PC', ImageURL: 'images_icon/computer.png', Children }] });
+
+const intel = (temp: string, name = 'CPU Package', id: string | undefined = '/intelcpu/0') => pc(hw('Intel Core i7', 'cpu.png', id,
+  group('Temperatures', s('Core Max', '70,0 °C'), s(name, temp)),
+  group('Powers', s('CPU Package', '17,5 W'), s('CPU Cores', '9,0 W'))));
+const ryzen = (...temps: N[]) => hw('AMD Ryzen 7 5800H', 'cpu.png', '/amdcpu/0', group('Temperatures', ...temps), group('Powers', s('Core #1 (SMU)', '2,0 W'), s('Package', '24,3 W')));
+const nvidia = hw('NVIDIA GeForce RTX 3060', 'nvidia.png', '/gpu-nvidia/0',
+  group('Temperatures', s('GPU Core', '61,0 °C'), s('CPU Package', '61,0 °C'), s('Core (Tdie)', '61,0 °C')),
+  group('Powers', s('GPU Package', '80,0 W'), s('Package', '80,0 W')));
+const board = hw('Board', 'mainboard.png', '/motherboard',
+  hw('Nuvoton NCT6798D', 'chip.png', '/lpc/nct6798d/0', group('Temperatures', s('CPU', '33,0 °C'), s('CPU Package', '33,0 °C'))));
+// HttpServer.cs gives hardware types it doesn't know (e.g. an embedded controller) the cpu.png icon
+const ec = hw('Embedded Controller', 'cpu.png', '/ec/0', group('Temperatures', s('CPU Package', '29,0 °C')));
+const disk = hw('SSD', 'hdd.png', '/nvme/0', group('Temperatures', s('Core Average', '41,0 °C')));
+
+test('parseLhmCpu: Intel temp and power, decimal comma tolerated', () => {
+  assert.deepEqual(parseLhmCpu(intel('52,0 °C')), { temp: 52, power: 17.5 });
+  assert.deepEqual(parseLhmCpu(intel('52.5 °C')), { temp: 52.5, power: 17.5 });
 });
-test('parseLhmCpu: temp and power, decimal comma tolerated', () => {
-  assert.deepEqual(parseLhmCpu(tree('52,0 °C')), { temp: 52, power: 17.5 });
+test('parseLhmCpu: an older version without HardwareId is recognised by the icon', () => {
+  assert.deepEqual(parseLhmCpu(intel('52,0 °C', 'CPU Package', '')), { temp: 52, power: 17.5 });
 });
-test('parseLhmCpu: no CPU package sensor or junk -> nulls', () => {
-  assert.deepEqual(parseLhmCpu(tree('1', 'Other')), { temp: null, power: 17.5 });
-  assert.deepEqual(parseLhmCpu(null), { temp: null, power: null });
-  assert.deepEqual(parseLhmCpu({ nope: 1 }), { temp: null, power: null });
+test('parseLhmCpu: Ryzen temperature and Package power, never from GPU, disk, board or controller', () => {
+  assert.deepEqual(parseLhmCpu(pc(board, ec, nvidia, ryzen(s('CCD1 (Tdie)', '50,0 °C'), s('Core (Tctl/Tdie)', '63,4 °C')), disk)), { temp: 63.4, power: 24.3 });
+  assert.deepEqual(parseLhmCpu(pc(board, ec, nvidia, disk)), { temp: null, power: null });
+});
+test('parseLhmCpu: sensor names in order of preference', () => {
+  const t = (...n: [string, string][]) => parseLhmCpu(pc(ryzen(...n.map(([a, b]) => s(a, b))))).temp;
+  assert.equal(t(['Core (Tctl)', '70 °C'], ['Core (Tdie)', '60 °C']), 60);
+  assert.equal(t(['Core (Tdie)', '60 °C'], ['Core (Tctl/Tdie)', '61 °C']), 61);
+  assert.equal(t(['Core Average', '55 °C'], ['Core (Tctl)', '70 °C']), 70);
+  assert.equal(t(['Core Average', '55 °C']), 55);
+  assert.equal(t(['CPU Cores', '48 °C']), 48); // older AMD (Amd10Cpu)
+});
+test('parseLhmCpu: Fahrenheit is converted to Celsius', () => {
+  assert.equal(parseLhmCpu(intel('176,0 °F')).temp, 80);
+  assert.equal(parseLhmCpu(intel('32,0 °F')).temp, null); // 0 °C: no reading
+});
+test('parseLhmCpu: 0, absurd or missing values are no reading, and the next name is tried', () => {
+  for (const v of ['0,0 °C', '0.9 °C', '151 °C', '-5 °C', '-', 'NaN °C', '']) assert.equal(parseLhmCpu(intel(v)).temp, null, v);
+  assert.equal(parseLhmCpu(intel('1 °C')).temp, 1);
+  assert.equal(parseLhmCpu(intel('150 °C')).temp, 150);
+  assert.equal(parseLhmCpu(pc(ryzen(s('Core (Tctl/Tdie)', '0,0 °C'), s('Core (Tdie)', '58 °C')))).temp, 58);
+});
+test('parseLhmCpu: empty tree or junk -> nulls', () => {
+  for (const t of [null, 1, {}, { nope: 1 }, pc(), { Children: [null] }]) assert.deepEqual(parseLhmCpu(t), { temp: null, power: null });
 });

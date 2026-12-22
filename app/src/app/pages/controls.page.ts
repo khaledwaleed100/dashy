@@ -2,6 +2,7 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { Fader } from '../fader';
 import { HoldButton } from '../hold-button';
 import { PageHead } from '../page-head';
+import { PowerCard } from '../power-card';
 import { PowerState } from '../power-state';
 import { Session } from '../session';
 import { SoundByApp } from '../sound-by-app';
@@ -9,7 +10,7 @@ import { throttle } from '../throttle';
 
 @Component({
   selector: 'app-controls-page',
-  imports: [PageHead, Fader, HoldButton, SoundByApp],
+  imports: [PageHead, Fader, HoldButton, SoundByApp, PowerCard],
   template: `
     <app-page-head section="controls" />
     <section class="glass group">
@@ -17,6 +18,7 @@ import { throttle } from '../throttle';
       <button class="btn ghost" [attr.aria-pressed]="muted()" (click)="toggleMute()">{{ muted() ? 'Unmute laptop' : 'Mute laptop' }}</button>
     </section>
     <app-sound-by-app />
+    <app-power-card />
     <section class="glass group">
       <app-fader label="Built-in screen brightness" [value]="brightness() ?? 0" [disabled]="brightness() === null" (changed)="setBrightness($event)" />
       <p class="hint">{{ brightness() === null ? "This laptop's screen doesn't allow brightness changes." : "Changes the laptop's own screen. External monitors can't be controlled from here." }}</p>

@@ -49,7 +49,7 @@ export class Sheets {
       position: fixed; z-index: 11; left: 0; right: 0; bottom: 0; max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain; outline: none;
       padding: 10px var(--page-x) calc(var(--s5) + var(--sab, 0px)); border-radius: 28px 28px 0 0;
       background: var(--tabbar); color: var(--text); border-top: 1px solid var(--glass-border);
-      -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6); box-shadow: 0 -10px 30px var(--shadow);
+      box-shadow: 0 -10px 30px var(--shadow);
       animation: up .28s var(--ease);
     }
     .grab { width: 40px; height: 5px; border-radius: 5px; background: var(--text); opacity: .3; margin: 0 auto 12px; }

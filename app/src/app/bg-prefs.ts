@@ -1,7 +1,7 @@
 export type BgPrefs = { photo: boolean; blur: number; darken: number; photoAccents: boolean };
 
 export const BG_DEFAULT: BgPrefs = { photo: false, blur: 24, darken: 30, photoAccents: true };
-export const BLUR_RANGE = { min: 8, max: 40 } as const;
+export const BLUR_RANGE = { min: 0, max: 40 } as const; // 0: the photo as it is
 export const DARKEN_RANGE = { min: 0, max: 60 } as const;
 const KEY = 'bg-v1';
 

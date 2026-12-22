@@ -46,14 +46,14 @@ describe('themes', () => {
     applyPhotoTheme({ mint: '#ffb070', sky: '#88aaff' }, 'sand');
     const st = document.documentElement.style;
     expect(st.getPropertyValue('--text')).toBe(DARK['--text']);
-    // the photo glass from the approved mockup (option C): brighter and more see-through than plain dark glass
-    expect(st.getPropertyValue('--glass')).toBe('rgba(255, 255, 255, .14)');
-    expect(st.getPropertyValue('--glass-strong')).toBe('rgba(255, 255, 255, .24)');
-    expect(st.getPropertyValue('--glass-border')).toBe('rgba(255, 255, 255, .32)');
-    expect(st.getPropertyValue('--glass-hi')).toBe('rgba(255, 255, 255, .3)');
+    // clear glass over a photo: a middle slate, so cards inside cards never get too light for light text
+    expect(st.getPropertyValue('--glass')).toBe('rgba(84, 92, 116, .38)');
+    expect(st.getPropertyValue('--glass-strong')).toBe('rgba(92, 100, 126, .62)');
+    expect(st.getPropertyValue('--glass-border')).toBe('rgba(255, 255, 255, .28)');
+    expect(st.getPropertyValue('--glass-hi')).toBe('rgba(255, 255, 255, .45)');
     expect(st.getPropertyValue('--dim')).toBe('#e4ecf5');
     expect(st.getPropertyValue('--track')).toBe('rgba(255, 255, 255, .22)');
-    expect(st.getPropertyValue('--tabbar')).toBe('rgba(20, 24, 40, .35)');
+    expect(st.getPropertyValue('--tabbar')).toBe('rgba(24, 28, 44, .98)');
     expect(document.documentElement.classList.contains('photo')).toBe(true);
     expect(st.getPropertyValue('color-scheme')).toBe('dark');
     expect(st.getPropertyValue('--mint')).toBe('#ffb070');

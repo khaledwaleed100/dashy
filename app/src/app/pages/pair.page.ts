@@ -58,7 +58,7 @@ import { Session } from '../session';
     .pair { padding-inline: var(--s4); max-width: 560px; margin-inline: auto; text-align: center; padding-top: calc(9dvh + var(--sat)); padding-bottom: var(--s6);
       .tile { width: 76px; height: 76px; margin: 0 auto var(--s4); display: grid; place-items: center; border-radius: 24px; background: var(--glass-strong); border: 1px solid var(--glass-border);
         box-shadow: 0 12px 40px -8px color-mix(in srgb, var(--mint) 50%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18);
-        -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); svg { width: 38px; height: 38px; fill: var(--mint); } }
+        svg { width: 38px; height: 38px; fill: var(--mint); } }
       h1 { font-size: 36px; margin-bottom: var(--s2); }
       .lead { color: var(--dim); margin: 0 0 var(--s5); }
       .bar { display: flex; gap: var(--s2); margin: 0 0 var(--s4);
@@ -69,7 +69,6 @@ import { Session } from '../session';
         .status { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); .ok { color: var(--mint-text); font-weight: 600; } }
         .err { margin-top: var(--s3); } }
       textarea { width: 100%; padding: var(--s4); background: var(--glass); color: var(--text); border: 1px solid var(--glass-border); border-radius: 18px; font: 400 14px/1.4 ui-monospace, monospace; resize: none;
-        -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
         &:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 18%, transparent); } }
       .stack { display: grid; gap: var(--s2); } }
     .back { position: absolute; top: calc(var(--s2) + var(--sat)); inset-inline-start: var(--s2); width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; color: var(--text);

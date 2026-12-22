@@ -10,11 +10,14 @@ function fakeIdb(opts: { fail?: Fail; open?: 'ok' | 'error' | 'blocked' } = {}) 
     createObjectStore: () => {},
     transaction: (_s: string, mode: IDBTransactionMode) => {
       const tx: any = { oncomplete: null, onerror: null, onabort: null, error: null };
+      let open = 0;
       const request = (result: () => unknown, write: boolean) => {
         const r: any = { onsuccess: null, onerror: null, result: undefined, error: null };
+        open++;
         later(() => {
           r.result = result(); r.onsuccess?.();
           later(() => {
+            if (--open) return; // the transaction ends once, after its last request
             const fail = write ? opts.fail ?? 'none' : 'none';
             if (fail === 'abort') { tx.error = new DOMException('full', 'QuotaExceededError'); tx.onabort?.(); }
             else if (fail === 'error') { tx.error = new DOMException('bad', 'UnknownError'); tx.onerror?.(); }
@@ -57,6 +60,35 @@ describe('idbPhotoStore', () => {
     expect(await s.get()).toBe(b);
     await s.clear();
     expect(await s.get()).toBeNull();
+  });
+
+  it('keeps the blurred copy beside the photo; a new photo or removing it drops the copy', async () => {
+    const { factory, data } = fakeIdb({ fail: 'none' });
+    const s = idbPhotoStore(factory);
+    const copy = { blob: new Blob(['b']), px: 24, dim: 0.4 };
+    await s.put(new Blob(['one']));
+    expect(await s.blurred()).toBeNull();
+    await s.putBlurred(copy);
+    expect(await s.blurred()).toEqual(copy);
+    await s.put(new Blob(['two']));
+    expect(await s.blurred()).toBeNull();
+    await s.putBlurred(copy);
+    await s.clear();
+    expect([await s.get(), await s.blurred(), data.size]).toEqual([null, null, 0]);
+  });
+
+  it('reads a photo saved by an older version, and ignores a damaged entry', async () => {
+    const { factory, data } = fakeIdb({ fail: 'none' });
+    const s = idbPhotoStore(factory);
+    const old = new Blob(['p']);
+    data.set('photo', old);
+    expect(await s.get()).toBe(old);
+    data.set('photo', 'junk');
+    expect(await s.get()).toBeNull();
+    for (const bad of ['junk', null, {}, { blob: 'x', px: 24, dim: 0 }, { blob: old, px: '24', dim: 0 }, { blob: old, px: 24, dim: 7 }, { blob: old, px: 24, dim: NaN }]) {
+      data.set('photo-blurred', bad);
+      expect(await s.blurred()).toBeNull();
+    }
   });
 
   it('put fails when the write is aborted after the request succeeded (disk full)', async () => {

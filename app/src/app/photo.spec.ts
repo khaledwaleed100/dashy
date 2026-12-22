@@ -60,7 +60,12 @@ describe('memoryPhotoStore', () => {
     const b = new Blob(['p']);
     await s.put(b);
     expect(await s.get()).toBe(b);
+    await s.putBlurred({ blob: b, px: 24, dim: 0 });
+    await s.put(b);
+    expect(await s.blurred()).toBeNull();
+    await s.putBlurred({ blob: b, px: 24, dim: 0 });
     await s.clear();
     expect(await s.get()).toBeNull();
+    expect(await s.blurred()).toBeNull();
   });
 });

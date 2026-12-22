@@ -13,11 +13,11 @@ describe('bg-prefs', () => {
     expect(loadBg()).toEqual({ photo: true, blur: 12, darken: 45, photoAccents: false });
   });
 
-  it('clamps blur to 8–40 and darken to 0–60', () => {
+  it('clamps blur to 0–40 and darken to 0–60', () => {
     localStorage.setItem('bg-v1', JSON.stringify({ photo: true, blur: 99, darken: -5, photoAccents: true }));
     expect(loadBg()).toEqual({ photo: true, blur: 40, darken: 0, photoAccents: true });
-    localStorage.setItem('bg-v1', JSON.stringify({ photo: false, blur: 2, darken: 80, photoAccents: true }));
-    expect(loadBg()).toMatchObject({ blur: 8, darken: 60 });
+    localStorage.setItem('bg-v1', JSON.stringify({ photo: false, blur: -2, darken: 80, photoAccents: true }));
+    expect(loadBg()).toMatchObject({ blur: 0, darken: 60 });
   });
 
   it('falls back to defaults on garbage', () => {

@@ -71,3 +71,18 @@ export function pickAccents(px: Uint8ClampedArray): { mint: string; sky: string 
   const mint = readable(avg(first.b)), sky = readable(avg(second.b));
   return mint && sky ? { mint, sky } : null;
 }
+
+const LIGHTEST = 104 / 255; // light grey text (#e4ecf5) reads at 4.5:1 on this grey and anything darker
+
+/** How much black (0 to 1) a photo needs over it before the app's light text can be read on its bright parts. */
+export function dimFor(px: Uint8ClampedArray): number {
+  const greys: number[] = [];
+  for (let i = 0; i + 3 < px.length; i += 4) {
+    const l = luminance([px[i], px[i + 1], px[i + 2]]);
+    greys.push(l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
+  }
+  if (!greys.length) return 0;
+  greys.sort((a, b) => a - b);
+  const bright = greys[Math.floor((greys.length - 1) * 0.98)]; // a lamp or a glint doesn't count
+  return bright <= LIGHTEST ? 0 : Math.ceil((1 - LIGHTEST / bright) * 100) / 100;
+}

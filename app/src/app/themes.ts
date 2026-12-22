@@ -9,18 +9,18 @@ export const DARK: Record<string, string> = {
   '--text': '#eef6ff', '--dim': '#94a8c0', '--hot': '#fb923c', '--alert': '#fb7185',
   '--glass': 'rgba(255, 255, 255, .06)', '--glass-strong': 'rgba(255, 255, 255, .10)', '--glass-border': 'rgba(255, 255, 255, .14)', '--glass-hi': 'rgba(255, 255, 255, .10)',
   '--shadow': 'rgba(0, 0, 0, .25)', '--track': 'rgba(255, 255, 255, .10)', '--line': 'rgba(255, 255, 255, .09)',
-  '--tabbar': 'rgba(14, 20, 32, .55)', '--toast-bg': 'rgba(14, 20, 32, .94)', '--on-btn': '#ffffff', '--blue-edge': '#ffffff59', '--btn-radius': '16px',
+  '--tabbar': 'rgba(14, 20, 32, .98)', '--toast-bg': 'rgba(14, 20, 32, .94)', '--on-btn': '#ffffff', '--blue-edge': '#ffffff59', '--btn-radius': '16px',
 };
 
 export const THEMES: Record<ThemeId, { name: string; vars: Record<string, string> }> = {
   // Light frosted glass: warm cream, orange glow, white translucent cards, charcoal buttons.
   sand: { name: 'Sand glass', vars: {
     'color-scheme': 'light',
-    '--ink': '#e8ddd0', '--text': '#2a211a', '--dim': '#6b5d52', '--hot': '#c2410c', '--alert': '#b91c1c',
+    '--ink': '#e8ddd0', '--text': '#2a211a', '--dim': '#5e5147', '--hot': '#c2410c', '--alert': '#b91c1c',
     '--mint': '#d4501b', '--mint-glow': '#d4501b55', '--sky': '#4f7194', '--sky-glow': '#4f719455',
     '--glass': 'rgba(255, 255, 255, .42)', '--glass-strong': 'rgba(255, 255, 255, .64)', '--glass-border': 'rgba(255, 255, 255, .70)', '--glass-hi': 'rgba(255, 255, 255, .75)',
     '--shadow': 'rgba(120, 80, 40, .18)', '--track': 'rgba(42, 33, 26, .10)', '--line': 'rgba(42, 33, 26, .09)',
-    '--tabbar': 'rgba(255, 255, 255, .58)', '--toast-bg': 'rgba(255, 255, 255, .94)', '--on-btn': '#ffffff',
+    '--tabbar': 'rgba(250, 244, 238, .98)', '--toast-bg': 'rgba(255, 255, 255, .94)', '--on-btn': '#ffffff',
     '--blue-top': '#3b332d', '--blue-bot': '#1d1814', '--blue-edge': '#ffffff40', '--btn-glow': '#7a4a2a', '--btn-radius': '16px',
     '--wash1': 'rgba(247, 160, 100, .55)', '--wash2': 'rgba(255, 220, 178, .65)', '--wash3': 'rgba(196, 140, 98, .35)' } },
   mint: { name: 'Aqua glass', vars: { ...DARK,
@@ -28,7 +28,7 @@ export const THEMES: Record<ThemeId, { name: string; vars: Record<string, string
     '--blue-top': '#5b8cff', '--blue-bot': '#3b63e8', '--btn-glow': '#4f7cff',
     '--wash1': 'rgba(94, 234, 212, .34)', '--wash2': 'rgba(122, 167, 255, .28)', '--wash3': 'rgba(79, 124, 255, .30)' } },
   violet: { name: 'Violet glass', vars: { ...DARK,
-    '--ink': '#090714', '--text': '#f4f0ff', '--dim': '#a79fc4', '--mint': '#c4b5fd', '--mint-glow': '#c4b5fd66', '--sky': '#67e8f9', '--sky-glow': '#67e8f966',
+    '--ink': '#090714', '--text': '#f4f0ff', '--dim': '#b4accf', '--mint': '#c4b5fd', '--mint-glow': '#c4b5fd66', '--sky': '#67e8f9', '--sky-glow': '#67e8f966',
     '--blue-top': '#8b6cff', '--blue-bot': '#6a43e0', '--btn-glow': '#7c5cff',
     '--wash1': 'rgba(196, 181, 253, .34)', '--wash2': 'rgba(103, 232, 249, .26)', '--wash3': 'rgba(124, 92, 255, .30)' } },
   ice: { name: 'Frost glass', vars: { ...DARK,
@@ -56,11 +56,12 @@ export function applyTheme(id: ThemeId): void {
   void setBarStyle(THEMES[id].vars['color-scheme'] === 'light').catch(() => {});
 }
 
-// Glass over a photo, from the approved mockup (option C): brighter and more see-through than plain dark glass.
+// Clear glass over a photo. The tint is a middle slate rather than white, so a card inside a card never gets too light for light text;
+// the photo itself is kept dark enough by dimFor (accent.ts).
 const PHOTO_GLASS: Record<string, string> = {
-  '--ink': '#000000', '--dim': '#e4ecf5',
-  '--glass': 'rgba(255, 255, 255, .14)', '--glass-strong': 'rgba(255, 255, 255, .24)', '--glass-border': 'rgba(255, 255, 255, .32)', '--glass-hi': 'rgba(255, 255, 255, .3)',
-  '--track': 'rgba(255, 255, 255, .22)', '--tabbar': 'rgba(20, 24, 40, .35)',
+  '--ink': '#000000', '--dim': '#e4ecf5', '--hot': '#ffdcba', '--alert': '#ffd6db',
+  '--glass': 'rgba(84, 92, 116, .38)', '--glass-strong': 'rgba(92, 100, 126, .62)', '--glass-border': 'rgba(255, 255, 255, .28)', '--glass-hi': 'rgba(255, 255, 255, .45)',
+  '--track': 'rgba(255, 255, 255, .22)', '--tabbar': 'rgba(24, 28, 44, .98)',
 };
 
 /**

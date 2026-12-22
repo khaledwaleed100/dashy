@@ -1,20 +1,29 @@
-/** Where the custom background photo lives. IndexedDB on the phone; memory in tests. */
+/** The photo blurred by `px`, and how much black it needs for readable text (accent.ts, dimFor). */
+export type BlurredPhoto = { blob: Blob; px: number; dim: number };
+
+/** Where the custom background photo and its blurred copy live. IndexedDB on the phone; memory in tests. */
 export interface PhotoStore {
   get(): Promise<Blob | null>;
+  /** Saves a photo and drops the copy of the one before it. */
   put(b: Blob): Promise<void>;
+  blurred(): Promise<BlurredPhoto | null>;
+  putBlurred(c: BlurredPhoto): Promise<void>;
+  /** Removes the photo and its copy. */
   clear(): Promise<void>;
 }
 
 export function memoryPhotoStore(): PhotoStore {
-  let photo: Blob | null = null;
+  let photo: Blob | null = null, copy: BlurredPhoto | null = null;
   return {
     get: async () => photo,
-    put: async (b) => { photo = b; },
-    clear: async () => { photo = null; },
+    put: async (b) => { photo = b; copy = null; },
+    blurred: async () => copy,
+    putBlurred: async (c) => { copy = c; },
+    clear: async () => { photo = copy = null; },
   };
 }
 
-const DB = 'dashy', STORE = 'bg', ID = 'photo';
+const DB = 'dashy', STORE = 'bg', ID = 'photo', BLURRED = 'photo-blurred';
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -29,7 +38,14 @@ function committed(tx: IDBTransaction): Promise<void> {
   });
 }
 
-/** Database `dashy`, store `bg`, key `photo`. */
+// What's stored may be from another version or damaged.
+const asPhoto = (v: unknown) => (v instanceof Blob ? v : null);
+function asBlurred(v: unknown): BlurredPhoto | null {
+  const c = v as Partial<BlurredPhoto> | null | undefined;
+  return c && c.blob instanceof Blob && Number.isFinite(c.px) && typeof c.dim === 'number' && c.dim >= 0 && c.dim <= 1 ? { blob: c.blob, px: c.px!, dim: c.dim } : null;
+}
+
+/** Database `dashy`, store `bg`, keys `photo` (a Blob, as since the first version) and `photo-blurred`. */
 export function idbPhotoStore(factory: IDBFactory | undefined = globalThis.indexedDB): PhotoStore {
   let db: Promise<IDBDatabase> | null = null;
   const open = () => db ??= new Promise<IDBDatabase>((res, rej) => {
@@ -40,15 +56,18 @@ export function idbPhotoStore(factory: IDBFactory | undefined = globalThis.index
     r.onerror = () => rej(r.error);
     r.onblocked = () => rej(new Error('Photo storage is busy.'));
   }).catch((e) => { db = null; throw e; }); // try again next time instead of keeping the failure
-  const write = async (f: (s: IDBObjectStore) => IDBRequest) => {
+  const write = async (f: (s: IDBObjectStore) => void) => {
     const tx = (await open()).transaction(STORE, 'readwrite');
     const done = committed(tx);
     f(tx.objectStore(STORE));
     await done;
   };
+  const read = async (key: string): Promise<unknown> => req((await open()).transaction(STORE, 'readonly').objectStore(STORE).get(key));
   return {
-    get: async () => ((await req((await open()).transaction(STORE, 'readonly').objectStore(STORE).get(ID))) as Blob | undefined) ?? null,
-    put: (b) => write((s) => s.put(b, ID)),
-    clear: () => write((s) => s.delete(ID)),
+    get: async () => asPhoto(await read(ID)),
+    put: (b) => write((s) => { s.put(b, ID); s.delete(BLURRED); }),
+    blurred: async () => asBlurred(await read(BLURRED)),
+    putBlurred: (c) => write((s) => { s.put(c, BLURRED); }),
+    clear: () => write((s) => { s.delete(ID); s.delete(BLURRED); }),
   };
 }

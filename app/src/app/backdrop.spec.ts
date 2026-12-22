@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Backdrop, Backgrounds, PHOTO_STORE } from './backdrop';
+import { BLUR_PHOTO } from './blur-photo';
+import { dimFor } from './accent';
 import { loadBg, saveBg, BG_DEFAULT } from './bg-prefs';
 import { memoryPhotoStore, type PhotoStore } from './photo-store';
 import { THEMES, applyTheme } from './themes';
@@ -24,11 +26,13 @@ function stubImages(decodes = true) {
 
 describe('Backgrounds', () => {
   let store: PhotoStore;
+  let blur: ReturnType<typeof vi.fn<(b: Blob, px: number) => Promise<Blob>>>;
   const html = document.documentElement;
   beforeEach(() => {
     localStorage.clear(); html.removeAttribute('style'); delete html.dataset['theme'];
     store = memoryPhotoStore();
-    TestBed.configureTestingModule({ providers: [{ provide: PHOTO_STORE, useValue: store }] });
+    blur = vi.fn(async (_b: Blob, px: number) => new Blob([`blurred ${px}`]));
+    TestBed.configureTestingModule({ providers: [{ provide: PHOTO_STORE, useValue: store }, { provide: BLUR_PHOTO, useValue: blur }] });
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -103,7 +107,7 @@ describe('Backgrounds', () => {
     expect(html.dataset['theme']).toBe('sand');
   });
 
-  it('the backdrop shows the photo under the darkening and sets the glass blur', async () => {
+  it('the backdrop shows the blurred copy under the darkening', async () => {
     stubImages();
     const bg = TestBed.inject(Backgrounds);
     const f = TestBed.createComponent(Backdrop);
@@ -115,13 +119,13 @@ describe('Backgrounds', () => {
     await f.whenStable();
     expect(f.nativeElement.querySelector('img')?.getAttribute('src')).toBe('blob:photo');
     expect((f.nativeElement.querySelector('.dim') as HTMLElement).style.opacity).toBe('0.45');
-    expect(html.style.getPropertyValue('--glass-blur')).toBe('40px');
+    expect(blur).toHaveBeenLastCalledWith(expect.any(Blob), 40);
   });
 
   it('with a chosen photo, starts in the photo theme before the photo has loaded, and shows it before its colours are ready', async () => {
     stubImages();
     let release!: (b: Blob) => void;
-    const slow: PhotoStore = { get: () => new Promise((r) => (release = r)), put: async () => {}, clear: async () => {} };
+    const slow: PhotoStore = { get: () => new Promise((r) => (release = r)), put: async () => {}, blurred: async () => null, putBlurred: async () => {}, clear: async () => {} };
     TestBed.overrideProvider(PHOTO_STORE, { useValue: slow });
     saveBg({ ...BG_DEFAULT, photo: true });
     applyTheme('sand');
@@ -138,5 +142,159 @@ describe('Backgrounds', () => {
     decoded();
     await done;
     expect(html.style.getPropertyValue('--mint')).not.toBe(THEMES.sand.vars['--mint']); // photo colours applied once ready
+  });
+
+  // Each blob gets its own URL, so a test can tell which picture is on screen.
+  function namedUrls() {
+    const made: Blob[] = [], freed: string[] = [];
+    vi.stubGlobal('URL', Object.assign(URL, {
+      createObjectURL: vi.fn((b: Blob) => { made.push(b); return `blob:${made.length - 1}`; }),
+      revokeObjectURL: vi.fn((u: string) => { freed.push(u); }),
+    }));
+    const shown = async (bg: Backgrounds) => { const u = bg.backdropUrl(); return u ? made[Number(u.slice(5))].text() : null; };
+    return { shown, freed, made };
+  }
+  const saved = async (px = 24) => { await store.put(new Blob(['photo'])); saveBg({ ...BG_DEFAULT, photo: true, blur: px }); };
+
+  it('a photo saved by an older version gets its blurred copy at start, and keeps the photo', async () => {
+    stubImages(); const { shown } = namedUrls();
+    await saved();
+    const bg = TestBed.inject(Backgrounds);
+    await bg.init();
+    expect(blur).toHaveBeenCalledTimes(1);
+    expect(await shown(bg)).toBe('blurred 24');
+    expect(await (await store.blurred())!.blob.text()).toBe('blurred 24');
+    expect(await (await store.get())!.text()).toBe('photo');
+  });
+
+  it('the next start uses the stored copy without blurring again; one made for another blur is replaced', async () => {
+    stubImages(); const { shown } = namedUrls();
+    await saved();
+    await store.putBlurred({ blob: new Blob(['kept']), px: 24, dim: 0.2 });
+    const bg = TestBed.inject(Backgrounds);
+    await bg.init();
+    expect(blur).not.toHaveBeenCalled();
+    expect(await shown(bg)).toBe('kept');
+    saveBg({ ...BG_DEFAULT, photo: true, blur: 10 }); // the app closed between the slider and the new copy
+    TestBed.resetTestingModule().configureTestingModule({ providers: [{ provide: PHOTO_STORE, useValue: store }, { provide: BLUR_PHOTO, useValue: blur }] });
+    const again = TestBed.inject(Backgrounds);
+    await again.init();
+    expect(await shown(again)).toBe('blurred 10');
+  });
+
+  it('dragging the blur slider makes no copy until it is released, then exactly one', async () => {
+    stubImages(); const { shown } = namedUrls();
+    await saved();
+    const bg = TestBed.inject(Backgrounds);
+    await bg.init();
+    blur.mockClear();
+    for (const px of [23, 20, 16, 12]) bg.setBlur(px);
+    await Promise.resolve();
+    expect(blur).not.toHaveBeenCalled();
+    expect(bg.prefs().blur).toBe(12);
+    await bg.blurReleased();
+    expect(blur).toHaveBeenCalledTimes(1);
+    expect(await shown(bg)).toBe('blurred 12');
+    await bg.blurReleased(); // released where it already was
+    expect(blur).toHaveBeenCalledTimes(1);
+  });
+
+  it('blur 0 shows the photo itself', async () => {
+    stubImages(); const { shown } = namedUrls();
+    await saved();
+    const bg = TestBed.inject(Backgrounds);
+    await bg.init();
+    blur.mockClear();
+    bg.setBlur(0);
+    await bg.blurReleased();
+    expect(blur).not.toHaveBeenCalled();
+    expect(await shown(bg)).toBe('photo');
+  });
+
+  it('a failed blur falls back to the plain photo and loses nothing', async () => {
+    stubImages(); const { shown } = namedUrls();
+    await saved();
+    blur.mockRejectedValue(new Error('no memory'));
+    const bg = TestBed.inject(Backgrounds);
+    await bg.init();
+    expect(await shown(bg)).toBe('photo');
+    expect(bg.photoShown()).toBe(true);
+    expect(await store.get()).not.toBeNull();
+    expect(await store.blurred()).toBeNull();
+  });
+
+  it("a saved photo that can't be decoded still opens the app and stays saved", async () => {
+    stubImages(false); namedUrls();
+    await saved();
+    blur.mockRejectedValue(new Error('bad picture'));
+    const bg = TestBed.inject(Backgrounds);
+    await bg.init();
+    expect(html.dataset['theme']).toBe('photo');
+    expect(await store.get()).not.toBeNull();
+    expect(loadBg().photo).toBe(true);
+  });
+
+  it('a slow older copy never replaces a newer one, on screen or in storage', async () => {
+    stubImages(); const { shown } = namedUrls();
+    await saved();
+    const bg = TestBed.inject(Backgrounds);
+    await bg.init();
+    let slow!: (b: Blob) => void;
+    blur.mockImplementationOnce(() => new Promise((r) => (slow = r)));
+    bg.setBlur(30); const older = bg.blurReleased();
+    bg.setBlur(10); await bg.blurReleased();
+    slow(new Blob(['old 30'])); await older;
+    expect(await shown(bg)).toBe('blurred 10');
+    expect((await store.blurred())!.px).toBe(10);
+  });
+
+  it('a copy of the old photo that finishes after a new photo was chosen is dropped', async () => {
+    stubImages(); const { shown } = namedUrls();
+    await saved();
+    const bg = TestBed.inject(Backgrounds);
+    await bg.init();
+    let slow!: (b: Blob) => void;
+    blur.mockImplementationOnce(() => new Promise((r) => (slow = r)));
+    bg.setBlur(30); const older = bg.blurReleased();
+    blur.mockResolvedValue(new Blob(['new photo, blurred']));
+    await bg.addPhoto(new Blob(['new']));
+    slow(new Blob(['old photo, blurred'])); await older;
+    expect(await shown(bg)).toBe('new photo, blurred');
+    expect(await (await store.blurred())!.blob.text()).toBe('new photo, blurred');
+  });
+
+  it('removing the photo removes the copy too, even one still being made', async () => {
+    stubImages(); const { freed, made } = namedUrls();
+    await saved();
+    const bg = TestBed.inject(Backgrounds);
+    await bg.init();
+    let slow!: (b: Blob) => void;
+    blur.mockImplementationOnce(() => new Promise((r) => (slow = r)));
+    bg.setBlur(30); const late = bg.blurReleased();
+    await bg.removePhoto();
+    slow(new Blob(['late'])); await late;
+    expect(await store.get()).toBeNull();
+    expect(await store.blurred()).toBeNull();
+    expect(bg.backdropUrl()).toBeNull();
+    expect(freed.length).toBe(made.length); // nothing left in memory
+  });
+
+  it('a photo that could not be saved leaves the old one, blurred, in place', async () => {
+    stubImages(); const { shown } = namedUrls();
+    await saved();
+    const bg = TestBed.inject(Backgrounds);
+    await bg.init();
+    vi.spyOn(store, 'put').mockRejectedValue(new Error('full'));
+    await expect(bg.addPhoto(new Blob(['new']))).rejects.toThrow("Couldn't save that picture. Try again.");
+    expect(await shown(bg)).toBe('blurred 24');
+    expect((await store.blurred())!.px).toBe(24);
+  });
+
+  it('a bright photo is darkened enough to read on, whatever the slider says; a dark one is left alone', () => {
+    const px = (v: number) => new Uint8ClampedArray(Array.from({ length: 400 }, () => [v, v, v, 255]).flat());
+    expect(dimFor(px(255))).toBeGreaterThanOrEqual(0.58);
+    expect(255 * (1 - dimFor(px(255)))).toBeLessThanOrEqual(107); // light grey text needs a background no lighter than this
+    expect(dimFor(px(40))).toBe(0);
+    expect(dimFor(new Uint8ClampedArray(0))).toBe(0);
   });
 });

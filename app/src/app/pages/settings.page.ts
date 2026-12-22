@@ -64,10 +64,10 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
       </div>
       <input #file type="file" accept="image/*" hidden (change)="onFile($event)" />
 
-      <label class="slider"><span>Blur behind cards</span>
-        <input type="range" [min]="blur.min" [max]="blur.max" [value]="bg.prefs().blur" [style.--p]="fill(bg.prefs().blur, blur)" (input)="bg.setBlur(num($event))" />
-      </label>
       @if (photoOn()) {
+        <label class="slider"><span>Blur photo</span>
+          <input type="range" [min]="blur.min" [max]="blur.max" [value]="bg.prefs().blur" [style.--p]="fill(bg.prefs().blur, blur)" (input)="bg.setBlur(num($event))" (change)="bg.blurReleased()" />
+        </label>
         <label class="slider"><span>Darken photo (keeps text readable)</span>
           <input type="range" [min]="darken.min" [max]="darken.max" [value]="bg.prefs().darken" [style.--p]="fill(bg.prefs().darken, darken)" (input)="bg.setDarken(num($event))" />
         </label>

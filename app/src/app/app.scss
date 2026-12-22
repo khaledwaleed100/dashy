@@ -7,7 +7,6 @@ h1, .brand { margin: 0; font: 600 26px/1 Barlow, sans-serif; letter-spacing: -.0
 .meta { display: flex; align-items: center; gap: var(--s3); }
 .bat { font-size: 14px; color: var(--dim); }
 .pill { display: inline-flex; align-items: center; gap: var(--s2); height: 32px; padding: 0 var(--s3); border-radius: 99px; background: var(--glass); border: 1px solid var(--glass-border); font-size: 13px; font-weight: 600;
-  -webkit-backdrop-filter: blur(var(--glass-blur, 16px)); backdrop-filter: blur(var(--glass-blur, 16px));
   i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
   &.online i { background: #4ade80; box-shadow: 0 0 8px #4ade8099; }
   &.reconnecting, &.connecting { color: var(--hot); i { background: var(--hot); } } }

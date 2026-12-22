@@ -110,8 +110,9 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
       &:focus-visible { outline: 2px solid var(--mint); outline-offset: -4px; } }
     .grid { display: grid; gap: var(--grid-gap); grid-template-columns: repeat(4, 1fr); }
     .tile { position: relative; overflow: hidden; display: grid; justify-items: center; align-content: center; gap: 6px; aspect-ratio: 1; min-width: var(--tap); min-height: var(--tap); padding: 6px; color: var(--text); text-decoration: none; font: 600 12px Barlow, sans-serif;
-      background: var(--glass); border: 1px solid var(--glass-border); border-radius: 20px; box-shadow: 0 8px 22px var(--shadow), inset 0 1px 0 var(--glass-hi); -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(1.5); backdrop-filter: blur(var(--glass-blur, 24px)) saturate(1.5); }
+      background: linear-gradient(160deg, var(--glass-strong), var(--glass) 60%); border: 1px solid var(--glass-border); border-radius: 20px; box-shadow: inset 0 1px 0 var(--glass-hi); }
     .tile svg { width: 26px; height: 26px; fill: var(--mint); }
+    :host-context(html.photo) .tile svg { fill: color-mix(in srgb, var(--mint) 45%, var(--text)); } /* readable on any photo */
     .tile:active { background: var(--glass-strong); }
     .tile:focus-visible, .stats:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
     .badge { position: absolute; top: 8px; right: 8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--mint); color: var(--ink); font: 700 11px/18px Barlow, sans-serif; text-align: center; }`,

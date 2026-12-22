@@ -1,5 +1,6 @@
 import { Component, DestroyRef, computed, effect, inject, input, output, signal, viewChild, type ElementRef } from '@angular/core';
 import { appName } from './appname';
+import { BLUR_PHOTO } from './blur-photo';
 import { activeLine, fmtTime, positionAt, vivid } from './playback';
 import type { ArtState, LyricsState, TrackState } from './protocol';
 
@@ -26,14 +27,14 @@ function coverAccent(src: string): Promise<string | null> {
   });
 }
 
+const GLOW_PX = 40;
+
 @Component({
   selector: 'app-player',
   host: { '[style.--accent]': 'accent()' },
   template: `
     @if (track(); as t) {
-      @if (artSrc(); as src) {
-        @for (k of [t.key]; track k) { <img class="ambient" [src]="src" alt="" aria-hidden="true" /> }
-      }
+      @if (glow(); as src) { <img class="ambient" [src]="src" alt="" aria-hidden="true" /> }
       <div class="stage">
         @for (k of [t.key]; track k) {
           <div class="art" [class.paused]="!t.playing">
@@ -55,7 +56,7 @@ function coverAccent(src: string): Promise<string | null> {
       </div>
 
       <div class="prog" role="progressbar" aria-label="Song progress" [attr.aria-valuenow]="Math.round(pos())" [attr.aria-valuemax]="Math.round(t.duration)">
-        <div class="bar"><i [style.width.%]="pct()"></i></div>
+        <div class="bar"><i [style.transform]="'translateX(' + (pct() - 100) + '%)'"></i></div>
         <div class="times"><span>{{ fmt(pos()) }}</span><span>{{ fmt(t.duration) }}</span></div>
       </div>
     } @else {
@@ -102,18 +103,19 @@ function coverAccent(src: string): Promise<string | null> {
          page head (48 + 12 gap), the dock, and the page's 24 px above it. Cover, chips, progress and transport always fit
          above the dock on a 360 x 780 phone; lyrics take what is left and scroll in their own panel (96 px at least). */
       min-height: calc(100dvh - var(--sat) - var(--sab) - (var(--s5) + 32px + var(--s4)) - (var(--tap) + var(--s3)) - var(--dock-h, 80px) - var(--s5)); }
-    .ambient { position: fixed; inset: -10% -20% auto; height: 70vh; width: 140%; object-fit: cover; filter: blur(70px) saturate(1.5); opacity: .38; z-index: -1; pointer-events: none;
+    .ambient { position: fixed; inset: -10% -20% auto; height: 70vh; width: 140%; object-fit: cover; opacity: .2; z-index: -1; pointer-events: none;
       mask-image: linear-gradient(#000 40%, transparent); animation: ambient 1s var(--ease) both; }
+    :host-context(html.photo) .ambient { display: none; } /* the owner's photo is the light there, kept dark enough for text */
     @keyframes ambient { from { opacity: 0; } }
     .stage { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--s2); padding-top: var(--s1); }
     .art { position: relative; width: min(62vw, 300px, 24dvh); aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: linear-gradient(135deg, var(--track), var(--panel));
-      box-shadow: 0 24px 60px -12px color-mix(in srgb, var(--acc) 55%, transparent), 0 0 0 1px #ffffff14;
-      transition: transform .6s var(--ease), box-shadow .6s var(--ease); animation: artIn .7s var(--ease) both; display: grid; place-items: center; }
-    .art.paused { transform: scale(.92); box-shadow: 0 12px 30px -12px color-mix(in srgb, var(--acc) 35%, transparent), 0 0 0 1px #ffffff14; }
+      box-shadow: 0 14px 36px -14px color-mix(in srgb, var(--acc) 45%, transparent), 0 0 0 1px #ffffff14;
+      transition: transform .6s var(--ease); animation: artIn .7s var(--ease) both; display: grid; place-items: center; }
+    .art.paused { transform: scale(.92); box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--acc) 35%, transparent), 0 0 0 1px #ffffff14; }
     .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .art > svg { width: 38%; fill: var(--dim); opacity: .6; }
     @keyframes artIn { from { opacity: 0; transform: scale(.88) translateY(8px); } }
-    .eq { position: absolute; left: var(--s4); bottom: var(--s4); display: flex; align-items: flex-end; gap: 3px; height: 20px; padding: 6px 8px; border-radius: 10px; background: #000a; backdrop-filter: blur(6px); box-sizing: content-box; }
+    .eq { position: absolute; left: var(--s4); bottom: var(--s4); display: flex; align-items: flex-end; gap: 3px; height: 20px; padding: 6px 8px; border-radius: 10px; background: #000c; box-sizing: content-box; }
     .eq i { width: 3px; height: 100%; border-radius: 2px; background: var(--acc); transform-origin: bottom; animation: eq 900ms ease-in-out infinite alternate; }
     .eq i:nth-child(2) { animation-delay: -300ms; animation-duration: 700ms; } .eq i:nth-child(3) { animation-delay: -600ms; animation-duration: 1100ms; } .eq i:nth-child(4) { animation-delay: -150ms; animation-duration: 800ms; }
     @keyframes eq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
@@ -130,7 +132,7 @@ function coverAccent(src: string): Promise<string | null> {
     .from { margin: 0; font-size: 13px; color: var(--dim); text-align: center; }
     .prog { margin-top: var(--s3); }
     .bar { height: 6px; border-radius: 6px; background: var(--track); overflow: hidden; }
-    .bar i { display: block; height: 100%; border-radius: 6px; background: var(--acc); box-shadow: 0 0 10px color-mix(in srgb, var(--acc) 70%, transparent); transition: width .26s linear; }
+    .bar i { display: block; height: 100%; border-radius: 6px; background: var(--acc); transition: transform .26s linear; }
     .times { display: flex; justify-content: space-between; margin-top: var(--s2); font-size: 13px; color: var(--dim); }
     .idle { flex: 1; align-content: center; text-align: center; padding: var(--s5) 0; display: grid; justify-items: center; gap: var(--s2);
       svg { width: 64px; fill: var(--dim); opacity: .5; } h2 { margin: var(--s2) 0 0; font: 700 28px 'Barlow Condensed', sans-serif; } p { margin: 0; color: var(--dim); } }
@@ -149,7 +151,7 @@ function coverAccent(src: string): Promise<string | null> {
       mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
     .scroll::-webkit-scrollbar { display: none; }
     .scroll p { margin: 0; padding: var(--s2) 0; font: 600 24px/1.25 Barlow, sans-serif; color: var(--text); opacity: .32; transform-origin: center; transform: scale(.9); text-align: start; overflow-wrap: anywhere;
-      transition: opacity .35s var(--ease), transform .35s var(--ease), color .35s var(--ease); }
+      transition: opacity .35s var(--ease), transform .35s var(--ease); }
     .scroll p.on { opacity: 1; transform: scale(1); color: var(--acc); text-shadow: 0 0 18px color-mix(in srgb, var(--acc) 45%, transparent); }
     .scroll p.past { opacity: .5; }
     .scroll.plain p { opacity: .85; transform: none; font-size: 18px; font-weight: 400; }
@@ -174,6 +176,9 @@ export class Player {
   // undefined = lyrics for this song haven't arrived yet
   protected readonly lines = computed(() => { const l = this.lyrics(), t = this.track(); return l && t && l.key === t.key ? l : undefined; });
   protected readonly active = computed(() => { const l = this.lines(); return l?.synced && l.lines ? activeLine(l.lines, this.pos() + 0.25) : -1; });
+  /** The cover, blurred once per song, as a soft light behind the page. */
+  protected readonly glow = signal<string | null>(null);
+  private readonly blur = inject(BLUR_PHOTO);
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
   private holdUntil = 0;
 
@@ -185,6 +190,16 @@ export class Player {
       const src = this.artSrc();
       if (!src) { this.accent.set(null); return; }
       void coverAccent(src).then((c) => this.accent.set(c));
+    });
+
+    effect((onCleanup) => {
+      const src = this.artSrc();
+      let url: string | null = null, over = false;
+      onCleanup(() => { over = true; this.glow.set(null); if (url) URL.revokeObjectURL(url); });
+      if (!src?.startsWith('data:image/')) return;
+      void fetch(src).then((r) => r.blob()).then((b) => this.blur(b, GLOW_PX)).then((soft) => {
+        if (!over) this.glow.set(url = URL.createObjectURL(soft));
+      }).catch(() => { /* no glow behind this song */ });
     });
 
     effect(() => { // keep the sung line centred, unless the user is scrolling the lyrics themselves

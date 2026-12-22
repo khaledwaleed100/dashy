@@ -180,3 +180,148 @@ test('apps.open gets the 15 s agent limit (the phone waits 20 s)', async () => {
   assert.equal(COMMAND_TIMEOUTS_MS['apps.open'], 15_000);
   assert.equal(COMMAND_TIMEOUTS_MS['apps.icons'], 15_000);
 });
+
+// ---- remote input fast path ----
+import { createInput, fakeInputSink, loggingSink } from '../src/input.ts';
+import { createDispatcher, fakeControls } from '../src/controls.ts';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+async function inputRig(now?: () => number) {
+  const sink = fakeInputSink();
+  const input = createInput({ sink, now });
+  const s = await startServer({ ...opts, helloTimeoutMs: 2000, input });
+  const login = async () => { const c = await open(s.port); c.ws.send(JSON.stringify({ type: 'hello', token: 'secret' })); await wait(60); return c; };
+  return { sink, s, login };
+}
+const calls = (sink: ReturnType<typeof fakeInputSink>, k: string) => sink.log.filter((l) => (l as unknown[])[0] === k) as any[][];
+const cmd = (c: { ws: WebSocket }, id: number, name: string, args?: object) => c.ws.send(JSON.stringify({ type: 'cmd', id, cmd: name, args }));
+
+test('parseClientMsg: in shapes only', () => {
+  assert.deepEqual(parseClientMsg('{"type":"in","k":"move","dx":1,"dy":2}'), { type: 'in', k: 'move', dx: 1, dy: 2 });
+  assert.deepEqual(parseClientMsg('{"type":"in","k":"btn","b":"left","down":true}'), { type: 'in', k: 'btn', b: 'left', down: true });
+  assert.equal(parseClientMsg('{"type":"in","k":"btn","b":"middle","down":true}'), null);
+  assert.equal(parseClientMsg('{"type":"in","k":"move","dx":1}'), null);
+  assert.equal(parseClientMsg('{"type":"in","k":"zap"}'), null);
+});
+
+test('in before hello: ignored and closed as unauthorized', async () => {
+  const { sink, s } = await inputRig();
+  const c = await open(s.port);
+  c.ws.send(JSON.stringify({ type: 'in', k: 'move', dx: 5, dy: 5 }));
+  await c.closed;
+  assert.equal(sink.log.length, 0);
+  await s.close();
+});
+
+test('pre-login in larger than 4 KB is still refused by the size limit', async () => {
+  const { sink, s } = await inputRig();
+  const c = await open(s.port);
+  c.ws.send(JSON.stringify({ type: 'in', k: 'move', dx: 1, dy: 1, pad: 'x'.repeat(5000) }));
+  await c.closed;
+  assert.equal(sink.log.length, 0);
+  await s.close();
+});
+
+test('600 moves are conserved (no loss, no invention)', async () => {
+  let t = 0;
+  const { sink, s, login } = await inputRig(() => (t += 10)); // 100 per second: under the flood cap
+  const c = await login();
+  for (let i = 0; i < 600; i++) c.ws.send(JSON.stringify({ type: 'in', k: 'move', dx: 1, dy: 2 }));
+  await wait(300);
+  const m = calls(sink, 'move');
+  assert.ok(m.length <= 600);
+  assert.equal(m.reduce((a, x) => a + x[1], 0), 600);
+  assert.equal(m.reduce((a, x) => a + x[2], 0), 1200);
+  c.ws.close(); await s.close();
+});
+
+test('garbage from an authed socket never closes it or reaches the sink', async () => {
+  const { sink, s, login } = await inputRig();
+  const c = await login();
+  for (const m of ['{', '[]', 'null', '{"type":"in"}', '{"type":"in","k":"move","dx":"1","dy":2}', '{"type":"in","k":"move","dx":null,"dy":2}', '{"type":"in","k":"move","dx":{"a":1},"dy":2}', '{"type":"in","k":"btn","b":"left","down":"yes"}', '{"type":"in","k":"btn","b":{},"down":true}', JSON.stringify({ type: 'in', k: 'move', dx: 1, dy: 1, pad: 'x'.repeat(5000) }) ]) c.ws.send(m);
+  c.ws.send(Buffer.from([1, 2, 3]));
+  c.ws.send('{"type":"in","k":"move","dx":1e999,"dy":1}');
+  c.ws.send('{"type":"in","k":"move","dx":99999999,"dy":-99999999}');
+  await wait(150);
+  assert.equal(c.ws.readyState, WebSocket.OPEN);
+  for (const l of sink.log as any[][]) {
+    if (l[0] === 'move') { assert.ok(Number.isInteger(l[1]) && Math.abs(l[1]) <= 1000 && Math.abs(l[2]) <= 1000); }
+    else assert.fail('unexpected sink call ' + JSON.stringify(l));
+  }
+  assert.ok(c.msgs.some((m) => m.type === 'stats')); // still served
+  c.ws.close(); await s.close();
+});
+
+test('typed text arrives complete and in order while 2000 moves stream', async () => {
+  let t2 = 0;
+  const r = await inputRig(() => (t2 += 4)); // 250 per second
+  const c = await r.login();
+  const words = Array.from({ length: 40 }, (_, i) => `w${i}-مرحبا😀`);
+  let id = 1;
+  for (let i = 0; i < 2000; i++) {
+    c.ws.send(JSON.stringify({ type: 'in', k: 'move', dx: 1, dy: 1 }));
+    if (i % 50 === 0 && i / 50 < words.length) cmd(c, id++, 'input.text', { text: words[i / 50] });
+  }
+  await wait(500);
+  assert.deepEqual(calls(r.sink, 'text').map((x) => x[1]), words);
+  assert.equal(c.msgs.filter((m) => m.type === 'result' && m.ok).length, words.length);
+  assert.equal(calls(r.sink, 'move').reduce((a, x) => a + x[1], 0), 2000);
+  c.ws.close(); await r.s.close();
+});
+
+test('last phone leaving releases; one of two leaving does not', async () => {
+  const { sink, s, login } = await inputRig();
+  const a = await login(), b = await login();
+  a.ws.send(JSON.stringify({ type: 'in', k: 'btn', b: 'left', down: true }));
+  await wait(50);
+  a.ws.close(); await a.closed; await wait(50);
+  assert.equal(calls(sink, 'releaseAll').length, 0);
+  b.ws.close(); await b.closed; await wait(50);
+  assert.equal(calls(sink, 'releaseAll').length, 1);
+  assert.deepEqual(calls(sink, 'button')[0].slice(1), ['left', true]);
+  await s.close();
+});
+
+test('an unauthorised socket closing does not release', async () => {
+  const { sink, s } = await inputRig();
+  const c = await open(s.port);
+  c.ws.close(); await c.closed; await wait(50);
+  assert.equal(calls(sink, 'releaseAll').length, 0);
+  await s.close();
+});
+
+test('flood cap drops excess in messages but never input.text', async () => {
+  const { sink, s, login } = await inputRig(() => 5_000); // frozen clock: one second
+  const c = await login();
+  for (let i = 0; i < 400; i++) c.ws.send(JSON.stringify({ type: 'in', k: 'move', dx: 1, dy: 0 }));
+  for (let i = 0; i < 5; i++) cmd(c, i + 1, 'input.text', { text: 'ok' + i });
+  await wait(300);
+  assert.equal(calls(sink, 'move').length, 300);
+  assert.deepEqual(calls(sink, 'text').map((x) => x[1]), ['ok0', 'ok1', 'ok2', 'ok3', 'ok4']);
+  c.ws.close(); await s.close();
+});
+
+test('input commands without a hub reply with the not-available message', async () => {
+  const s = await startServer({ ...opts, helloTimeoutMs: 2000 });
+  const c = await open(s.port);
+  c.ws.send(JSON.stringify({ type: 'hello', token: 'secret' })); await wait(50);
+  cmd(c, 1, 'input.release'); c.ws.send(JSON.stringify({ type: 'in', k: 'move', dx: 1, dy: 1 }));
+  await wait(100);
+  assert.equal(c.msgs.find((m) => m.type === 'result').error, "Remote input isn't available on this laptop.");
+  assert.equal(c.ws.readyState, WebSocket.OPEN);
+  c.ws.close(); await s.close();
+});
+
+test('loggingSink appends one JSON line per call and survives an unwritable file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dashy-in-'));
+  const f = join(dir, 'log.jsonl');
+  const sink = loggingSink(fakeInputSink(), f);
+  sink.move(1, 2); sink.scroll(0, -3); sink.button('left', true);
+  await sink.key('a', ['ctrl']); await sink.text('hi'); await sink.releaseAll();
+  assert.deepEqual(readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l)), [['move', 1, 2], ['scroll', 0, -3], ['button', 'left', true], ['key', 'a', ['ctrl']], ['text', 'hi'], ['releaseAll']]);
+  rmSync(dir, { recursive: true });
+  const bad = loggingSink(fakeInputSink(), join(dir, 'nope', 'x.log'));
+  bad.move(1, 1); await bad.releaseAll(); // no throw
+});

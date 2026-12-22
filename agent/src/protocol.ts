@@ -42,7 +42,8 @@ export type ControlsState = { volume: number; muted: boolean; brightness: number
 
 export type ClientMsg =
   | { type: 'hello'; token: string }
-  | { type: 'cmd'; id: number; cmd: Cmd; args?: CmdArgs };
+  | { type: 'cmd'; id: number; cmd: Cmd; args?: CmdArgs }
+  | InMsg;
 export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number;
   shuffle?: boolean | null; repeat?: 'off' | 'track' | 'list' | null; // null = this player can't do it
   app?: string; sessions?: { app: string; playing: boolean }[] }; // which program is playing, and every program that has media controls // seconds
@@ -69,6 +70,11 @@ export function parseClientMsg(raw: string, maxLen = 4096): ClientMsg | null {
     const m = JSON.parse(raw);
     if (!m || typeof m !== 'object') return null;
     if (m.type === 'hello' && typeof m.token === 'string') return { type: 'hello', token: m.token };
+    if (m.type === 'in') { // shape only: the input hub validates and clamps the values
+      if ((m.k === 'move' || m.k === 'scroll') && 'dx' in m && 'dy' in m) return { type: 'in', k: m.k, dx: m.dx, dy: m.dy };
+      if (m.k === 'btn' && (m.b === 'left' || m.b === 'right') && typeof m.down === 'boolean') return { type: 'in', k: 'btn', b: m.b, down: m.down };
+      return null;
+    }
     if (m.type === 'cmd' && Number.isInteger(m.id) && (CMDS as readonly string[]).includes(m.cmd)) {
       // args are validated by the dispatcher so a bad level gets an error reply, not silence
       return { type: 'cmd', id: m.id, cmd: m.cmd, args: m.args && typeof m.args === 'object' ? m.args : undefined };

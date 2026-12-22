@@ -21,6 +21,7 @@ import { createYouTube } from './youtube.ts';
 import { createTasks, fakeTaskSource } from './tasks.ts';
 import { createApps, fakeAppSource } from './apps.ts';
 import { createMixer, fakeMixerSource } from './mixer.ts';
+import { createInput, fakeInputSink, loggingSink } from './input.ts';
 import { createPower, fakePowerSource } from './power.ts';
 import { windowsAppSource } from './windowsApps.ts';
 import type { ServerMsg } from './protocol.ts';
@@ -57,10 +58,13 @@ const tasks = createTasks({ source: win ? win.tasks : fakeTaskSource() });
 const apps = createApps({ source: win ? windowsAppSource() : fakeAppSource() });
 const mixer = createMixer({ source: win ? win.mixer : fakeMixerSource() });
 const power = createPower({ source: win ? win.power : fakePowerSource() });
+const inputWin = (win as { input?: import('./input.ts').InputSink } | null)?.input; // the Windows sink arrives with the input helper
+const fakeSink = fakeInputSink();
+const input = createInput({ sink: inputWin ?? (process.env.FAKE && process.env.DASHY_FAKE_INPUT_LOG ? loggingSink(fakeSink, process.env.DASHY_FAKE_INPUT_LOG) : fakeSink) });
 process.on('exit', () => power.close());
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
 server = await startServer({
-  port, token, info,
+  port, token, info, input,
   getStats: process.env.FAKE ? undefined : createCollector(),
   clipboard: win ? win.clipboard : fakeClip.source,
   clipFiles: win ? nodeClipFiles(CLIP_DIR) : fakeClip.files, // the server empties it at start
@@ -71,6 +75,7 @@ server = await startServer({
     apps,
     mixer,
     power,
+    input,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async (t) => fakeLyrics(t),

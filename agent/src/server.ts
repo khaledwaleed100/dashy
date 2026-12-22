@@ -2,11 +2,12 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { fakeStats } from './fakeStats.ts';
 import { createClipboardHub, memoryClipFiles, noClipboard, type ClipboardHub, type ClipFiles, type ClipSource } from './clipboard.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
+import type { InputHub } from './input.ts';
 import { createLyricsFetcher } from './lyrics.ts';
 import { createMediaHub, noMedia, type MediaSource } from './mediaHub.ts';
 import { parseClientMsg, type Cmd, type CmdArgs, type Lyrics, type NowPlaying, type ServerMsg, type Stats } from './protocol.ts';
 
-export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown> };
+export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub };
 
 const SLOW_COMMANDS = new Set<Cmd>(['pc.boost']); // trimming every app's memory takes many seconds on a real laptop
 // Commands with their own limit. Each is shorter than what the phone waits (setBrowser 15 s, signin 20 s, clip.get 30 s), so the laptop's own message always arrives first.
@@ -25,7 +26,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     const hub = createMediaHub({ source: media, lyrics, emit: (m) => authed.forEach((ws) => send(ws, m)) });
     const clipFiles = o.clipFiles ?? memoryClipFiles().files; // picture files; in memory unless the laptop provides a temp folder
     const clip = createClipboardHub({ source: clipboard, files: clipFiles, emit: (m) => authed.forEach((ws) => send(ws, m)), readTimeoutMs: o.clipReadTimeoutMs, log: (m) => console.warn(`[${new Date().toLocaleTimeString()}] ${m}`) });
-    const dispatch = o.dispatchFor ? o.dispatchFor(clip) : (o.dispatch ?? createDispatcher(fakeControls(), { clipboard: clip }));
+    const dispatch = o.dispatchFor ? o.dispatchFor(clip) : (o.dispatch ?? createDispatcher(fakeControls(), { clipboard: clip, input: o.input }));
     let clipBusy = false;
     const clipTick = setInterval(async () => {
       if (clipBusy || authed.size === 0) return;
@@ -58,10 +59,15 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     wss.on('connection', (ws) => {
       const timer = setTimeout(() => ws.close(1008, 'hello timeout'), helloTimeoutMs);
       ws.on('error', () => ws.terminate());
-      ws.on('close', () => { clearTimeout(timer); authed.delete(ws); });
+      ws.on('close', () => {
+        clearTimeout(timer);
+        const was = authed.delete(ws);
+        if (was && authed.size === 0) o.input?.release().catch(() => {}); // the last phone left: nothing may stay held down
+      });
       ws.on('message', async (data, isBinary) => {
         const msg = isBinary ? null : parseClientMsg(data.toString(), authed.has(ws) ? MAX_AUTHED_MESSAGE : 4096);
         if (authed.has(ws)) {
+          if (msg?.type === 'in') { try { o.input?.fast(msg, ws); } catch { /* a bad move never hurts the connection */ } return; }
           if (msg?.type !== 'cmd') return;
           try {
             const result = await Promise.race([

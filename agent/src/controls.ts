@@ -8,6 +8,7 @@ import type { InputHub } from './input.ts';
 import type { FilesHub } from './files.ts';
 import type { ScreenHub } from './screen.ts';
 import type { History } from './history.ts';
+import type { Alerts } from './alerts.ts';
 import type { YouTube } from './youtube.ts';
 import { isBrowserId } from './browsers.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
@@ -50,8 +51,9 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub; history?: Pick<History, 'get'> } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub; history?: Pick<History, 'get'>; alerts?: Pick<Alerts, 'get' | 'set' | 'test' | 'ownPowerAction'> } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history, alerts } = opts;
+  const alertHub = () => { if (!alerts) throw new Error('Alerts are not available on this laptop.'); return alerts; };
   const historyHub = () => { if (!history) throw new Error('History is not available on this laptop.'); return history; };
   const screenHub = () => { if (!screen) throw new Error('Screen peek is not available on this laptop.'); return screen; };
   const fileHub = () => { if (!files) throw new Error('Files are not available on this laptop.'); return files; };
@@ -95,8 +97,8 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'media.shuffle': return c.media('shuffle');
       case 'media.repeat': return c.media('repeat');
       case 'gpu.reset': return guarded('gpu', () => c.gpuReset());
-      case 'pc.sleep': return guarded('sleep', () => c.sleep());
-      case 'pc.shutdown': return guarded('shutdown', () => c.shutdown());
+      case 'pc.sleep': return guarded('sleep', () => { alerts?.ownPowerAction(); return c.sleep(); });
+      case 'pc.shutdown': return guarded('shutdown', () => { alerts?.ownPowerAction(); return c.shutdown(); });
       case 'pc.cancelShutdown': return c.cancelShutdown();
       case 'pc.boost': return c.boost();
       case 'pc.lock': return c.lock();
@@ -151,6 +153,9 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
         if (n !== 1 && n !== 6 && n !== 24) throw new Error('Pick 1, 6 or 24 hours.');
         return h.get(n);
       }
+      case 'alerts.get': return alertHub().get();
+      case 'alerts.set': return alertHub().set(args?.alerts);
+      case 'alerts.test': return alertHub().test();
       case 'power.get': return powHub().get();
       case 'power.keepAwake': {
         const h = powHub(), { on, minutes, screen } = args ?? {};

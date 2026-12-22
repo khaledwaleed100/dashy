@@ -31,6 +31,7 @@ import { windowsScreenSource } from './windowsScreen.ts';
 import { nodeFileStore } from './nodeFileStore.ts';
 import { createHistory, fileHistoryStore } from './history.ts';
 import { createRecorder } from './recorder.ts';
+import { createAlerts } from './alerts.ts';
 import { fakeHistory, fakeStats } from './fakeStats.ts';
 import type { ServerMsg } from './protocol.ts';
 
@@ -83,6 +84,11 @@ const collector = createCollector();
 const history = createHistory(process.env.FAKE
   ? { now: Date.now, load: () => ({ points: fakeHistory() }) }
   : { now: Date.now, ...fileHistoryStore(join(agentDir, 'history.json')) });
+const topProgram = process.env.FAKE ? async () => 'chrome' : collector.topProgram;
+const alerts = createAlerts({
+  settings: config.alerts, name: info.name, startId: Date.now(), topProgram,
+  saveSettings: (s) => { const was = config.alerts; config.alerts = s; try { saveConfig(agentDir, config); } catch (e) { config.alerts = was; throw e; } },
+});
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
 server = await startServer({
   port, token, info, input,
@@ -100,6 +106,7 @@ server = await startServer({
     files,
     screen,
     history,
+    alerts,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async (t) => fakeLyrics(t),
@@ -112,10 +119,11 @@ const recorder = createRecorder({
     const s = fakeStats();
     return { t: s.ts, cpu: s.cpu.load, cpuTemp: s.cpu.temp, gpu: s.gpu!.load, gpuTemp: s.gpu!.temp, ram: Math.round((s.ram.used / s.ram.total) * 100), battery: { percent: s.battery!.percent, plugged: true } };
   } : collector.light,
-  topProgram: process.env.FAKE ? async () => 'chrome' : collector.topProgram,
+  topProgram,
   phones: () => server.phones(),
 });
 recorder.onReading((r, top) => history.add(r, top));
+recorder.onReading((r, top) => alerts.reading(r, top));
 recorder.start();
 saveHistory = () => history.flush();
 setInterval(() => void history.flush(), 600_000).unref();

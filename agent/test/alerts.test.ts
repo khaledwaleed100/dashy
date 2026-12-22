@@ -1,0 +1,448 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createAlerts, readAlertSettings } from '../src/alerts.ts';
+import { createDispatcher, fakeControls } from '../src/controls.ts';
+import { parseClientMsg, type Alert, type AlertSettings } from '../src/protocol.ts';
+import type { Reading } from '../src/collect.ts';
+
+const S = 1000, MIN = 60_000, HOUR = 3_600_000;
+const START = Date.UTC(2026, 11, 22);
+const DEFAULTS: AlertSettings = { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: true, limit: 100 }, power: { on: true } };
+
+type R = { cpuT?: number | null; gpuT?: number | null; bat?: number | null; plugged?: boolean | null; top?: string | null };
+
+function rig(o: { settings?: unknown; save?: (s: AlertSettings) => void; top?: () => Promise<string | null> } = {}) {
+  let t = START;
+  const sent: Alert[] = [], saved: AlertSettings[] = [], timers = new Map<number, { fn: () => void; at: number }>();
+  let handle = 0, asked = 0;
+  const alerts = createAlerts({
+    settings: o.settings, name: 'BIGPC', startId: START, now: () => t,
+    saveSettings: o.save ?? ((s) => { saved.push(s); }),
+    topProgram: () => { asked++; return o.top ? o.top() : Promise.resolve(null); },
+    setTimer: (fn, ms) => { timers.set(++handle, { fn, at: t + ms }); return handle; },
+    clearTimer: (h) => { timers.delete(h as number); },
+  });
+  alerts.onAlert((a) => sent.push(a));
+  const settle = () => new Promise<void>((r) => setImmediate(r));
+  const pass = async (ms: number) => {
+    await settle();
+    t += ms;
+    for (const [k, v] of [...timers]) if (v.at <= t) { timers.delete(k); v.fn(); }
+    await settle();
+  };
+  // one reading at the current time
+  const read = async (r: R = {}) => {
+    const bat = r.bat === undefined ? 50 : r.bat;
+    alerts.reading({
+      t, cpu: 10, cpuTemp: r.cpuT === undefined ? 50 : r.cpuT, gpu: 0, gpuTemp: r.gpuT === undefined ? 50 : r.gpuT, ram: 30,
+      battery: bat === null ? null : { percent: bat, plugged: r.plugged === undefined ? true : r.plugged },
+    } satisfies Reading, r.top ?? null);
+    await settle();
+  };
+  // n readings, `every` ms apart, the first one after `every`
+  const run = async (n: number, r: R = {}, every = 15 * S) => { for (let i = 0; i < n; i++) { await pass(every); await read(r); } };
+  return {
+    alerts, sent, saved, read, run, pass,
+    set now(v: number) { t = v; }, get now() { return t; }, get asked() { return asked; },
+    texts: () => sent.map((a) => a.text || a.title), kinds: () => sent.map((a) => a.kind),
+  };
+}
+
+test('hot: fires after 30 s at or over the limit, with the exact wording', async () => {
+  const h = rig();
+  await h.read({ cpuT: 90, top: 'Blender' });
+  await h.run(1, { cpuT: 94 });
+  assert.equal(h.sent.length, 0);
+  await h.run(1, { cpuT: 93.6 });
+  assert.deepEqual(h.sent, [{ id: START + 1, at: START + 30 * S, kind: 'hot', title: 'Laptop is hot', text: 'Processor at 94 °C. Busiest: Blender.' }]);
+});
+
+test('hot: the graphics card alone, without a program name', async () => {
+  const h = rig();
+  await h.run(3, { gpuT: 91 });
+  assert.deepEqual(h.texts(), ['Graphics card at 91 °C.']);
+  assert.equal(h.asked, 1);
+});
+
+test('hot: names the hotter of the two; each keeps its own streak', async () => {
+  const h = rig();
+  await h.run(3, { cpuT: 92, gpuT: 95 });
+  assert.deepEqual(h.texts(), ['Graphics card at 95 °C.']);
+  const g = rig();
+  await g.run(1, { cpuT: 95, gpuT: 50 });
+  await g.run(1, { cpuT: 50, gpuT: 95 });
+  await g.run(1, { cpuT: 95, gpuT: 50 });
+  await g.run(1, { cpuT: 50, gpuT: 95 });
+  assert.equal(g.sent.length, 0);
+});
+
+test('hot: one hot reading, or a cool one inside the 30 s, does not fire', async () => {
+  const h = rig();
+  await h.run(1, { cpuT: 99 });
+  await h.run(10);
+  await h.run(2, { cpuT: 99 });
+  await h.run(1, { cpuT: 89 });
+  await h.run(2, { cpuT: 99 });
+  assert.equal(h.sent.length, 0);
+});
+
+test('hot: two readings 30 s apart are enough; long gaps and null reset the streak', async () => {
+  const slow = rig();
+  await slow.run(2, { cpuT: 95, plugged: false, gpuT: null }, 30 * S);
+  assert.deepEqual(slow.kinds(), ['hot']);
+  const gap = rig();
+  await gap.run(1, { cpuT: 95 });
+  await gap.run(3, { cpuT: 95 }, 3 * HOUR);
+  await gap.run(3, { cpuT: 95 }, 46 * S);
+  assert.equal(gap.sent.length, 0);
+  const slowGap = rig();
+  await slowGap.run(3, { cpuT: 95, plugged: false }, 91 * S);
+  assert.equal(slowGap.sent.length, 0);
+  await slowGap.run(1, { cpuT: 95, plugged: false }, 90 * S);
+  assert.equal(slowGap.sent.length, 1);
+  const nul = rig();
+  await nul.run(2, { cpuT: 95 });
+  await nul.run(1, { cpuT: null });
+  await nul.run(2, { cpuT: 95 });
+  assert.equal(nul.sent.length, 0);
+  await nul.run(1, { cpuT: 95 });
+  assert.equal(nul.sent.length, 1);
+  const back = rig();
+  await back.run(2, { cpuT: 95 });
+  back.now = back.now - HOUR; // the clock jumps back
+  await back.run(2, { cpuT: 95 });
+  assert.equal(back.sent.length, 0);
+});
+
+test('hot: an 89/91 wobble for an hour gives one alert; so does staying hot', async () => {
+  const h = rig();
+  await h.run(3, { cpuT: 91 });
+  for (let i = 0; i < 60; i++) { await h.run(1, { cpuT: 89 }); await h.run(3, { cpuT: 91 }); }
+  await h.run(240, { cpuT: 95 });
+  assert.deepEqual(h.kinds(), ['hot']);
+});
+
+test('hot: ready again 5 degrees below, but not twice in 10 minutes', async () => {
+  const h = rig();
+  await h.run(3, { cpuT: 91 });
+  await h.run(1, { cpuT: 86 });
+  await h.run(40, { cpuT: 91 });
+  assert.equal(h.sent.length, 1);
+  await h.run(1, { cpuT: 85 });
+  await h.run(3, { cpuT: 91 });
+  assert.equal(h.sent.length, 2);
+  await h.run(1, { cpuT: 85 });
+  await h.run(10, { cpuT: 91, bat: 10, plugged: false }); // hot is held back, battery low is not
+  assert.deepEqual(h.kinds(), ['hot', 'hot', 'low']);
+  await h.run(40, { cpuT: 91, bat: 10, plugged: false });
+  assert.deepEqual(h.kinds(), ['hot', 'hot', 'low', 'hot']);
+});
+
+test('hot: asks for the busiest program when the last name is over 2 minutes old', async () => {
+  const h = rig({ top: () => Promise.resolve('Game') });
+  await h.read({ top: 'Old' });
+  await h.run(9);
+  await h.run(3, { cpuT: 95 });
+  assert.equal(h.asked, 1);
+  assert.deepEqual(h.texts(), ['Processor at 95 °C. Busiest: Game.']);
+});
+
+test('hot: a slow busiest program is waited for 6 s at most and holds nothing else up', async () => {
+  const h = rig({ top: () => new Promise(() => {}) });
+  await h.run(3, { cpuT: 95 });
+  assert.equal(h.sent.length, 0);
+  h.alerts.event('sleep');
+  assert.deepEqual(h.kinds(), ['sleep']);
+  await h.pass(5 * S);
+  await h.run(1, { cpuT: 95 }, 0);
+  assert.equal(h.sent.length, 1);
+  await h.pass(1 * S);
+  assert.deepEqual(h.texts(), ['Laptop is going to sleep.', 'Processor at 95 °C.']);
+  assert.ok(h.sent[1].id > h.sent[0].id);
+  assert.equal(h.asked, 1);
+  const bad = rig({ top: () => Promise.reject(new Error('no list')) });
+  await bad.run(3, { cpuT: 95 });
+  assert.deepEqual(bad.texts(), ['Processor at 95 °C.']);
+});
+
+test('low: fires at the limit unplugged, also on the first reading; ready when plugged in or 5% above', async () => {
+  const h = rig();
+  await h.read({ bat: 18, plugged: false });
+  assert.deepEqual(h.sent.map((a) => [a.title, a.text]), [['Laptop battery low', '18% left.']]);
+  await h.run(80, { bat: 17, plugged: false });
+  await h.run(4, { bat: 24, plugged: false });
+  await h.run(4, { bat: 19, plugged: false });
+  assert.equal(h.sent.length, 1);
+  await h.run(1, { bat: 25, plugged: false });
+  await h.run(1, { bat: 20, plugged: false });
+  assert.equal(h.sent.length, 2);
+  await h.run(50, { bat: 15, plugged: true });
+  assert.equal(h.sent.length, 2);
+  await h.run(1, { bat: 15, plugged: false });
+  assert.equal(h.sent.length, 3);
+});
+
+test('low: not while plugged in or above the limit', async () => {
+  const h = rig();
+  await h.run(4, { bat: 3, plugged: true });
+  await h.run(4, { bat: 21, plugged: false });
+  assert.equal(h.sent.length, 0);
+});
+
+test('charged: silent when already full at the start; ready when unplugged or 5% below', async () => {
+  const h = rig();
+  await h.run(20, { bat: 100 });
+  assert.equal(h.sent.length, 0);
+  await h.run(1, { bat: 96 });
+  await h.run(1, { bat: 100 });
+  assert.equal(h.sent.length, 0);
+  await h.run(1, { bat: 95 });
+  await h.run(1, { bat: 100 });
+  assert.deepEqual(h.sent.map((a) => [a.title, a.text]), [['Laptop charged', '100%.']]);
+  await h.run(1, { bat: 100, plugged: false });
+  await h.run(1, { bat: 100 });
+  assert.equal(h.sent.length, 1); // 10-minute rule
+  await h.run(45, { bat: 100 });
+  assert.equal(h.sent.length, 2);
+});
+
+test('battery: unknown plugged state and no battery fire nothing and re-arm nothing', async () => {
+  const h = rig();
+  await h.run(4, { bat: 5, plugged: null });
+  await h.run(4, { bat: 100, plugged: null });
+  await h.run(4, { bat: null });
+  assert.equal(h.sent.length, 0);
+  await h.run(1, { bat: 100 }); // the first reading that can be told: already full
+  assert.equal(h.sent.length, 0);
+  await h.run(1, { bat: 10, plugged: false });
+  await h.run(50, { bat: 50, plugged: null });
+  await h.run(1, { bat: null });
+  await h.run(1, { bat: 10, plugged: false });
+  assert.deepEqual(h.kinds(), ['low']);
+});
+
+test('limits: a changed limit is judged from fresh', async () => {
+  const h = rig();
+  await h.read({ bat: 85 });
+  h.alerts.set({ charged: { limit: 80 } });
+  await h.run(4, { bat: 85 });
+  assert.equal(h.sent.length, 0);
+  h.alerts.set({ low: { limit: 50 } });
+  await h.run(1, { bat: 45, plugged: false });
+  assert.deepEqual(h.kinds(), ['low']);
+  h.alerts.set({ low: { limit: 48 } }); // straight after: the 10-minute rule starts afresh too
+  await h.run(1, { bat: 45, plugged: false });
+  assert.deepEqual(h.kinds(), ['low', 'low']);
+  h.alerts.set({ low: { limit: 48 } }); // unchanged: nothing is re-armed
+  await h.run(50, { bat: 45, plugged: false });
+  assert.equal(h.sent.length, 2);
+});
+
+test('off: nothing fires; off and on re-arms', async () => {
+  const h = rig({ settings: { hot: { on: false, limit: 90 }, power: { on: false } } });
+  await h.run(4, { cpuT: 99 });
+  h.alerts.event('sleep');
+  h.alerts.event('shutdown');
+  assert.equal(h.sent.length, 0);
+  h.alerts.set({ hot: { on: true } });
+  await h.run(3, { cpuT: 99 });
+  assert.deepEqual(h.kinds(), ['hot']);
+  h.alerts.set({ hot: { on: false } });
+  h.alerts.set({ hot: { on: true } });
+  await h.run(3, { cpuT: 99 });
+  assert.deepEqual(h.kinds(), ['hot', 'hot']);
+});
+
+test('sleep and shutdown: wording, 30 s twins, 10 minutes, and resume', async () => {
+  const h = rig();
+  h.alerts.event('sleep');
+  h.alerts.event('shutdown');
+  assert.deepEqual(h.sent.map((a) => [a.kind, a.title, a.text]), [['sleep', 'Laptop is going to sleep.', ''], ['shutdown', 'Laptop is shutting down.', '']]);
+  await h.pass(5 * MIN);
+  h.alerts.event('sleep');
+  assert.equal(h.sent.length, 2);
+  h.alerts.event('resume');
+  h.alerts.event('sleep');
+  assert.equal(h.sent.length, 3);
+  await h.pass(29 * S);
+  h.alerts.event('resume');
+  h.alerts.event('sleep');
+  assert.equal(h.sent.length, 3);
+  await h.pass(1 * S);
+  h.alerts.event('resume');
+  h.alerts.event('sleep');
+  h.alerts.event('shutdown');
+  assert.equal(h.sent.length, 5);
+  await h.pass(10 * MIN);
+  h.alerts.event('sleep');
+  assert.equal(h.sent.length, 6);
+});
+
+test('resume clears the hot streak', async () => {
+  const h = rig();
+  await h.run(2, { cpuT: 95 });
+  h.alerts.event('resume');
+  await h.run(2, { cpuT: 95 });
+  assert.equal(h.sent.length, 0);
+  await h.run(1, { cpuT: 95 });
+  assert.equal(h.sent.length, 1);
+});
+
+test('a sleep or shutdown started from Dashy is not announced for 60 s', async () => {
+  const h = rig();
+  h.alerts.ownPowerAction();
+  await h.pass(59 * S);
+  h.alerts.event('sleep');
+  h.alerts.event('shutdown');
+  assert.equal(h.sent.length, 0);
+  await h.pass(1 * S);
+  h.alerts.event('sleep');
+  assert.equal(h.sent.length, 1);
+});
+
+test('test alert: always sent, once per 5 s at most', async () => {
+  const h = rig({ settings: { hot: { on: false }, low: { on: false }, charged: { on: false }, power: { on: false } } });
+  h.alerts.test();
+  await h.pass(4999);
+  h.alerts.test();
+  await h.pass(1);
+  h.alerts.test();
+  assert.deepEqual(h.sent.map((a) => [a.kind, a.title, a.text]), Array(2).fill(['test', 'Test alert', 'Alerts from BIGPC reach this phone.']));
+});
+
+test('missed: higher numbers from the last 10 minutes, at most 20; numbers rise across restarts', async () => {
+  const h = rig();
+  h.alerts.test();
+  await h.pass(5 * MIN);
+  h.alerts.test();
+  const [a, b] = h.sent;
+  assert.deepEqual(h.alerts.missed(0), [a, b]);
+  assert.deepEqual(h.alerts.missed(a.id), [b]);
+  assert.deepEqual(h.alerts.missed(b.id), []);
+  await h.pass(5 * MIN);
+  assert.deepEqual(h.alerts.missed(0), [b]);
+  await h.pass(5 * MIN);
+  assert.deepEqual(h.alerts.missed(0), []);
+  for (let i = 0; i < 25; i++) { await h.pass(5 * S); h.alerts.test(); }
+  assert.deepEqual(h.alerts.missed(0), h.sent.slice(-20));
+  const next = createAlerts({ now: () => START + HOUR, startId: START + HOUR, name: 'x', saveSettings: () => {} });
+  const after: Alert[] = [];
+  next.onAlert((x) => after.push(x));
+  next.test();
+  assert.ok(after[0].id > h.sent.at(-1)!.id);
+});
+
+test('a listener that throws does not stop the others', async () => {
+  const h = rig();
+  const got: string[] = [];
+  h.alerts.onAlert(() => { throw new Error('gone'); });
+  h.alerts.onAlert((a) => got.push(a.kind));
+  h.alerts.test();
+  assert.deepEqual(got, ['test']);
+});
+
+test('get: settings and which temperatures were readable in the last 2 minutes', async () => {
+  const h = rig();
+  assert.deepEqual(h.alerts.get(), { settings: DEFAULTS, temps: false, cpuTemp: false, gpuTemp: false });
+  await h.read({ cpuT: 50, gpuT: null });
+  assert.deepEqual(h.alerts.get(), { settings: DEFAULTS, temps: true, cpuTemp: true, gpuTemp: false });
+  await h.run(1, { cpuT: null, gpuT: 40 });
+  assert.deepEqual([h.alerts.get().cpuTemp, h.alerts.get().gpuTemp], [true, true]);
+  await h.pass(2 * MIN);
+  assert.deepEqual([h.alerts.get().cpuTemp, h.alerts.get().gpuTemp], [false, true]);
+  await h.pass(1);
+  assert.equal(h.alerts.get().temps, false);
+});
+
+test('settings: a good patch is saved and returned', () => {
+  const h = rig();
+  const next = h.alerts.set({ hot: { limit: 105 }, low: { on: false, limit: 5 }, charged: { limit: 60 }, power: { on: false }, extra: 1 });
+  const want = { hot: { on: true, limit: 105 }, low: { on: false, limit: 5 }, charged: { on: true, limit: 60 }, power: { on: false } };
+  assert.deepEqual(next, want);
+  assert.deepEqual(h.saved, [want]);
+  assert.deepEqual(h.alerts.get().settings, want);
+  next.hot.limit = 1; h.alerts.get().settings.low.limit = 1; // copies
+  assert.deepEqual(h.alerts.get().settings, want);
+});
+
+test('settings: hostile patches are refused or ignored', () => {
+  const h = rig();
+  const bad: unknown[] = [undefined, null, 1, 'x', [], { hot: null }, { hot: 90 }, { hot: [] }, { hot: { on: 'yes' } }, { hot: { on: 1 } }, { power: { on: null } },
+    { hot: { limit: 69 } }, { hot: { limit: 106 } }, { hot: { limit: '90' } }, { hot: { limit: 90.5 } }, { hot: { limit: NaN } }, { hot: { limit: Infinity } },
+    { low: { limit: 4 } }, { low: { limit: 51 } }, { charged: { limit: 59 } }, { charged: { limit: 101 } },
+    { low: { limit: 30 }, charged: { limit: 101 } }];
+  for (const p of bad) assert.throws(() => h.alerts.set(p), { message: "That limit isn't allowed." }, JSON.stringify(p));
+  const ignored = [{}, { nothing: { on: false } }, JSON.parse('{"__proto__":{"hot":{"on":false}}}'), JSON.parse('{"hot":{"__proto__":{"limit":1}}}'), { constructor: 1 }, { power: { limit: 3 } }];
+  for (const p of ignored) h.alerts.set(p);
+  assert.deepEqual(h.alerts.get().settings, DEFAULTS);
+  assert.equal(({} as Record<string, unknown>).on, undefined);
+});
+
+test('settings: a failed save keeps the old values', async () => {
+  const h = rig({ save: () => { throw new Error('disk full'); } });
+  assert.throws(() => h.alerts.set({ hot: { on: false, limit: 70 } }), { message: "Couldn't save the alert settings." });
+  assert.deepEqual(h.alerts.get().settings, DEFAULTS);
+  await h.run(3, { cpuT: 80 });
+  assert.equal(h.sent.length, 0);
+});
+
+test('settings: a damaged block falls back to defaults, value by value', () => {
+  for (const v of [undefined, null, 'x', 5, []]) assert.deepEqual(readAlertSettings(v), DEFAULTS);
+  assert.deepEqual(readAlertSettings({ hot: { on: false, limit: 500 }, low: 'no', charged: { on: 'x', limit: 80 } }),
+    { ...DEFAULTS, hot: { on: false, limit: 90 }, charged: { on: true, limit: 80 } });
+});
+
+test('commands: alerts.get, alerts.set, alerts.test; Dashy sleep and shutdown are its own', async () => {
+  for (const cmd of ['alerts.get', 'alerts.set', 'alerts.test']) assert.ok(parseClientMsg(JSON.stringify({ type: 'cmd', id: 1, cmd })));
+  const h = rig();
+  const d = createDispatcher(fakeControls(), { alerts: h.alerts });
+  assert.deepEqual(await d('alerts.get'), h.alerts.get());
+  assert.equal(((await d('alerts.set', { alerts: { hot: { limit: 80 } } })) as AlertSettings).hot.limit, 80);
+  await assert.rejects(d('alerts.set', {}), { message: "That limit isn't allowed." });
+  await d('alerts.test');
+  assert.deepEqual(h.kinds(), ['test']);
+  await d('pc.sleep');
+  h.alerts.event('sleep');
+  await h.pass(MIN);
+  await d('pc.shutdown');
+  h.alerts.event('shutdown');
+  assert.deepEqual(h.kinds(), ['test']);
+  await assert.rejects(createDispatcher(fakeControls())('alerts.get'), { message: 'Alerts are not available on this laptop.' });
+});
+
+test('a whole day of readings gives exactly these alerts', async () => {
+  const h = rig();
+  // One reading every 15 s. Times are minutes after midnight.
+  const day = (m: number): R => {
+    const r: R = { cpuT: 55, gpuT: 45, bat: 100, plugged: true, top: null };
+    if (m >= 60 && m < 120) { r.plugged = false; r.bat = 100 - Math.floor(m - 60); }             // unplugged, 100 -> 41
+    if (m >= 120 && m < 150) { r.plugged = false; r.bat = 40 - Math.floor(m - 120); }            // 40 -> 11
+    if (m >= 150 && m < 240) { r.bat = Math.min(100, 11 + Math.floor(m - 150) * 2); }            // charging, full at 195
+    if (m >= 300 && m < 330) { r.cpuT = m < 301 || m % 1 < 0.5 ? 91 : 89; r.top = 'Blender'; }              // hot for a minute, then 91/89
+    if (m >= 400 && m < 460) { r.cpuT = 94; r.gpuT = 92; r.top = 'Blender'; }                    // an hour hot
+    if (m >= 600 && m < 602) { r.gpuT = 96; r.top = 'Game'; }
+    if (m >= 602 && m < 603) r.gpuT = null;
+    if (m >= 700 && m < 710) { r.bat = null; }
+    if (m >= 800 && m < 900) { r.plugged = null; r.bat = 8; }
+    return r;
+  };
+  for (let i = 0; i < 24 * 240; i++) {
+    const m = i / 4;
+    if (m >= 1000 && m < 1180) { if (i === 4000) h.alerts.event('sleep'); h.now = START + (i + 1) * 15 * S; continue; } // asleep 3 h
+    if (m === 1180) h.alerts.event('resume');
+    await h.read(m >= 1180 && m < 1181 ? { cpuT: 93, bat: 100 } : day(m));
+    await h.pass(15 * S);
+  }
+  h.alerts.event('shutdown');
+  const hm = (at: number) => new Date(at).toISOString().slice(11, 19);
+  assert.deepEqual(h.sent.map((a) => `${hm(a.at)} ${a.title} ${a.text}`.trimEnd()), [
+    '02:20:00 Laptop battery low 20% left.',
+    '03:15:00 Laptop charged 100%.',
+    '05:00:30 Laptop is hot Processor at 91 °C. Busiest: Blender.',
+    '06:40:30 Laptop is hot Processor at 94 °C. Busiest: Blender.',
+    '10:00:30 Laptop is hot Graphics card at 96 °C. Busiest: Game.',
+    '16:40:00 Laptop is going to sleep.',
+    '19:40:30 Laptop is hot Processor at 93 °C.',
+    '00:00:00 Laptop is shutting down.',
+  ]);
+});

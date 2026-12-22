@@ -36,3 +36,41 @@ test('config: unknown keys survive load and saveConfig', async () => {
   saveConfig(dir, c as never);
   assert.deepEqual((loadOrCreateConfig(dir) as Record<string, unknown>).future, { x: 1 });
 });
+
+test('config: a damaged alerts block falls back to defaults and keeps the token', async () => {
+  const { writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  for (const alerts of ['nonsense', null, { hot: { limit: 'x' } }]) {
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ token: 'b'.repeat(32), port: 9000, alerts }));
+    const c = loadOrCreateConfig(dir);
+    assert.equal(c.token, 'b'.repeat(32));
+    assert.equal(c.alerts?.hot.limit, 90);
+  }
+});
+
+test('config: saving alerts keeps everything else, and a failed write leaves the old file whole', async () => {
+  const { saveConfig } = await import('../src/config.ts');
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ token: 'c'.repeat(32), port: 9000, browser: 'edge', future: 1 }));
+  const c = loadOrCreateConfig(dir);
+  assert.equal(c.alerts, undefined);
+  const alerts = { hot: { on: false, limit: 80 }, low: { on: true, limit: 30 }, charged: { on: true, limit: 80 }, power: { on: true } };
+  saveConfig(dir, { ...c, alerts });
+  assert.deepEqual(loadOrCreateConfig(dir), { token: 'c'.repeat(32), port: 9000, browser: 'edge', future: 1, alerts });
+  assert.equal(existsSync(join(dir, 'config.json.tmp')), false);
+  const before = readFileSync(join(dir, 'config.json'), 'utf8');
+  mkdirSync(join(dir, 'config.json.tmp')); // the temporary file can't be written
+  assert.throws(() => saveConfig(dir, { ...c, port: 1 }));
+  assert.equal(readFileSync(join(dir, 'config.json'), 'utf8'), before);
+});
+
+test('config: saveConfig replaces the file rather than rewriting it', async () => {
+  const { saveConfig } = await import('../src/config.ts');
+  const { statSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  const c = loadOrCreateConfig(dir);
+  const before = statSync(join(dir, 'config.json')).ino;
+  saveConfig(dir, c);
+  assert.notEqual(statSync(join(dir, 'config.json')).ino, before);
+});

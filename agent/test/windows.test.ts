@@ -28,11 +28,21 @@ test('normaliseMixer: a bare object becomes a list, empty stays empty, null stay
   assert.equal(normaliseMixer(undefined), null);
 });
 
-import { composePowerState } from '../src/windows.ts';
+import { composePowerState, mixerSetResult, mixerMuteResult } from '../src/windows.ts';
 
-test('composePowerState: missing or null helper answers become safe values', () => {
-  assert.deepEqual(composePowerState({ holding: true, screen: true }, 'performance'), { holding: true, screen: true, mode: 'performance' });
-  assert.deepEqual(composePowerState(null, null), { holding: false, screen: false, mode: null });
-  assert.deepEqual(composePowerState(undefined, undefined), { holding: false, screen: false, mode: null });
-  assert.equal(composePowerState({ holding: false, screen: false }, 'nonsense').mode, null);
+test('composePowerState: one helper answer carries holding, screen and mode; missing or null parts become safe values', () => {
+  assert.deepEqual(composePowerState({ holding: true, screen: true, mode: 'performance' }), { holding: true, screen: true, mode: 'performance' });
+  assert.deepEqual(composePowerState(null), { holding: false, screen: false, mode: null });
+  assert.deepEqual(composePowerState(undefined), { holding: false, screen: false, mode: null });
+  assert.deepEqual(composePowerState({ holding: false, screen: true, mode: 'balanced' }), { holding: false, screen: false, mode: 'balanced' });
+  assert.equal(composePowerState({ holding: false, screen: false, mode: 'nonsense' }).mode, null);
+  assert.equal(composePowerState({ holding: true, screen: false, mode: null }).mode, null);
+});
+
+test('mixerSet / mixerMute results: only a real true is "set", only a real boolean is a mute state, anything else is null', () => {
+  assert.equal(mixerSetResult(true), true);
+  for (const v of [false, null, undefined, 'true', 1]) assert.equal(mixerSetResult(v), false, String(v));
+  assert.equal(mixerMuteResult(true), true);
+  assert.equal(mixerMuteResult(false), false);
+  for (const v of [null, undefined, 'true', 0]) assert.equal(mixerMuteResult(v), null, String(v));
 });

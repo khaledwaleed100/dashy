@@ -44,19 +44,25 @@ export async function importPicture(w: Pick<Worker, 'call'>, dataUrl: string): P
   }
 }
 
-// PowerShell turns a one-item list into a bare object and an empty one into nothing; null (API could not start) stays null.
+// PowerShell turns a one-item list into a bare object and an empty one into nothing. null means the audio API failed
+// (could not start, or every session errored) and stays null so the phone hides the card; no sound playing is an empty list.
 export function normaliseMixer(r: unknown): MixerApp[] | null {
   if (r === null || r === undefined) return null;
   if (Array.isArray(r)) return r as MixerApp[];
   return typeof r === 'object' ? [r as MixerApp] : [];
 }
 
+// Only a real `true` counts as "some session took the level"; only a real boolean is a new mute state (null = none changed).
+export const mixerSetResult = (r: unknown): boolean => r === true;
+export const mixerMuteResult = (r: unknown): boolean | null => (typeof r === 'boolean' ? r : null);
+
 const MODES: readonly string[] = ['efficiency', 'balanced', 'performance'];
 const asMode = (m: unknown): PowerMode | null => (typeof m === 'string' && MODES.includes(m) ? (m as PowerMode) : null);
-// Missing or null answers from the helper become "not holding, mode unknown", never an error.
-export function composePowerState(awake: { holding?: unknown; screen?: unknown } | null | undefined, mode: unknown): { holding: boolean; screen: boolean; mode: PowerMode | null } {
-  const holding = awake?.holding === true;
-  return { holding, screen: holding && awake?.screen === true, mode: asMode(mode) };
+// The helper answers awake, awakeGet and powerModeSet with { holding, screen, mode }.
+// Missing or null answers become "not holding, mode unknown", never an error.
+export function composePowerState(r: { holding?: unknown; screen?: unknown; mode?: unknown } | null | undefined): { holding: boolean; screen: boolean; mode: PowerMode | null } {
+  const holding = r?.holding === true;
+  return { holding, screen: holding && r?.screen === true, mode: asMode(r?.mode) };
 }
 
 export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource } {
@@ -68,14 +74,17 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
       focus: async (pids) => (await w.call('focus', undefined, { pids })) === true,
     }),
     power: {
-      state: async () => composePowerState(await w.call('awakeGet'), await w.call('powerMode')),
-      hold: async (on, screen) => { await w.call('awake', undefined, { on, screen }); },
-      setMode: async (mode) => asMode(await w.call('powerModeSet', undefined, { mode })),
+      state: async () => composePowerState(await w.call('awakeGet')), // one helper call carries holding, screen and mode
+      hold: async (on, screen) => {
+        const got = composePowerState(await w.call('awake', undefined, { on, screen }));
+        if (got.holding !== on) throw new Error("Couldn't change Keep awake.");
+      },
+      setMode: async (mode) => composePowerState(await w.call('powerModeSet', undefined, { mode })).mode, // null = Windows refused
     },
     mixer: {
       list: async () => normaliseMixer(await w.call('mixerList')),
-      set: async (app, level) => (await w.call('mixerSet', level, { app })) === true,
-      mute: async (app) => { const r = await w.call('mixerMute', undefined, { app }); return typeof r === 'boolean' ? r : null; },
+      set: async (app, level) => mixerSetResult(await w.call('mixerSet', level, { app })),
+      mute: async (app) => mixerMuteResult(await w.call('mixerMute', undefined, { app })),
     },
     controls: {
       get: () => w.call('get'),

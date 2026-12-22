@@ -189,7 +189,7 @@ test('calls are serialised and a failed call does not block the next', async () 
   release();
   assert.equal(await p1, 'failed');
   await p2;
-  assert.deepEqual(order, ['starttrue', 'startfalse', 'endfalse']);
+  assert.deepEqual(order, ['starttrue', 'startfalse', 'endfalse', 'startfalse', 'endfalse'], 'the failed on also queues one release, which lands after the queued off');
 });
 
 test('get re-reads when the deadline timer fires mid-read', async () => {
@@ -207,4 +207,31 @@ test('get re-reads when the deadline timer fires mid-read', async () => {
   const info = await r.hub.get(); // call 2 fires the timer, call 3 re-reads
   assert.equal(info.keepAwake, false);
   assert.equal(info.until, null);
+});
+
+test('a failed hold(true) while off also queues a release, so a late "on" cannot hold with no deadline', async () => {
+  const calls: string[] = [];
+  const r = rig({ hold: async (on, s) => { calls.push(`hold(${on},${s})`); if (on) throw new Error('timed out'); } });
+  await assert.rejects(r.hub.keepAwake({ on: true, minutes: 60 }), /timed out/);
+  assert.deepEqual(calls, ['hold(true,false)', 'hold(false,false)']);
+  // while already on, a failed change does not release
+  const calls2: string[] = [];
+  let fail = false;
+  const r2 = rig({ hold: async (on, s) => { calls2.push(`hold(${on},${s})`); if (fail) throw new Error('x'); }, state: async () => ({ holding: true, screen: false, mode: null }) });
+  await r2.hub.keepAwake({ on: true, minutes: 60 });
+  fail = true;
+  await assert.rejects(r2.hub.keepAwake({ on: true, minutes: 120 }));
+  assert.deepEqual(calls2, ['hold(true,false)', 'hold(true,false)']);
+});
+
+test('a screen-only toggle with no minutes while the hub is off is a no-op (stale card after the deadline)', async () => {
+  const r = rig();
+  const info = await r.hub.keepAwake({ on: true, screen: true });
+  assert.deepEqual(r.calls, []);
+  assert.equal(info.keepAwake, false);
+  assert.equal(r.timers.length, 0);
+  // with minutes it still starts
+  const started = await r.hub.keepAwake({ on: true, screen: true, minutes: 60 });
+  assert.equal(started.keepAwake, true);
+  assert.equal(started.screen, true);
 });

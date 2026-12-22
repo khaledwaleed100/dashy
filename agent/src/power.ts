@@ -51,8 +51,17 @@ export function createPower(o: { source: PowerSource; now?: () => number; setTim
         await source.hold(false, false); // always release: the helper may still hold after a failed deadline release
         return read();
       }
+      // A stale Keep-screen-on tap (no length, hub already off) must not start an open-ended hold; the phone's switch always sends minutes.
+      if (!on && a.minutes === undefined && a.screen !== undefined) return read();
       const wasOn = on, wantScreen = a.screen ?? (on ? screen : false);
-      try { await source.hold(true, wantScreen); } catch (e) { if (!wasOn) reset(); throw e; } // while on, keep the previous deadline
+      try { await source.hold(true, wantScreen); } catch (e) {
+        if (!wasOn) {
+          reset();
+          // A timed-out request may still be queued in the helper and run later; the helper is FIFO, so this release lands after it.
+          void source.hold(false, false).catch(() => {});
+        } // while on, keep the previous deadline
+        throw e;
+      }
       if (!wasOn || a.minutes !== undefined) arm(a.minutes ?? 0);
       on = true; screen = wantScreen;
       return read();

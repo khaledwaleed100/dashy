@@ -85,40 +85,49 @@ public static class Mix {
     Marshal.ThrowExceptionForHR(d2.Activate(ref iid, 23, IntPtr.Zero, out o));
     return (IAudioSessionManager2)o;
   }
-  // Program key = lowercase process name of the session's pid; the system-sounds session and sessions of finished processes are left out.
-  static System.Collections.Generic.List<Sess> All() {
+  // Program key = lowercase process name of the session's pid; the system-sounds session, expired sessions and sessions of finished processes are left out.
+  // Display names (FileDescription, slow) are only read when the caller needs them (List); Set and Mute only need the key.
+  // When there were sessions and every one of them failed, that is an API problem, not "no sound": it throws so the phone hides the card.
+  static System.Collections.Generic.List<Sess> All(bool display) {
     IAudioSessionEnumerator e; Marshal.ThrowExceptionForHR(Mgr().GetSessionEnumerator(out e));
     int n; Marshal.ThrowExceptionForHR(e.GetCount(out n));
     var names = new System.Collections.Generic.Dictionary<int, string[]>();
     var list = new System.Collections.Generic.List<Sess>();
+    int threw = 0;
     for (int i = 0; i < n; i++) {
       try {
-        IAudioSessionControl c; if (e.GetSession(i, out c) != 0 || c == null) continue;
+        IAudioSessionControl c;
+        if (e.GetSession(i, out c) < 0 || c == null) throw new InvalidOperationException("session unavailable");
         var c2 = (IAudioSessionControl2)c;
         if (c2.IsSystemSoundsSession() == 0) continue;
-        uint pid; if (c2.GetProcessId(out pid) != 0 || pid == 0) continue;
+        uint pid; if (c2.GetProcessId(out pid) < 0 || pid == 0) continue; // success codes such as AUDCLNT_S_NO_SINGLE_PROCESS are not failures
+        int st; if (c.GetState(out st) < 0 || st == 2) continue; // 2 = expired
         if (!names.ContainsKey((int)pid)) {
           string[] nm = null;
+          System.Diagnostics.Process p = null;
           try {
-            var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            p = System.Diagnostics.Process.GetProcessById((int)pid);
             string disp = p.ProcessName;
-            try { string d = p.MainModule.FileVersionInfo.FileDescription; if (!string.IsNullOrWhiteSpace(d)) disp = d.Trim(); } catch { }
+            if (display) {
+              try { string d = p.MainModule.FileVersionInfo.FileDescription; if (!string.IsNullOrWhiteSpace(d)) disp = d.Trim(); } catch { }
+            }
             nm = new string[] { p.ProcessName.ToLowerInvariant(), disp };
-          } catch { }
+          } catch { } finally { if (p != null) p.Dispose(); }
           names[(int)pid] = nm;
         }
         var info = names[(int)pid]; if (info == null) continue;
-        int st; c.GetState(out st);
         list.Add(new Sess { Key = info[0], Name = info[1], State = st, Svc = (ISimpleAudioVolume)c });
-      } catch { }
+      } catch { threw++; }
     }
+    if (n > 0 && threw == n) throw new InvalidOperationException("audio sessions unavailable");
     return list;
   }
   // One row per program: highest session volume, muted only when every session is muted, active when any session is playing (state 1).
   public static MixApp[] List() {
     var rows = new System.Collections.Generic.Dictionary<string, MixApp>(); var allMuted = new System.Collections.Generic.Dictionary<string, bool>();
-    foreach (var s in All()) {
-      float v = 0; bool m = false; s.Svc.GetMasterVolume(out v); s.Svc.GetMute(out m);
+    foreach (var s in All(true)) {
+      float v = 0; bool m = false;
+      if (s.Svc.GetMasterVolume(out v) < 0 || s.Svc.GetMute(out m) < 0) continue; // unreadable session: leave it out
       MixApp a;
       if (!rows.TryGetValue(s.Key, out a)) { a = new MixApp { Key = s.Key, Name = s.Name, Volume = v, Active = s.State == 1 }; rows[s.Key] = a; allMuted[s.Key] = m; }
       else { a.Volume = Math.Max(a.Volume, v); a.Active = a.Active || s.State == 1; allMuted[s.Key] = allMuted[s.Key] && m; }
@@ -127,20 +136,25 @@ public static class Mix {
     foreach (var kv in rows) { kv.Value.Muted = allMuted[kv.Key]; res.Add(kv.Value); }
     return res.ToArray();
   }
+  // True only when at least one session of that program really took the new level.
   public static bool Set(string key, float level) {
     bool found = false; Guid g = Guid.Empty;
-    foreach (var s in All()) { if (s.Key == key) { s.Svc.SetMasterVolume(level, ref g); found = true; } }
+    foreach (var s in All(false)) { if (s.Key == key && s.Svc.SetMasterVolume(level, ref g) >= 0) found = true; }
     return found;
   }
-  // Unmute every session when all are muted, otherwise mute every session. Returns the new state, null when no session of that program exists.
+  // Unmute every session when all are muted, otherwise mute every session. Returns the new state, null when no session of that program could be read or changed.
   public static bool? Mute(string key) {
     var mine = new System.Collections.Generic.List<Sess>();
-    foreach (var s in All()) { if (s.Key == key) mine.Add(s); }
+    bool allMuted = true;
+    foreach (var s in All(false)) {
+      if (s.Key != key) continue;
+      bool m; if (s.Svc.GetMute(out m) < 0) continue;
+      mine.Add(s); if (!m) allMuted = false;
+    }
     if (mine.Count == 0) return null;
-    bool allMuted = true; Guid g = Guid.Empty;
-    foreach (var s in mine) { bool m; s.Svc.GetMute(out m); if (!m) allMuted = false; }
-    bool now = !allMuted;
-    foreach (var s in mine) s.Svc.SetMute(now, ref g);
+    bool now = !allMuted, changed = false; Guid g = Guid.Empty;
+    foreach (var s in mine) { if (s.Svc.SetMute(now, ref g) >= 0) changed = true; }
+    if (!changed) return null;
     return now;
   }
 }
@@ -186,6 +200,8 @@ $PowerGuids = @{ efficiency = '961cc777-2547-4f9d-8174-7d86181b8a7a'; balanced =
 function Get-PowerMode {
   try { $g = [Pwr]::GetOverlay().ToString(); foreach ($k in $PowerGuids.Keys) { if ($PowerGuids[$k] -eq $g) { return $k } }; return $null } catch { return $null }
 }
+# One answer carries everything the laptop's power state needs, so the agent makes a single helper call (mode is $null when it cannot be read).
+function Get-PowerInfo { return @{ holding = $script:awakeOn; screen = $script:awakeScreen; mode = (Get-PowerMode) } }
 function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
 $mgr = $null
 try {
@@ -276,11 +292,12 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       }
       'mixerSet'   { try { $data = [bool][Mix]::Set([string]$r.app, [float]($r.level / 100.0)) } catch { $data = $false } }
       'mixerMute'  { try { $data = [Mix]::Mute([string]$r.app) } catch { $data = $null } }
-      'awake'      { [Pwr]::Hold([bool]$r.on, [bool]$r.screen); $script:awakeOn = [bool]$r.on; $script:awakeScreen = ([bool]$r.on -and [bool]$r.screen) }
-      'awakeGet'   { $data = @{ holding = $script:awakeOn; screen = $script:awakeScreen } }
+      'awake'      { [Pwr]::Hold([bool]$r.on, [bool]$r.screen); $script:awakeOn = [bool]$r.on; $script:awakeScreen = ([bool]$r.on -and [bool]$r.screen); $data = Get-PowerInfo }
+      'awakeGet'   { $data = Get-PowerInfo }
       'powerMode'  { try { $data = Get-PowerMode } catch { $data = $null } }
       'powerModeSet' {
-        try { [Pwr]::SetOverlay([Guid]$PowerGuids[[string]$r.mode]); $data = Get-PowerMode } catch { $data = $null }
+        # same shape as awakeGet; mode is the value read back, $null when Windows refused
+        try { [Pwr]::SetOverlay([Guid]$PowerGuids[[string]$r.mode]); $data = Get-PowerInfo } catch { $data = Get-PowerInfo; $data.mode = $null }
       }
       'brightness' { Set-Bright $r.level }
       'playPause'  { [Keys]::Tap(0xB3) }

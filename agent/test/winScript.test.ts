@@ -90,6 +90,41 @@ test('mixer ops: a program with many sessions is handled as one (all muted -> un
   const cs = WORKER_PS1.slice(WORKER_PS1.indexOf('public static class Mix'));
   assert.match(cs, /allMuted/);
   assert.match(cs, /Math\.Max/);
+  // List: one row per program, muted only when every session is muted, active when any is playing
+  assert.match(cs, /foreach \(var s in All\(true\)\)/);
+  assert.match(cs, /allMuted\[s\.Key\] = allMuted\[s\.Key\] && m/);
+  assert.match(cs, /a\.Active = a\.Active \|\| s\.State == 1/);
+  // Set reaches every session of the program; Mute reads all, then writes the same state to all
+  assert.match(cs, /foreach \(var s in All\(false\)\) \{ if \(s\.Key == key && s\.Svc\.SetMasterVolume\(level, ref g\) >= 0\) found = true; \}/);
+  assert.match(cs, /bool now = !allMuted/);
+  assert.match(cs, /foreach \(var s in mine\) \{ if \(s\.Svc\.SetMute\(now, ref g\) >= 0\) changed = true; \}/);
+});
+
+test('mixer C#: display names only for List, Process objects disposed, HRESULTs checked, systematic failure throws', () => {
+  const cs = WORKER_PS1.slice(WORKER_PS1.indexOf('public static class Mix'), WORKER_PS1.indexOf('public static class Keys'));
+  assert.match(cs, /All\(bool display\)/);
+  assert.match(cs, /if \(display\) \{\s*try \{ string d = p\.MainModule\.FileVersionInfo/);
+  assert.equal((cs.match(/FileVersionInfo/g) ?? []).length, 1);
+  assert.match(cs, /finally \{ if \(p != null\) p\.Dispose\(\); \}/);
+  assert.match(cs, /GetProcessId\(out pid\) < 0/);
+  assert.ok(!/GetProcessId\(out pid\) != 0/.test(cs), 'success codes such as 0x0889000D are not failures');
+  assert.match(cs, /GetState\(out st\) < 0 \|\| st == 2/);
+  assert.match(cs, /GetMasterVolume\(out v\) < 0 \|\| s\.Svc\.GetMute\(out m\) < 0/);
+  assert.match(cs, /GetMute\(out m\) < 0\) continue/);
+  assert.match(cs, /int threw = 0/);
+  assert.match(cs, /catch \{ threw\+\+; \}/);
+  assert.match(cs, /if \(n > 0 && threw == n\) throw/);
+  assert.match(cs, /if \(!changed\) return null/);
+  assert.match(WORKER_PS1, /Mix\]::List\(\)/);
+  assert.match(block('mixerList'), /catch \{ \$data = \$null \}/);
+});
+
+test('C# block stays compilable under Windows PowerShell 5.1: no dollar signs or backticks inside, terminator at column 0', () => {
+  const start = WORKER_PS1.indexOf('Add-Type -TypeDefinition @"');
+  const end = WORKER_PS1.indexOf('\n"@', start);
+  assert.ok(start > -1 && end > start);
+  const cs = WORKER_PS1.slice(start + 'Add-Type -TypeDefinition @"'.length, end);
+  assert.ok(!cs.includes('$') && !cs.includes('`'));
 });
 
 test('worker script: keep awake and power mode ops use the execution state and overlay APIs on the main thread', () => {
@@ -104,7 +139,10 @@ test('worker script: keep awake and power mode ops use the execution state and o
   assert.match(block('awake'), /\$script:awakeOn = /);
   assert.match(block('awake'), /\[Pwr\]::Hold\(/);
   assert.match(block('powerMode'), /catch \{ \$data = \$null \}/);
-  assert.match(block('powerModeSet'), /catch \{ \$data = \$null \}/);
+  assert.match(block('powerModeSet'), /\$data\.mode = \$null/);
+  // awake, awakeGet and powerModeSet all answer { holding, screen, mode } so the agent needs one call
+  for (const op of ['awake', 'awakeGet', 'powerModeSet']) assert.match(block(op), /Get-PowerInfo/, op);
+  assert.match(WORKER_PS1, /function Get-PowerInfo \{ return @\{ holding = \$script:awakeOn; screen = \$script:awakeScreen; mode = \(Get-PowerMode\) \} \}/);
   // never in a background job or runspace
   const awake = block('awake') + block('awakeGet');
   assert.ok(!/Start-Job|Runspace|Start-ThreadJob/.test(awake));

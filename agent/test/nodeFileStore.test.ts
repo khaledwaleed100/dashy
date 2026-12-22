@@ -1,4 +1,6 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -6,7 +8,7 @@ import { join } from 'node:path';
 import { nodeFileStore } from '../src/nodeFileStore.ts';
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'dashy-store-')));
-const mk = () => { const root = tmp(), dir = join(root, 'Dashy'), outDir = join(dir, 'To phone'); return { root, dir, outDir, store: nodeFileStore({ dir }) }; };
+const mk = () => { const root = tmp(), dir = join(root, 'Dashy'), outDir = join(dir, 'To phone'); return { root, dir, outDir, store: nodeFileStore({ dir, listTtlMs: 0, staleAfterMs: 0 }) }; };
 const bytes = (s: string) => new Uint8Array(Buffer.from(s));
 
 test('create / append / finalize: byte-identical, no .part left, handle is opaque', async () => {
@@ -123,4 +125,109 @@ test('freeBytes: injected, or statfs of the folder', async () => {
   const { dir } = mk();
   assert.equal(await nodeFileStore({ dir, free: async () => 123 }).freeBytes(), 123);
   assert.ok((await nodeFileStore({ dir }).freeBytes()) > 0);
+});
+
+// Force one fs/promises function to misbehave for a path pattern, for the duration of fn.
+async function patched<K extends 'unlink' | 'link' | 'lstat'>(name: K, when: (a: string) => boolean, err: string, fn: () => Promise<void>) {
+  const orig = (fsp as any)[name];
+  (fsp as any)[name] = async (...a: any[]) => { if (when(String(a[a.length - 1] ?? a[0])) || when(String(a[0]))) throw Object.assign(new Error(err), { code: err }); return orig(...a); };
+  syncBuiltinESMExports();
+  try { await fn(); } finally { (fsp as any)[name] = orig; syncBuiltinESMExports(); }
+}
+
+test('I1: link succeeded but unlinking the part fails (EPERM): the file is saved once, success, part left for cleanStale', async () => {
+  const { dir, store } = mk();
+  const { handle } = await store.createPart('a.txt');
+  await store.append(handle, bytes('data'));
+  await patched('unlink', (p) => p.endsWith('.part'), 'EPERM', async () => { await store.finalize(handle, 'a.txt'); });
+  assert.equal(fs.readFileSync(join(dir, 'a.txt'), 'utf8'), 'data');
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => n.startsWith('a')), ['a.txt']);
+  assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.part')).length, 1, 'leftover part');
+  await store.discard(handle); // handle already forgotten: no-op
+  await store.cleanStale();
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => n.endsWith('.part')), []);
+  assert.equal(fs.readFileSync(join(dir, 'a.txt'), 'utf8'), 'data');
+});
+
+test('M1: without hard links, only ENOENT from lstat means the name is free (EACCES never renames over it)', async () => {
+  const { dir, store } = mk();
+  const { handle } = await store.createPart('a.txt');
+  await store.append(handle, bytes('data'));
+  await patched('link', () => true, 'EPERM', async () => {
+    await patched('lstat', (p) => p.endsWith('a.txt'), 'EACCES', async () => { await assert.rejects(store.finalize(handle, 'a.txt')); });
+    assert.equal(fs.existsSync(join(dir, 'a.txt')), false);
+    await store.finalize(handle, 'a.txt'); // the fallback works when the name is really free
+  });
+  assert.equal(fs.readFileSync(join(dir, 'a.txt'), 'utf8'), 'data');
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => n.endsWith('.part')), []);
+  const h2 = (await store.createPart('a.txt')).handle;
+  await store.append(h2, bytes('other'));
+  await patched('link', () => true, 'EPERM', async () => { await assert.rejects(store.finalize(h2, 'a.txt')); });
+  assert.equal(fs.readFileSync(join(dir, 'a.txt'), 'utf8'), 'data', 'never overwritten');
+});
+
+test('I2: cleanStale never deletes a live part (this store, or another store that just saw it written)', async () => {
+  const { dir, store } = mk();
+  const { handle } = await store.createPart('a.txt');
+  await store.append(handle, bytes('x'));
+  await store.cleanStale(); // staleAfterMs 0 here: only the live-handle rule protects it
+  assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.part')).length, 1);
+  const second = nodeFileStore({ dir }); // a second agent: default minimum age
+  await second.cleanStale();
+  assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.part')).length, 1);
+  await store.append(handle, bytes('y')); await store.finalize(handle, 'a.txt');
+  assert.equal(fs.readFileSync(join(dir, 'a.txt'), 'utf8'), 'xy');
+  const stale = join(dir, `dashy-${'ef'.repeat(12)}.part`);
+  fs.writeFileSync(stale, 'old'); const old = new Date(Date.now() - 3_600_000); fs.utimesSync(stale, old, old);
+  await second.cleanStale();
+  assert.equal(fs.existsSync(stale), false, 'an hour-old part is stale');
+});
+
+test('I3: the folders deleted while running are recreated and the next call works', async () => {
+  const { root, dir, outDir, store } = mk();
+  await store.listOut(); await store.freeBytes();
+  fs.rmSync(join(root), { recursive: true, force: true });
+  assert.deepEqual(await store.listOut(), []);
+  assert.ok(fs.existsSync(outDir));
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.ok((await store.freeBytes()) > 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+  const { handle } = await store.createPart('a.txt');
+  await store.append(handle, bytes('ok')); await store.finalize(handle, 'a.txt');
+  assert.equal(fs.readFileSync(join(dir, 'a.txt'), 'utf8'), 'ok');
+  fs.rmSync(dir, { recursive: true, force: true });
+  await store.cleanStale();
+  assert.deepEqual(await store.listOut(), []);
+});
+
+test('I4: the listing is cached for the TTL and shared by concurrent callers; 2000 files list fast when warm', async () => {
+  const root = tmp(), dir = join(root, 'D'), outDir = join(dir, 'To phone');
+  let t = 1000;
+  const store = nodeFileStore({ dir, now: () => t, listTtlMs: 1000 });
+  assert.deepEqual(await store.listOut(), []);
+  fs.writeFileSync(join(outDir, 'a.txt'), 'a');
+  assert.deepEqual(await store.listOut(), [], 'within the TTL: no new readdir');
+  t += 999; assert.equal((await store.listOut()).length, 0);
+  t += 2; assert.deepEqual((await store.listOut()).map((f) => f.name), ['a.txt'], 'after the TTL: listed again');
+  const [x, y] = [store.listOut(), store.listOut()];
+  assert.equal(x, y, 'concurrent callers share one listing');
+  for (let i = 0; i < 2000; i++) fs.writeFileSync(join(outDir, `f${i}.txt`), 'x');
+  t += 5000;
+  const cold = await store.listOut(); assert.equal(cold.length, 2001);
+  const t0 = performance.now();
+  for (let i = 0; i < 100; i++) await store.listOut();
+  assert.ok((performance.now() - t0) / 100 < 50, 'warm list under 50 ms');
+});
+
+test('handles close on every path: refused finalize then discard leaves no extra open files', async (t) => {
+  if (!fs.existsSync('/proc/self/fd')) return t.skip('no /proc');
+  const { store } = mk();
+  const fds = () => fs.readdirSync('/proc/self/fd').length;
+  const h0 = (await store.createPart('warm')).handle; await store.discard(h0);
+  const before = fds();
+  const h = (await store.createPart('a.txt')).handle; await store.append(h, bytes('x'));
+  await assert.rejects(store.finalize(h, '../bad'));
+  await store.discard(h);
+  const h2 = (await store.createPart('b')).handle; await store.append(h2, bytes('x')); await store.finalize(h2, 'b.txt');
+  assert.equal(fds(), before);
 });

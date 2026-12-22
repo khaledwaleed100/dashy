@@ -11,10 +11,11 @@ export function createLiveness(deadMs: number, now: () => number = Date.now) {
     alive(s: unknown, bytes = 0, written = 0, buffered = 0): boolean {
       const v = seen.get(s);
       if (!v) return true;
-      // outgoing progress counts too: a big file.read reply on weak Wi-Fi is slow but moving (bytes written grow, or the send queue shrinks)
-      // Only while a send is actually queued (buffered > 0): the agent's own pings and stats are small and always accepted by the OS even for a dead phone, so plain bytesWritten growth is no sign of life.
-      const sending = v.buffered > 0 || buffered > 0;
-      if (bytes > v.bytes || (sending && written > v.written) || (v.buffered > 0 && buffered < v.buffered)) v.at = now();
+      // Life = bytes arriving, OR bytes COMPLETELY handed to the OS (written minus still queued: node's bytesWritten also counts
+      // the queue, so our own pings/stats to a stalled peer would otherwise look like progress), OR the send queue shrinking.
+      const done = written - buffered, prevDone = v.written - v.buffered;
+      // completed bytes only count while a backlog existed: small pings/stats the OS accepts into an empty queue prove nothing (the peer may be gone)
+      if (bytes > v.bytes || (done > prevDone && (v.buffered > 0 || buffered > 0)) || buffered < v.buffered) v.at = now();
       v.bytes = bytes; v.written = written; v.buffered = buffered;
       return now() - v.at <= deadMs;
     },

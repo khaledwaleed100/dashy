@@ -291,3 +291,9 @@ test('isInside: components ending in dot or space, or containing a colon, are no
   assert.equal(isInside('/srv/d', '/srv/d/x.', { platform: 'posix' }), false);
   assert.equal(isInside('/srv/d', '/srv/d/a:b', { platform: 'posix' }), false);
 });
+
+test('M3: a name that looks like the agent part-file pattern is prefixed', () => {
+  assert.equal(sanitizeName(`dashy-${'ab'.repeat(12)}.part`), `_dashy-${'ab'.repeat(12)}.part`);
+  assert.equal(sanitizeName('DASHY-0F.PART'), '_DASHY-0F.PART');
+  assert.equal(sanitizeName('dashy-zz.part'), 'dashy-zz.part');
+});

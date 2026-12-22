@@ -16,7 +16,7 @@ type Client = { call(cmd: string, args?: Record<string, unknown>): Promise<any>;
 async function rig(o: { free?: number } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'dashy-int-')));
   const dir = join(root, 'Downloads', 'Dashy'), outDir = join(dir, 'To phone');
-  const store = nodeFileStore({ dir, free: o.free === undefined ? undefined : async () => o.free! });
+  const store = nodeFileStore({ dir, listTtlMs: 0, free: o.free === undefined ? undefined : async () => o.free! });
   const files = createFiles({ store });
   const server = await startServer({ port: 0, token: 'tok', intervalMs: 1000, dispatchFor: (clipboard) => createDispatcher(fakeControls(), { clipboard, files }) });
   const connect = (): Promise<Client> => new Promise((resolve, reject) => {

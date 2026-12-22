@@ -490,3 +490,38 @@ test('server: a slow screen.peek is not cut off at the normal limit, is cut off 
   assert.ok(cut.at - q.start >= 950 && cut.at - q.start < 1090, `cut at the 10 s limit, not before or after (${cut.at - q.start} ms)`);
   q.c.ws.close(); await stuck.close();
 });
+
+// C1 (fix): a phone that stops reading during a big reply is dropped even though our own pings/stats keep queueing.
+async function stallRig(mode: 'stall' | 'idle' | 'slow', size: number, rate = 0) {
+  const frame = mode === 'slow' ? 350_000 : size; // slow: many 350 KB frames one after another
+  const s = await startServer({ port: 0, token: 'secret', intervalMs: 100, heartbeat: { pingMs: 200, deadMs: 1500 }, dispatch: async () => 'x'.repeat(frame) });
+  const ws = new WebSocket(`ws://127.0.0.1:${s.port}`, { maxPayload: 1e9, autoPong: false });
+  ws.on('error', () => {});
+  await new Promise((r) => ws.on('open', r));
+  ws.send(JSON.stringify({ type: 'hello', token: 'secret' }));
+  await wait(150);
+  const sock = (ws as any)._socket;
+  if (mode !== 'idle') ws.send(JSON.stringify({ type: 'cmd', id: 1, cmd: 'media.next', args: {} }));
+  sock.pause();
+  let timer: NodeJS.Timeout | undefined;
+  if (mode === 'slow') {
+    const more = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'cmd', id: 2, cmd: 'media.next', args: {} })); }, 50);
+    ws.on('close', () => clearInterval(more)); sock.removeAllListeners('data'); timer = setInterval(() => { sock.read(Math.min(rate / 10, sock.readableLength) || undefined); }, 100); }
+  return { s, ws, stop: () => { if (timer) clearInterval(timer); ws.terminate(); } };
+}
+test('C1: a stalled reader (8 MB reply, stats and pings queued behind it) is terminated; an idle dead peer too', async () => {
+  for (const mode of ['stall', 'idle'] as const) {
+    const r = await stallRig(mode, 8_000_000);
+    const t0 = Date.now();
+    while (r.s.phones() > 0 && Date.now() - t0 < 6000) await wait(50);
+    assert.equal(r.s.phones(), 0, `${mode} dropped`);
+    assert.ok(Date.now() - t0 < 5000, `${mode} within the limit`);
+    r.stop(); await r.s.close();
+  }
+});
+test('C1: a slow-but-moving reader (~300 KB/s, 350 KB frames) stays connected', async () => {
+  const r = await stallRig('slow', 0, 300_000);
+  await wait(5000);
+  assert.equal(r.s.phones(), 1);
+  r.stop(); await r.s.close();
+});

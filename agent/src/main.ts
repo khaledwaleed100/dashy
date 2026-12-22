@@ -70,7 +70,6 @@ const screen = createScreen({ source: win ? windowsScreenSource() : fakeScreenSo
 const filesDir = real ? join(homedir(), 'Downloads', 'Dashy') : (process.env.DASHY_FAKE_FILES_DIR || join(tmpdir(), 'dashy-fake-files'));
 const fileStore = nodeFileStore({ dir: filesDir });
 const files = createFiles({ store: fileStore });
-fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] could not clean old partial files: ${(e as Error).message}`)); // never fatal
 setInterval(() => { files.expire().catch(() => {}); }, 60_000).unref();
 process.on('exit', () => power.close());
 installShutdownRelease(input, process); // Ctrl+C / closing the window: let go of any held button or key first
@@ -95,6 +94,9 @@ server = await startServer({
   lyrics: win ? undefined : async (t) => fakeLyrics(t),
 });
 push = (m) => server.broadcast(m);
+console.log(`Received files go to: ${filesDir}`);
+// Only now that this agent owns the port: a second launch must not delete the first agent's in-flight parts.
+fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] could not clean old partial files: ${(e as Error).message}`)); // never fatal
 } catch (e) {
   console.error((e as Error).message === 'PORT_IN_USE'
     ? `Port ${port} is already in use — is the agent already running?`

@@ -19,6 +19,7 @@ export type CollectorDeps = {
   totalmem: typeof totalmem;
   freemem: typeof freemem;
   wait: (ms: number) => Promise<unknown>;
+  limit: (fn: () => void, ms: number) => () => void; // calls fn after ms; returns how to cancel
   // Windows' own power status, when something supplies it: null until it has. percent null = no battery.
   power?: () => { percent: number | null; plugged: boolean } | null;
 };
@@ -39,18 +40,31 @@ const STALE = 10_000, BASELINE = 2_000; // process list
 
 export function createCollector(deps: Partial<CollectorDeps> = {}) {
   const d: CollectorDeps = { si, readGpu, readLhm: readLhmCpu, now: Date.now, cpus, totalmem, freemem,
-    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), ...deps };
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    limit: (fn, ms) => { const h = setTimeout(fn, ms).unref(); return () => clearTimeout(h); }, ...deps };
 
   // Slow-changing / costly readings are cached so the 1 s tick stays light. A read in progress is
   // shared, and its age counts from when it arrives, so a slow one is not due again at once. A failed
-  // one is null. One that has not come back after HUNG is given up.
+  // one is null. One that has not come back after HUNG is given up: whoever waits on it gets null.
   const cached = <T>(fn: () => Promise<T>) => {
     let at = -Infinity, started = 0, done = false, last: T | null = null;
     let reading: Promise<T | null> | null = null;
     const read = () => {
       if (reading && d.now() - started < HUNG) return reading;
       started = d.now();
-      return (reading = fn().catch(() => null).then((v) => { at = d.now(); done = true; reading = null; return (last = v); }));
+      let mine: Promise<T | null> | null = null;
+      mine = new Promise<T | null>((resolve) => {
+        const cancel = d.limit(() => {
+          if (reading === mine) { reading = null; done = true; last = null; }
+          resolve(null);
+        }, HUNG);
+        void fn().catch(() => null).then((v) => {
+          cancel();
+          if (reading === mine) { at = d.now(); done = true; reading = null; last = v; }
+          resolve(v);
+        });
+      });
+      return (reading = mine);
     };
     // Each caller says how old a value it accepts, and whether it would rather have the old one than wait.
     const get = (maxAge: number, noWait = false): Promise<T | null> => {
@@ -68,13 +82,14 @@ export function createCollector(deps: Partial<CollectorDeps> = {}) {
   });
   // systeminformation's battery is a poor witness, so it is only the fallback. A level it can't parse
   // becomes 0. On Windows acConnected is "isCharging || status 2": a low or critical battery counts as
-  // charging, so reads as connected, and a full one on the charger reads as not connected.
+  // charging, so reads as connected, and a full one on the charger reads as not connected. So does one
+  // held below full to spare it, often at 80 %: from 60 % up, "not connected" says nothing.
   const siBattery = cached(async () => {
     const b = (await d.si.battery())[0]; // v6 returns one entry per battery
     const level: unknown = b?.percent;
     if (!b || typeof level !== 'number' || !Number.isFinite(level) || (level === 0 && !((b.currentCapacity ?? 0) > 0))) return null;
     const percent = Math.round(level);
-    const plugged = b.acConnected ? (percent > 50 ? true : null) : percent < 95 ? false : null;
+    const plugged = b.acConnected ? (percent > 50 ? true : null) : percent < 60 ? false : null;
     return { percent, charging: b.isCharging, plugged };
   });
   type Battery = { percent: number; charging: boolean; plugged: boolean | null };

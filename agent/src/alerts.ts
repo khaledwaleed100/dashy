@@ -6,9 +6,11 @@ export type { Alert, AlertKind, AlertSettings };
 
 const HOT_FOR = 30_000, JITTER = 1_000; // timers drift: a reading 29.99 s after the first still counts
 const GAP = 45_000, GAP_SAVING = 90_000; // a longer silence is not "hot all along"
-const AGAIN = 10 * 60_000, TWIN = 30_000, OWN = 60_000, TEST_EVERY = 5_000;
+const AGAIN = 10 * 60_000, OWN = 60_000, TEST_EVERY = 5_000;
 const FRESH = 2 * 60_000, TOP_WAIT = 6_000; // how old a program name or a temperature may be
 const KEEP = 20, MISSED = 10 * 60_000;
+const FORGET = 12 * 3_600_000; // a saved state this old silences nothing
+const RESAVE = 10 * 60_000; // saved again this often, so a long quiet run doesn't look old
 const RANGE = { hot: [70, 105], low: [5, 50], charged: [60, 100] } as const;
 const KINDS = ['hot', 'low', 'charged', 'power'] as const;
 
@@ -47,15 +49,29 @@ export type AlertDeps = {
   saveSettings: (s: AlertSettings) => void; // throws when it couldn't
   name: string; // the laptop's, for the test alert
   startId: number; // start time in ms, so numbers keep rising across restarts
+  state?: unknown; // what saveState was last given, as read back from disk
+  saveState?: (s: AlertState) => void; // must not block
   now?: () => number;
+  mono?: () => number; // never jumps: ages the missed alerts
   topProgram?: () => Promise<string | null>;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
 };
 
 type Part = 'cpu' | 'gpu';
-type HotState = { armed: boolean; since: number | null; last: number };
-const freshHot = (): HotState => ({ armed: true, since: null, last: 0 });
+type Streak = { since: number | null; last: number };
+const noStreak = (): Streak => ({ since: null, last: 0 });
+const PARTS = ['cpu', 'gpu'] as const;
+
+export type AlertState = {
+  v: 1; savedAt: number; lastId: number; settings: AlertSettings;
+  sent: Partial<Record<AlertKind, number>>; fired: Record<Part, boolean>; lowArmed: boolean; kept: Alert[];
+};
+
+const SENT: Record<(typeof KINDS)[number], AlertKind[]> = { hot: ['hot'], low: ['low'], charged: ['charged'], power: ['sleep', 'shutdown'] };
+const isAlert = (a: unknown): a is Alert => isObject(a) && Number.isSafeInteger(a.id) && Number.isFinite(a.at)
+  && ['hot', 'low', 'charged', 'sleep', 'shutdown', 'test'].includes(a.kind as string)
+  && typeof a.title === 'string' && a.title.length <= 500 && typeof a.text === 'string' && a.text.length <= 500;
 
 export function createAlerts(deps: AlertDeps) {
   const now = deps.now ?? Date.now;
@@ -63,28 +79,66 @@ export function createAlerts(deps: AlertDeps) {
   const clearTimer = deps.clearTimer ?? ((h: unknown) => clearTimeout(h as NodeJS.Timeout));
   let settings = readAlertSettings(deps.settings);
 
-  const listeners = new Set<(a: Alert) => void>(), kept: Alert[] = [];
+  const mono = deps.mono ?? (() => performance.now());
+
+  const listeners = new Set<(a: Alert) => void>(), kept: { a: Alert; seen: number }[] = [];
   let id = deps.startId;
   const sentAt: Partial<Record<AlertKind, number>> = {}; // for the 10-minute rule
-  const twinAt: Partial<Record<AlertKind, number>> = {}; // sleep and shutdown, which resume doesn't clear
   // false when the clock has jumped back: better one alert too many than silent for hours
   const within = (at: number | undefined, ms: number) => at !== undefined && now() - at >= 0 && now() - at < ms;
 
-  const hot: Record<Part, HotState> = { cpu: freshHot(), gpu: freshHot() };
-  let lowArmed = true;
+  const streak: Record<Part, Streak> = { cpu: noStreak(), gpu: noStreak() };
+  // Heat comes in episodes, which end when every readable part is 5 below. Within one, each part alerts once.
+  const fired: Record<Part, boolean> = { cpu: false, gpu: false };
+  const unconfirmed: Record<Part, boolean> = { cpu: false, gpu: false }; // fired, as restored, not yet checked
+  let unsent: { fired: Record<Part, boolean>; at: number | undefined } | null = null; // heat, while its name is awaited
+  let lowArmed = true, lowUnconfirmed = false;
   let chargedArmed = true, chargedFresh = true; // fresh: not yet judged, so already full is not news
-  let ownAt: number | undefined;
+  let ownAction: { at: number } | undefined; // the owner's last sleep or shutdown from the phone
   let top: { name: string; at: number } | null = null;
   const tempAt: Partial<Record<Part, number>> = {};
   let hotRun = 0; // changes when the hot settings do, so an alert still waiting for a name is dropped
 
+  // What an earlier run left behind.
+  const old: Record<string, unknown> = isObject(deps.state) && deps.state.v === 1 ? deps.state : {};
+  if (Number.isSafeInteger(old.lastId) && (old.lastId as number) < 2 ** 52) id = Math.max(id, old.lastId as number);
+  if (Array.isArray(old.kept)) {
+    for (const a of old.kept.filter(isAlert).slice(-KEEP)) kept.push({ a, seen: mono() - Math.max(0, now() - a.at) });
+  }
+  if (Number.isFinite(old.savedAt) && Math.abs(now() - (old.savedAt as number)) <= FORGET) {
+    const was = readAlertSettings(old.settings), sent = isObject(old.sent) ? old.sent : {};
+    for (const kind of KINDS) {
+      if (JSON.stringify(was[kind]) !== JSON.stringify(settings[kind])) continue; // changed meanwhile: start afresh
+      for (const k of SENT[kind]) if (Number.isFinite(sent[k])) sentAt[k] = sent[k] as number;
+      if (kind === 'hot' && isObject(old.fired)) for (const p of PARTS) unconfirmed[p] = fired[p] = old.fired[p] === true;
+      if (kind === 'low' && old.lowArmed === false) { lowArmed = false; lowUnconfirmed = true; }
+    }
+  }
+
+  let saved = '', savedAt = -Infinity;
+  const persist = () => {
+    if (!deps.saveState) return;
+    const sent = { ...sentAt };
+    delete sent.test;
+    if (unsent) { if (unsent.at === undefined) delete sent.hot; else sent.hot = unsent.at; }
+    const s = { lastId: id, settings, sent, fired: unsent?.fired ?? fired, lowArmed, kept: kept.map((k) => k.a) };
+    const json = JSON.stringify(s);
+    if (json === saved && now() >= savedAt && now() - savedAt < RESAVE) return;
+    try {
+      deps.saveState(structuredClone({ v: 1, savedAt: now(), ...s }));
+      saved = json;
+      savedAt = now();
+    } catch (e) { console.warn(`[${new Date().toLocaleTimeString()}] could not save what the alerts remember: ${(e as Error)?.message ?? e}`); }
+  };
+
   const emit = (kind: AlertKind, title: string, text: string) => {
     const a: Alert = { id: ++id, at: now(), kind, title, text };
-    kept.push(a);
+    kept.push({ a, seen: mono() });
     if (kept.length > KEEP) kept.shift();
     for (const fn of listeners) {
       try { fn(a); } catch (e) { console.warn(`[${new Date().toLocaleTimeString()}] could not send an alert: ${(e as Error)?.message ?? e}`); }
     }
+    persist();
   };
   // Marks the kind as sent, unless one went out too recently.
   const claim = (kind: AlertKind) => {
@@ -116,29 +170,38 @@ export function createAlerts(deps: AlertDeps) {
     // Readings come half as often when on battery with no phone open.
     const gap = r.battery?.plugged === false ? GAP_SAVING : GAP;
     const temps: Record<Part, number | null> = { cpu: r.cpuTemp, gpu: r.gpuTemp };
-    let sustained = false;
-    const over: { part: Part; temp: number }[] = [];
-    for (const part of ['cpu', 'gpu'] as const) {
-      const s = hot[part], v = temps[part];
+    const ready: { part: Part; temp: number }[] = [], readable: number[] = [];
+    for (const part of PARTS) {
+      const s = streak[part], v = temps[part];
       const temp = typeof v === 'number' && Number.isFinite(v) ? v : null;
-      if (temp !== null) tempAt[part] = now();
-      if (temp === null || temp < limit) {
-        s.since = null;
-        if (temp !== null && temp <= limit - 5) s.armed = true;
-        continue;
+      if (temp !== null) {
+        tempAt[part] = now();
+        readable.push(temp);
+        // after a restart: what no longer holds is forgotten
+        if (unconfirmed[part] && temp < limit) fired[part] = false;
+        unconfirmed[part] = false;
       }
+      if (temp === null || temp < limit) { s.since = null; continue; }
       if (s.since === null || r.t - s.last > gap || r.t < s.last) s.since = r.t;
       s.last = r.t;
-      over.push({ part, temp });
-      if (s.armed && r.t - s.since >= HOT_FOR - JITTER) sustained = true;
+      if (!fired[part] && r.t - s.since >= HOT_FOR - JITTER) ready.push({ part, temp });
     }
-    if (!settings.hot.on || !sustained || !claim('hot')) return;
-    for (const o of over) hot[o.part].armed = false;
-    const worst = over.sort((a, b) => b.temp - a.temp)[0];
+    if (readable.length && readable.every((t) => t <= limit - 5)) {
+      fired.cpu = fired.gpu = false;
+      if (unsent) unsent.fired = { cpu: false, gpu: false };
+    }
+    if (!settings.hot.on || !ready.length) return;
+    const before = { fired: { ...fired }, at: sentAt.hot };
+    if (!claim('hot')) return;
+    unsent = before;
+    for (const o of ready) fired[o.part] = true;
+    const worst = ready.sort((a, b) => b.temp - a.temp)[0];
     const what = `${worst.part === 'cpu' ? 'Processor' : 'Graphics card'} at ${Math.round(worst.temp)} °C.`;
     const mine = hotRun;
     busiest((name) => {
-      if (mine === hotRun) emit('hot', 'Laptop is hot', name ? `${what} Busiest: ${name}.` : what);
+      if (mine !== hotRun) return;
+      unsent = null;
+      emit('hot', 'Laptop is hot', name ? `${what} Busiest: ${name.slice(0, 100)}.` : what);
     });
   };
 
@@ -146,6 +209,8 @@ export function createAlerts(deps: AlertDeps) {
     if (!b || b.plugged === null) return; // unknown: neither fires nor re-arms
     const { percent, plugged } = b;
     const low = settings.low.limit, full = settings.charged.limit;
+    if (lowUnconfirmed && (plugged || percent > low)) lowArmed = true;
+    lowUnconfirmed = false;
 
     if (plugged || percent >= low + 5) lowArmed = true;
     if (settings.low.on && lowArmed && !plugged && percent <= low && claim('low')) {
@@ -165,11 +230,15 @@ export function createAlerts(deps: AlertDeps) {
   // Forget what has happened for one setting, as if just started.
   const startOver = (kind: (typeof KINDS)[number]) => {
     if (kind === 'power') {
-      for (const k of ['sleep', 'shutdown'] as const) { delete sentAt[k]; delete twinAt[k]; }
+      for (const k of SENT.power) delete sentAt[k];
       return;
     }
     delete sentAt[kind];
-    if (kind === 'hot') { hot.cpu = freshHot(); hot.gpu = freshHot(); hotRun++; }
+    if (kind === 'hot') {
+      for (const p of PARTS) { streak[p] = noStreak(); fired[p] = false; }
+      unsent = null;
+      hotRun++;
+    }
     else if (kind === 'low') lowArmed = true;
     else { chargedArmed = true; chargedFresh = true; }
   };
@@ -179,22 +248,25 @@ export function createAlerts(deps: AlertDeps) {
       if (program) top = { name: program, at: now() };
       heat(r);
       power(r.battery);
+      persist();
     },
 
     event(k: 'sleep' | 'shutdown' | 'resume'): void {
       if (k === 'resume') {
-        for (const s of [hot.cpu, hot.gpu]) s.since = null;
-        delete sentAt.sleep;
-        delete sentAt.shutdown;
+        for (const p of PARTS) streak[p].since = null;
         return;
       }
-      if (!settings.power.on || within(ownAt, OWN) || within(twinAt[k], TWIN) || !claim(k)) return;
-      twinAt[k] = now();
+      if (!settings.power.on || within(ownAction?.at, OWN) || !claim(k)) return;
       emit(k, k === 'sleep' ? 'Laptop is going to sleep.' : 'Laptop is shutting down.', '');
     },
 
     // The owner has just asked for sleep or shutdown from the phone: no need to tell them.
-    ownPowerAction(): void { ownAt = now(); },
+    // Returns how to take it back, should the laptop refuse.
+    ownPowerAction(): () => void {
+      const before = ownAction, mine = (ownAction = { at: now() });
+      return () => { if (ownAction === mine) ownAction = before; };
+    },
+    cancelOwnPowerAction(): void { ownAction = undefined; },
 
     test(): void {
       if (within(sentAt.test, TEST_EVERY)) return;
@@ -203,7 +275,7 @@ export function createAlerts(deps: AlertDeps) {
     },
 
     missed(since: number): Alert[] {
-      return kept.filter((a) => a.id > since && now() - a.at < MISSED);
+      return kept.filter((k) => k.a.id > since && mono() - k.seen < MISSED).map((k) => k.a);
     },
 
     get(): { settings: AlertSettings; temps: boolean; cpuTemp: boolean; gpuTemp: boolean } {
@@ -222,6 +294,7 @@ export function createAlerts(deps: AlertDeps) {
       const changed = KINDS.filter((k) => JSON.stringify(next[k]) !== JSON.stringify(settings[k]));
       settings = next;
       changed.forEach(startOver);
+      persist();
       return structuredClone(settings);
     },
 

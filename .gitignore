@@ -2,6 +2,9 @@ node_modules
 dist
 agent/config.json
 agent/config.json.tmp
+agent/config.bad.json
+agent/alerts-state.json
+agent/alerts-state.json.tmp
 agent/history.json
 agent/history.json.tmp
 app/android/app/build

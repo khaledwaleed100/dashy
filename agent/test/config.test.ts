@@ -74,3 +74,37 @@ test('config: saveConfig replaces the file rather than rewriting it', async () =
   saveConfig(dir, c);
   assert.notEqual(statSync(join(dir, 'config.json')).ino, before);
 });
+
+test('config: a BOM is not damage', async () => {
+  const { writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  writeFileSync(join(dir, 'config.json'), '\uFEFF' + JSON.stringify({ token: 'd'.repeat(32), port: 9000 }));
+  assert.equal(loadOrCreateConfig(dir).token, 'd'.repeat(32));
+});
+
+test('config: an empty or damaged file is kept aside, and a whole temporary one is used instead', async (t) => {
+  const { existsSync, readFileSync, writeFileSync } = await import('node:fs');
+  const said: string[] = [];
+  t.mock.method(console, 'warn', (m: unknown) => said.push(String(m)));
+  t.mock.method(console, 'log', (m: unknown) => said.push(String(m)));
+  const token = 'e'.repeat(32), good = JSON.stringify({ token, port: 9000 });
+  for (const bad of ['', `{"token":"${token}","po`]) {
+    const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+    writeFileSync(join(dir, 'config.json'), bad);
+    writeFileSync(join(dir, 'config.json.tmp'), good);
+    assert.deepEqual(loadOrCreateConfig(dir), { token, port: 9000 });
+    assert.equal(readFileSync(join(dir, 'config.bad.json'), 'utf8'), bad);
+    assert.equal(readFileSync(join(dir, 'config.json'), 'utf8'), good);
+    assert.equal(existsSync(join(dir, 'config.json.tmp')), false);
+  }
+  for (const tmp of [undefined, '{', '{"port":1}']) {
+    const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+    const bad = `{"token":"${token}","po`;
+    writeFileSync(join(dir, 'config.json'), bad);
+    if (tmp !== undefined) writeFileSync(join(dir, 'config.json.tmp'), tmp);
+    assert.notEqual(loadOrCreateConfig(dir).token, token);
+    assert.equal(readFileSync(join(dir, 'config.bad.json'), 'utf8'), bad);
+  }
+  assert.ok(said.length > 0);
+  assert.ok(!said.join().includes(token));
+});

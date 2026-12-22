@@ -1,0 +1,45 @@
+// alerts-state.json: what the alert engine remembers over a restart. Written whole to a temporary name,
+// flushed to disk, then renamed. Anything wrong with the file means a fresh start.
+import { readFileSync, statSync } from 'node:fs';
+import { open, rename } from 'node:fs/promises';
+
+const MAX_BYTES = 64 * 1024; // 20 short alerts are a few KB
+
+export function fileAlertStore(path: string) {
+  const tmp = `${path}.tmp`;
+  let next: string | null = null, chain = Promise.resolve(), complained = false;
+
+  const write = async () => {
+    const data = next;
+    if (data === null) return; // a later save took it along
+    next = null;
+    try {
+      const file = await open(tmp, 'w');
+      try {
+        await file.writeFile(data);
+        await file.sync();
+      } finally { await file.close(); }
+      await rename(tmp, path);
+    } catch (e) {
+      next ??= data;
+      if (!complained) console.warn(`[${new Date().toLocaleTimeString()}] could not save what the alerts remember: ${(e as Error).message}`);
+      complained = true;
+    }
+  };
+  const flush = () => (chain = chain.then(write));
+
+  return {
+    load(): unknown {
+      try {
+        if (statSync(path).size > MAX_BYTES) return undefined;
+        return JSON.parse(readFileSync(path, 'utf8'));
+      } catch { return undefined; }
+    },
+    // Returns at once: an alert never waits for the disk.
+    save(state: unknown): void {
+      next = JSON.stringify(state);
+      void flush();
+    },
+    flush,
+  };
+}

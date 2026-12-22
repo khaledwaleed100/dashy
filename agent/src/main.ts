@@ -34,6 +34,7 @@ import { nodeFileStore } from './nodeFileStore.ts';
 import { createHistory, fileHistoryStore } from './history.ts';
 import { createRecorder } from './recorder.ts';
 import { createAlerts } from './alerts.ts';
+import { fileAlertStore } from './alertStore.ts';
 import { fakeHistory, fakeStats } from './fakeStats.ts';
 import type { ServerMsg } from './protocol.ts';
 
@@ -54,6 +55,7 @@ const info = { name: hostname(), version };
 let push: (m: ServerMsg) => void = () => {};
 let server: Awaited<ReturnType<typeof startServer>>;
 let saveHistory: () => Promise<void> = async () => {}; // a second launch that never gets the port must not write
+let saveAlerts: () => Promise<void> = async () => {};
 let alertSent: Promise<void> = Promise.resolve(); // the latest alert on its way to the watching phones
 try {
   const real = process.platform === 'win32' && !process.env.FAKE;
@@ -80,15 +82,18 @@ const fileStore = nodeFileStore({ dir: filesDir });
 const files = createFiles({ store: fileStore });
 setInterval(() => { files.expire().catch(() => {}); fileStore.cleanStale().catch(() => {}); }, 60_000).unref(); // cleanStale skips live transfers and parts younger than 10 min
 process.on('exit', () => power.close());
-// Ctrl+C / closing the window: let go of any held button or key, save the history, and let a queued alert out
-installShutdownRelease(input, process, 1000, [() => saveHistory(), () => alertSent]);
+// Ctrl+C / closing the window: let go of any held button or key, save the history and the alert state, and let a queued alert out
+installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent]);
 const collector = createCollector();
 // FAKE: an invented day, kept in memory so it never replaces a real history.json
 const history = createHistory(process.env.FAKE
   ? { now: Date.now, load: () => ({ points: fakeHistory() }) }
   : { now: Date.now, ...fileHistoryStore(join(agentDir, 'history.json')) });
 const topProgram = process.env.FAKE ? async () => 'chrome' : collector.topProgram;
+// FAKE keeps nothing: the real file must not learn invented alerts
+const alertStore = process.env.FAKE ? null : fileAlertStore(join(agentDir, 'alerts-state.json'));
 const alerts = createAlerts({
+  state: alertStore?.load(), saveState: alertStore?.save,
   settings: config.alerts, name: info.name, startId: Date.now(), topProgram,
   saveSettings: (s) => { const was = config.alerts; config.alerts = s; try { saveConfig(agentDir, config); } catch (e) { config.alerts = was; throw e; } },
 });
@@ -133,6 +138,7 @@ recorder.onReading((r, top) => history.add(r, top));
 recorder.onReading((r, top) => alerts.reading(r, top));
 recorder.start();
 saveHistory = () => history.flush();
+saveAlerts = async () => alertStore?.flush();
 setInterval(() => void history.flush(), 600_000).unref();
 // Only now that this agent owns the port: a second launch must not delete the first agent's in-flight parts.
 fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] could not clean old partial files: ${(e as Error).message}`)); // never fatal

@@ -51,7 +51,7 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub; history?: Pick<History, 'get'>; alerts?: Pick<Alerts, 'get' | 'set' | 'test' | 'ownPowerAction'> } = {}) {
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub; history?: Pick<History, 'get'>; alerts?: Pick<Alerts, 'get' | 'set' | 'test' | 'ownPowerAction' | 'cancelOwnPowerAction'> } = {}) {
   const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history, alerts } = opts;
   const alertHub = () => { if (!alerts) throw new Error('Alerts are not available on this laptop.'); return alerts; };
   const historyHub = () => { if (!history) throw new Error('History is not available on this laptop.'); return history; };
@@ -80,6 +80,11 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
     last.set(name, t);
     return fn();
   };
+  // A sleep or shutdown asked for here isn't announced, unless the laptop didn't do it after all.
+  const ownPower = async (fn: () => Promise<void>) => {
+    const undo = alerts?.ownPowerAction(); // first: Windows may announce it before fn returns
+    try { await fn(); } catch (e) { undo?.(); throw e; }
+  };
   return async (cmd: Cmd, args?: CmdArgs): Promise<unknown> => {
     switch (cmd) {
       case 'controls.get': return c.get();
@@ -97,9 +102,9 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'media.shuffle': return c.media('shuffle');
       case 'media.repeat': return c.media('repeat');
       case 'gpu.reset': return guarded('gpu', () => c.gpuReset());
-      case 'pc.sleep': return guarded('sleep', () => { alerts?.ownPowerAction(); return c.sleep(); });
-      case 'pc.shutdown': return guarded('shutdown', () => { alerts?.ownPowerAction(); return c.shutdown(); });
-      case 'pc.cancelShutdown': return c.cancelShutdown();
+      case 'pc.sleep': return guarded('sleep', () => ownPower(() => c.sleep()));
+      case 'pc.shutdown': return guarded('shutdown', () => ownPower(() => c.shutdown()));
+      case 'pc.cancelShutdown': return c.cancelShutdown().then(() => alerts?.cancelOwnPowerAction());
       case 'pc.boost': return c.boost();
       case 'pc.lock': return c.lock();
       case 'clip.send': {

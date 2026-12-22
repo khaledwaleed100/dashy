@@ -244,7 +244,10 @@ test('battery from si: plugged only when it can be told', async () => {
   assert.deepEqual(await read(12, true), [null, undefined]);
   assert.deepEqual(await read(50, true), [null, undefined]);
   assert.deepEqual(await read(12, false), [false, false]);
-  assert.deepEqual(await read(80, false), [false, false]);
+  assert.deepEqual(await read(59, false), [false, false]);
+  // at 60 % and over it may be a charger held back to spare the battery
+  assert.deepEqual(await read(60, false), [null, undefined]);
+  assert.deepEqual(await read(80, false), [null, undefined]);
   assert.deepEqual(await read(100, false), [null, undefined]);
   assert.deepEqual(await read(95, false), [null, undefined]);
 });
@@ -287,4 +290,21 @@ test('topProgram: never two baselines at once', async () => {
   const { c, log } = processClock();
   assert.deepEqual(await Promise.all([c.topProgram(), c.topProgram()]), ['now', 'now']);
   assert.deepEqual(log, ['read', 'wait 2000', 'read']);
+});
+
+test('whoever is waiting on a hung read is let go when it is given up', async () => {
+  const given: (() => void)[] = [];
+  const hang = () => new Promise<never>(() => {});
+  const { c } = setup({ processes: hang, battery: hang }, { readLhm: hang, limit: (fn) => { given.push(fn); return () => {}; } });
+  let light: unknown, full: unknown, top: unknown = 'waiting';
+  void c.light({ gpu: false }).then((r) => { light = r; });
+  void c.full().then((r) => { full = r; });
+  void c.topProgram().then((r) => { top = r; });
+  const settle = () => new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 4; i++) { await settle(); for (const give of given.splice(0)) give(); }
+  await settle();
+  assert.equal((light as { cpuTemp: unknown; battery: unknown }).cpuTemp, null);
+  assert.equal((light as { battery: unknown }).battery, null);
+  assert.deepEqual((full as { procs: unknown }).procs, []);
+  assert.equal(top, null);
 });

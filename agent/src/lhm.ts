@@ -50,7 +50,8 @@ export async function readLhmCpu(url = 'http://127.0.0.1:8085/data.json'): Promi
     if (r.status === 401) return none('locked');
     const tree: unknown = await r.json();
     const cpu = parseLhmCpu(tree);
-    const isLhm = r.ok && Array.isArray((tree as Node | null)?.Children); // its answer is a tree of sensors
+    const root = tree as Node | null;
+    const isLhm = r.ok && root?.Text === 'Sensor' && Array.isArray(root.Children); // its answer is a tree of sensors
     return { ...cpu, state: cpu.temp !== null ? 'ok' : isLhm ? 'no-temp' : 'off' };
   } catch {
     return none('off');

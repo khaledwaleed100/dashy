@@ -38,6 +38,7 @@ const cases: [string, RequestListener, string, number | null][] = [
   ['some other JSON', answer(200, '{"status":"ok"}'), 'off', null],
   ['not found', answer(404, '{"Children":[]}'), 'off', null],
   ['null', answer(200, 'null'), 'off', null],
+  ['another tree with children', answer(200, '{"Text":"Home","Children":[]}'), 'off', null],
 ];
 for (const [name, handler, lhm, temp] of cases) {
   test(`sensors.get: ${name} is "${lhm}"`, async () => {

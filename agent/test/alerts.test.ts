@@ -389,6 +389,26 @@ test('a phone back after 29 minutes still gets it; a repeat still waits only 10'
   assert.equal(h.sent.length, 2);
 });
 
+test('missed: a reading over 2 minutes later proves the laptop is awake: "sleep" and "shutting down" are stale', async () => {
+  for (const kind of ['sleep', 'shutdown'] as const) {
+    const h = rig();
+    await h.read();
+    h.alerts.event(kind); // then cancelled, or woken with no resume notice
+    await h.run(8); // 2 minutes of readings: it may still be true
+    assert.deepEqual(h.alerts.missed(0).map((a) => a.kind), [kind]);
+    await h.run(1);
+    assert.deepEqual(h.alerts.missed(0), []);
+    assert.deepEqual(h.restart(S).alerts.missed(0), [], 'also in the saved state');
+  }
+  const h = rig();
+  await h.read();
+  h.alerts.event('sleep');
+  await h.pass(5 * MIN);
+  assert.equal(h.alerts.missed(0).length, 1, 'no reading yet: it may still be asleep');
+  await h.read();
+  assert.deepEqual(h.alerts.missed(0), []);
+});
+
 test('missed: higher numbers from the last 30 minutes, at most 20; numbers rise across restarts', async () => {
   const h = rig();
   h.alerts.test();

@@ -11,6 +11,7 @@ const LOW_TOLD = 60 * 60_000; // after a restart, an older "battery low" is said
 const AGAIN = 10 * 60_000, OWN = 60_000, TEST_EVERY = 5_000;
 const FRESH = 2 * 60_000, TOP_WAIT = 6_000; // how old a program name or a temperature may be
 const KEEP = 20, MISSED = 30 * 60_000; // a phone may only try again every 15 to 26 minutes
+const GOING = 2 * 60_000; // how long "going to sleep" or "shutting down" may still be true while readings arrive
 const FORGET = 12 * 3_600_000; // a saved state this old silences nothing
 const RESAVE = 10 * 60_000; // saved again this often, so a long quiet run doesn't look old
 const RANGE = { hot: [70, 105], low: [5, 50], charged: [60, 100] } as const;
@@ -248,8 +249,8 @@ export function createAlerts(deps: AlertDeps) {
     if (unsent) unsent.fired = { cpu: false, gpu: false };
   };
   // Takes a kind that is old news off the missed list.
-  const dropMissed = (kind: AlertKind) => {
-    for (let i = kept.length - 1; i >= 0; i--) if (kept[i].a.kind === kind) kept.splice(i, 1);
+  const dropMissed = (kind: AlertKind, olderThan = -Infinity) => {
+    for (let i = kept.length - 1; i >= 0; i--) if (kept[i].a.kind === kind && now() - kept[i].a.at > olderThan) kept.splice(i, 1);
   };
   // By the wall clock: the monotonic one need not count the time asleep. Looked at on every reading and
   // on resume, whichever comes first after waking, and also when Windows announced neither.
@@ -280,6 +281,8 @@ export function createAlerts(deps: AlertDeps) {
   return {
     reading(r: Reading, program: string | null): void {
       awake();
+      // A reading this long after proves it is awake: a cancelled shutdown, or a short sleep with no resume notice.
+      for (const kind of ['sleep', 'shutdown'] as const) dropMissed(kind, GOING);
       if (program) top = { name: program, at: now() };
       heat(r);
       power(r.battery);

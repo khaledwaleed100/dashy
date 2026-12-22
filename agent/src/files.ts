@@ -1,0 +1,234 @@
+import { randomBytes } from 'node:crypto';
+import { sanitizeName, uniqueName } from './fileNames.ts';
+
+// Send files: phone -> laptop transfers (begin / chunk / status / end / cancel) and the laptop's
+// "To phone" folder (list / read). The hub deals only in sanitised NAMES and opaque handles; the
+// FileStore owns every path (and re-checks containment with isInside). Nothing is ever visible
+// under its final name until `end` has checked the size.
+export type OutFile = { name: string; size: number; at: number };
+export type FileStore = {
+  freeBytes(): Promise<number>;
+  createPart(name: string): Promise<{ handle: string }>;
+  append(handle: string, bytes: Uint8Array): Promise<void>;
+  finalize(handle: string, finalName: string): Promise<void>; // atomic, never overwrites (throws instead)
+  exists(name: string): Promise<boolean>;
+  discard(handle: string): Promise<void>;
+  cleanStale(): Promise<void>;
+  listOut(): Promise<OutFile[]>;
+  readOut(name: string, offset: number, length: number): Promise<{ data: Uint8Array; size: number }>;
+};
+export type FilesHub = {
+  begin(a: { name: unknown; size: unknown }): Promise<{ fileId: string; received: number }>;
+  chunk(a: { fileId: unknown; offset: unknown; data: unknown }): Promise<{ received: number }>;
+  status(fileId: unknown): Promise<{ received: number; size: number; name: string } | null>;
+  end(fileId: unknown): Promise<{ name: string }>;
+  cancel(fileId: unknown): Promise<void>;
+  list(): Promise<OutFile[]>;
+  read(a: { name: unknown; offset: unknown; length: unknown }): Promise<{ data: string; size: number; eof: boolean }>;
+  expire(): Promise<void>; // the server calls this on an interval; every call also expires lazily
+};
+
+export const MAX_CHUNK = 262_144, MAX_SIZE = 2_147_483_648, MAX_TRANSFERS = 4, IDLE_MS = 600_000, MAX_LIST = 200;
+const MAX_B64 = 4 * Math.ceil(MAX_CHUNK / 3);
+const B64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+export const MSG = {
+  name: "That name isn't allowed.",
+  large: 'That file is too large to send (2 GB limit).',
+  how: 'How big is that file?',
+  space: "The laptop doesn't have enough free space for that file.",
+  many: 'Too many transfers are running. Finish or cancel one first.',
+  gone: "That transfer isn't running any more.",
+  order: 'That file got out of order. Try again.',
+  incomplete: "That file didn't arrive completely.",
+  notOut: "That file isn't in the To phone folder any more.",
+  chunk: "That part of the file isn't valid.",
+  save: "The laptop couldn't save that file.",
+} as const;
+
+type Transfer = { id: string; name: string; size: number; received: number; handle: string; last: number; tail: Promise<unknown>; pending: number };
+
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
+
+export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: number; newId?: () => string }): FilesHub {
+  const { store, now = Date.now, idleMs = IDLE_MS, newId = () => randomBytes(12).toString('hex') } = o;
+  const transfers = new Map<string, Transfer>();
+  const quiet = (p: Promise<unknown>) => p.then(() => undefined, () => undefined);
+
+  // Everything for one transfer runs one after another, in call order.
+  const run = <T>(t: Transfer, fn: () => Promise<T>): Promise<T> => {
+    t.pending++;
+    const p = t.tail.then(fn);
+    t.tail = quiet(p).then(() => { t.pending--; t.last = now(); });
+    return p;
+  };
+  // Remove from the table at once (frees the slot), delete the .part after in-flight work.
+  const drop = (t: Transfer): Promise<void> => {
+    if (transfers.get(t.id) === t) transfers.delete(t.id);
+    return quiet(t.tail.then(() => store.discard(t.handle)));
+  };
+  // From inside an operation of `t` itself (waiting on t.tail there would never finish).
+  const dropNow = async (t: Transfer): Promise<void> => {
+    if (transfers.get(t.id) === t) transfers.delete(t.id);
+    await quiet(store.discard(t.handle));
+  };
+  const sweep = async (): Promise<void> => {
+    const t0 = now(), stale: Promise<void>[] = [];
+    for (const t of [...transfers.values()]) if (t.pending === 0 && t0 - t.last >= idleMs) stale.push(drop(t));
+    await Promise.all(stale);
+  };
+  const live = (id: unknown): Transfer | undefined => (typeof id === 'string' ? transfers.get(id) : undefined);
+  const mustLive = (id: unknown): Transfer => { const t = live(id); if (!t) throw new Error(MSG.gone); return t; };
+  const stillMine = (t: Transfer) => { if (transfers.get(t.id) !== t) throw new Error(MSG.gone); };
+
+  return {
+    async begin(a) {
+      await sweep();
+      const name = sanitizeName(a.name);
+      if (name === null) throw new Error(MSG.name);
+      const size = a.size;
+      if (typeof size !== 'number' || !Number.isInteger(size) || size < 1) throw new Error(MSG.how);
+      if (size > MAX_SIZE) throw new Error(MSG.large);
+      if (transfers.size >= MAX_TRANSFERS) throw new Error(MSG.many);
+      const t: Transfer = { id: newId(), name, size, received: 0, handle: '', last: now(), tail: Promise.resolve(), pending: 0 };
+      transfers.set(t.id, t); // takes the slot before any await
+      try {
+        await run(t, async () => {
+          const free = await store.freeBytes();
+          if (!(free >= size * 1.1 + 104_857_600)) throw new Error(MSG.space);
+          t.handle = (await store.createPart(name)).handle;
+        });
+      } catch (e) {
+        if (transfers.get(t.id) === t) transfers.delete(t.id);
+        if (t.handle) await quiet(store.discard(t.handle));
+        throw e;
+      }
+      stillMine(t);
+      return { fileId: t.id, received: 0 };
+    },
+
+    async chunk(a) {
+      await sweep();
+      const t = mustLive(a.fileId);
+      return run(t, async () => {
+        stillMine(t);
+        const { offset, data } = a;
+        if (!isInt(offset) || offset < 0 || offset !== t.received) throw new Error(MSG.order);
+        if (typeof data !== 'string' || data.length === 0 || data.length > MAX_B64 || !B64.test(data)) throw new Error(MSG.chunk);
+        const bytes = Buffer.from(data, 'base64');
+        if (bytes.length === 0 || bytes.length > MAX_CHUNK || t.received + bytes.length > t.size) throw new Error(MSG.chunk);
+        try { await store.append(t.handle, bytes); } catch {
+          await dropNow(t); // a failed write may have left a partial chunk: the transfer cannot be trusted
+          throw new Error(MSG.save);
+        }
+        t.received += bytes.length;
+        return { received: t.received };
+      });
+    },
+
+    async status(fileId) {
+      await sweep();
+      const t = live(fileId);
+      if (!t) return null;
+      return run(t, async () => (transfers.get(t.id) === t ? { received: t.received, size: t.size, name: t.name } : null));
+    },
+
+    async end(fileId) {
+      await sweep();
+      const t = mustLive(fileId);
+      return run(t, async () => {
+        stillMine(t);
+        if (t.received !== t.size) { await dropNow(t); throw new Error(MSG.incomplete); }
+        try {
+          const taken = new Set<string>();
+          for (let tries = 0; ; tries++) {
+            const candidate = uniqueName(t.name, (c) => taken.has(c));
+            if (await store.exists(candidate)) { taken.add(candidate); continue; }
+            try { await store.finalize(t.handle, candidate); } catch (e) {
+              if (tries < 5 && (await store.exists(candidate))) { taken.add(candidate); continue; } // lost a race: next name
+              throw e;
+            }
+            transfers.delete(t.id);
+            return { name: candidate };
+          }
+        } catch {
+          await dropNow(t);
+          throw new Error(MSG.save);
+        }
+      });
+    },
+
+    async cancel(fileId) {
+      await sweep();
+      const t = live(fileId);
+      if (t) await drop(t);
+    },
+
+    async list() {
+      await sweep();
+      const all = await store.listOut();
+      return all
+        .map((f) => ({ name: f.name, size: f.size, at: f.at }))
+        .sort((x, y) => y.at - x.at)
+        .slice(0, MAX_LIST);
+    },
+
+    async read(a) {
+      await sweep();
+      const { name, offset, length } = a;
+      if (typeof name !== 'string') throw new Error(MSG.notOut);
+      if (!isInt(offset) || offset < 0 || !isInt(length) || length < 1) throw new Error(MSG.chunk);
+      const listed = (await store.listOut()).find((f) => f.name === name); // never join user text: use the listed entry
+      if (!listed) throw new Error(MSG.notOut);
+      const len = Math.min(length, MAX_CHUNK);
+      let r: { data: Uint8Array; size: number };
+      try { r = await store.readOut(listed.name, offset, len); } catch { throw new Error(MSG.notOut); }
+      return { data: Buffer.from(r.data).toString('base64'), size: r.size, eof: offset + len >= r.size };
+    },
+
+    expire: sweep,
+  };
+}
+
+// In-memory stand-in for tests and non-Windows development. `parts` is keyed by handle.
+export function memoryFileStore(opts: { free?: number } = {}): FileStore & {
+  files: Map<string, Uint8Array>;
+  parts: Map<string, Uint8Array>;
+  out: Map<string, { data: Uint8Array; at: number }>;
+  putOut(name: string, data: Uint8Array, at?: number): void;
+  log: unknown[][];
+} {
+  const files = new Map<string, Uint8Array>(), parts = new Map<string, Uint8Array>(), out = new Map<string, { data: Uint8Array; at: number }>();
+  const log: unknown[][] = [];
+  let n = 0, tick = 0;
+  return {
+    files, parts, out, log,
+    putOut(name, data, at = ++tick) { out.set(name, { data, at }); },
+    freeBytes: async () => opts.free ?? 1e15,
+    createPart: async (name) => { log.push(['createPart', name]); const handle = `${name}.${++n}.part`; parts.set(handle, new Uint8Array(0)); return { handle }; },
+    append: async (handle, bytes) => {
+      const cur = parts.get(handle);
+      if (!cur) throw new Error('no such part');
+      const next = new Uint8Array(cur.length + bytes.length);
+      next.set(cur); next.set(bytes, cur.length);
+      parts.set(handle, next);
+    },
+    finalize: async (handle, finalName) => {
+      log.push(['finalize', finalName]);
+      const cur = parts.get(handle);
+      if (!cur) throw new Error('no such part');
+      if (files.has(finalName)) throw new Error('exists');
+      files.set(finalName, cur); parts.delete(handle);
+    },
+    exists: async (name) => { log.push(['exists', name]); return files.has(name); },
+    discard: async (handle) => { parts.delete(handle); },
+    cleanStale: async () => { parts.clear(); },
+    listOut: async () => [...out].map(([name, f]) => ({ name, size: f.data.length, at: f.at })),
+    readOut: async (name, offset, length) => {
+      log.push(['readOut', name]);
+      const f = out.get(name);
+      if (!f) throw new Error('no such file');
+      return { data: f.data.slice(offset, offset + length), size: f.data.length };
+    },
+  };
+}

@@ -5,6 +5,7 @@ import type { TasksHub } from './tasks.ts';
 import type { MixerHub } from './mixer.ts';
 import type { PowerHub } from './power.ts';
 import type { InputHub } from './input.ts';
+import type { FilesHub } from './files.ts';
 import type { YouTube } from './youtube.ts';
 import { isBrowserId } from './browsers.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
@@ -47,8 +48,12 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files } = opts;
+  const fileHub = () => { if (!files) throw new Error('Files are not available on this laptop.'); return files; };
+  // Transfer ids and names: only presence is checked here; the hub validates the rest.
+  const fileId = (a?: CmdArgs) => { if (typeof a?.fileId !== 'string' || a.fileId === '' || a.fileId.length > 200) throw new Error('Which file?'); return a.fileId; };
+  const fileName = (a?: CmdArgs) => { if (a?.name === undefined || a.name === null || a.name === '') throw new Error('Which file?'); return a.name; };
   const inHub = () => { if (!input) throw new Error("Remote input isn't available on this laptop."); return input; };
   const powHub = () => { if (!power) throw new Error('Power controls are not available on this laptop.'); return power; };
   const mixHub = () => { if (!mixer) throw new Error("Sound by app isn't available on this laptop."); return mixer; };
@@ -128,6 +133,13 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'input.text': return inHub().text(args?.text);
       case 'input.click': return inHub().click({ b: args?.b, double: args?.double });
       case 'input.release': return inHub().release();
+      case 'file.begin': { const h = fileHub(); return h.begin({ name: fileName(args), size: args?.size }); }
+      case 'file.chunk': { const h = fileHub(); return h.chunk({ fileId: fileId(args), offset: args?.offset, data: args?.data }); }
+      case 'file.status': { const h = fileHub(); return h.status(fileId(args)); }
+      case 'file.end': { const h = fileHub(); return h.end(fileId(args)); }
+      case 'file.cancel': { const h = fileHub(); return h.cancel(fileId(args)); }
+      case 'file.list': return fileHub().list();
+      case 'file.read': { const h = fileHub(); return h.read({ name: fileName(args), offset: args?.offset, length: args?.length }); }
       case 'power.get': return powHub().get();
       case 'power.keepAwake': {
         const h = powHub(), { on, minutes, screen } = args ?? {};

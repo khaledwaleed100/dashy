@@ -145,6 +145,28 @@ describe('Connection', () => {
     });
   });
 
+  describe('sendFast', () => {
+    it('sends the JSON while online, with no id and no pending entry', () => {
+      const c = mk(); c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+      expect(c.sendFast({ type: 'in', k: 'move', dx: 1, dy: 2 })).toBe(true);
+      expect(JSON.parse(s.sent[1])).toEqual({ type: 'in', k: 'move', dx: 1, dy: 2 });
+      expect((c as unknown as { pending: Map<number, unknown> }).pending.size).toBe(0);
+    });
+    it('returns false and sends nothing while not online', () => {
+      const c = mk();
+      expect(c.sendFast({ type: 'in', k: 'move', dx: 1, dy: 1 })).toBe(false);
+      c.connect(P); const s = FakeSocket.all[0]; s.open();
+      expect(c.sendFast({ type: 'in', k: 'move', dx: 1, dy: 1 })).toBe(false);
+      expect(s.sent.length).toBe(1); // only the hello
+    });
+    it('returns false when the socket is no longer open', () => {
+      const c = mk(); c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+      (s as unknown as { readyState: number }).readyState = 3;
+      expect(c.sendFast({ type: 'in', k: 'move', dx: 1, dy: 1 })).toBe(false);
+      expect(s.sent.length).toBe(1);
+    });
+  });
+
   describe('player messages', () => {
     const online = () => { const c = mk(); c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' }); return { c, s }; };
     const track = { key: 'a|b|c', title: 'b', artist: 'a', album: 'c', playing: true, position: 3, duration: 200 };

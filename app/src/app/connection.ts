@@ -47,6 +47,14 @@ export class Connection {
     });
   }
 
+  /** Fire-and-forget message (no id, no reply, no timeout). Returns whether it was sent. */
+  sendFast(msg: object): boolean {
+    const ws = this.ws;
+    if (this.state() !== 'online' || !ws) return false;
+    if (ws.readyState !== undefined && ws.readyState !== 1) return false; // 1 = OPEN
+    try { ws.send(JSON.stringify(msg)); return true; } catch { return false; }
+  }
+
   private failPending(msg: string): void {
     for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error(msg)); }
     this.pending.clear();

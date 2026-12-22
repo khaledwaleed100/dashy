@@ -6,6 +6,8 @@ describe('formatTimer', () => {
     expect([0, 59, 60, 725, 3599, 3600, 3723].map(formatTimer)).toEqual(['0:00', '0:59', '1:00', '12:05', '59:59', '1:00:00', '1:02:03']);
     expect(formatTimer(3661)).toBe('1:01:01');
     expect(formatTimer(-5)).toBe('0:00');
+    expect([NaN, Infinity, -Infinity].map(formatTimer)).toEqual(['0:00', '0:00', '0:00']);
+    expect(formatTimer(1.9)).toBe('0:01');
   });
 });
 

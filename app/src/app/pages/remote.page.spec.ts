@@ -52,6 +52,10 @@ describe('RemotePage', () => {
     render();
     const css = (RemotePage as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('');
     expect(css).toMatch(/\.nav(\[_ngcontent-%COMP%\])?\s*\{[^}]*min-height:\s*max\(22dvh,\s*48px\)/);
+    const rules = css.split('}').map((r) => r.split('{')).filter((r) => r.length === 2);
+    const minH = rules.filter(([sel, body]) => /min-height/.test(body) && /\.(btn|nav)\b/.test(sel));
+    expect(minH.length).toBe(1); // only .nav sets min-height; no later .btn rule can shrink it
+    expect(minH[0][0]).toMatch(/\.nav/);
     expect(css).not.toMatch(/touch-action:\s*none/);
     expect(css).not.toMatch(/overscroll-behavior/);
   });
@@ -139,5 +143,41 @@ describe('RemotePage', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(send.mock.calls.filter((c) => c[0] === 'input.release').length).toBe(3);
     expect(session.notice()).toBeNull();
+  });
+
+  it('a newer Black screen tap wins over an older failure', async () => {
+    let rej!: (e: Error) => void;
+    send.mockImplementationOnce(() => new Promise((_, r) => { rej = r; }));
+    const { btn, f } = render();
+    const b = btn('[data-act="black"]');
+    b.click(); b.click(); // on, then off; the first is still pending
+    f.detectChanges();
+    expect(b.getAttribute('aria-checked')).toBe('false');
+    rej(new Error('x'));
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(b.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('a failing second Black screen tap restores the state it started from', async () => {
+    const { btn, f } = render();
+    const b = btn('[data-act="black"]');
+    b.click();
+    await vi.advanceTimersByTimeAsync(0);
+    send.mockRejectedValueOnce(new Error('x'));
+    b.click();
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(b.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('removes the visibilitychange listener on destroy', () => {
+    const { f } = render();
+    f.destroy();
+    const n = send.mock.calls.filter((c) => c[0] === 'input.release').length;
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    expect(send.mock.calls.filter((c) => c[0] === 'input.release').length).toBe(n);
   });
 });

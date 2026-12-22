@@ -33,7 +33,7 @@ import { Session } from '../session';
     .time { font: 700 32px Barlow, sans-serif; font-variant-numeric: tabular-nums; }
     .row { margin-top: var(--s2); }
     .row.two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
-    .btn { min-height: var(--tap); touch-action: manipulation; }
+    .btn { touch-action: manipulation; }
     .sw { width: 100%; &.on { background: var(--glass-strong); border-color: var(--mint); } }
     .btn:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
     @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }`,
@@ -43,6 +43,7 @@ export class RemotePage {
   private readonly conn = this.session.conn;
   protected readonly timer = inject(PresentationTimer);
   protected readonly black = signal(false);
+  private blackSeq = 0;
   protected shown = () => formatTimer(this.timer.elapsed());
 
   constructor() {
@@ -61,8 +62,10 @@ export class RemotePage {
   }
 
   protected async toggleBlack(): Promise<void> {
-    this.black.update((v) => !v);
-    if (!(await this.press('b'))) this.black.update((v) => !v);
+    const prev = this.black();
+    const mine = ++this.blackSeq;
+    this.black.set(!prev);
+    if (!(await this.press('b')) && mine === this.blackSeq) this.black.set(prev); // a newer tap owns the state
   }
 
   protected toggleTimer(): void { if (this.timer.running()) this.timer.pause(); else this.timer.start(); }

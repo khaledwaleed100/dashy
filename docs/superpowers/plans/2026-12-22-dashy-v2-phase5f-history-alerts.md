@@ -117,6 +117,16 @@
 - [ ] **Step 1:** Failing specs: enabling asks for permission first and stays off with a clear line if refused; unpairing stops the service; pairing again while on restarts it with the new details; limits are sent only when a slider is released, and the laptop's reply is what is shown; each warning in the spec appears for its state; browser and old-laptop texts; the test button; state is re-read when the app returns to the front; the start-up switch follows the laptop's answer, not the tap.
 - [ ] **Step 2:** Implement, 48 px, styles in budget. Checks. Commit `app: alerts and Start with Windows in Settings`.
 
+### Task 7b: The "Set up CPU temperature" guide
+
+**Files:** Modify `agent/src/lhm.ts`, `agent/src/collect.ts`, `agent/src/protocol.ts`, `controls.ts`; create `app/src/app/cpu-temp-guide.ts` + spec; modify `pages/stats.page.ts`, `alerts-card.ts`.
+
+**Interfaces — Produces:** command `sensors.get` → `{ lhm: 'ok'|'off'|'locked'|'no-temp' }`; `<app-cpu-temp-guide [(open)]>` using the existing `app-sheet`. Dismissal in `localStorage` key `cpu-temp-guide-v1`.
+
+- [ ] **Step 1:** Failing agent tests against a real local HTTP server: refused, slow, 401, HTML, JSON without a CPU, CPU with 0 °C, working.
+- [ ] **Step 2:** Failing app specs: hidden when a temperature exists, on an old laptop, or once dismissed; each state starts at its own step; asks again every 5 s only while the sheet is open; copies `https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases` through `clip.send`; closes the loop when a reading arrives; reopening from the Alerts card works after dismissal.
+- [ ] **Step 3:** Wording follows the program's own menus (Options → Remote Web Server → Run; Run On Windows Startup; Start Minimized; Minimize To Tray), names .NET Desktop Runtime 10 x64, and says other devices can open that page if the firewall allows it. Checks. Commit `app: guide for setting up CPU temperature`.
+
 ### Task 8: The History page
 
 **Files:** Create `app/src/app/history-util.ts`, `app/src/app/history-chart.ts`, `app/src/app/pages/history.page.ts`, specs. Modify `sections.ts` (`history`, after `stats` in `HOME_GRID`: 13 cards), `app.routes.ts`, routes spec.

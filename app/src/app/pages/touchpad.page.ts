@@ -109,6 +109,7 @@ export class TouchpadPage {
   protected readonly kbBottom = computed(() => (this.lift() >= PHONE_KB_MIN ? `${this.lift()}px` : 'var(--sab, 0px)'));
   protected readonly padh = computed(() => (this.kbOpen() ? `${Math.max(PAD_MIN, Math.min(PAD_MAX, this.avail() - this.kbh() - CHROME))}px` : 'min(46dvh, 380px)'));
   protected composing = false;
+  private readonly padEl = viewChild<ElementRef<HTMLElement>>('padEl');
   private readonly kbpanel = viewChild<ElementRef<HTMLElement>>('kbpanel');
   protected readonly armed = signal<Sticky>({ ctrl: false, alt: false, shift: false, win: false });
   private readonly kbin = viewChild<ElementRef<HTMLTextAreaElement>>('kbin');
@@ -237,7 +238,20 @@ export class TouchpadPage {
     const open = !this.kbOpen();
     this.kbOpen.set(open);
     if (!open) { this.composing = false; this.lift.set(0); this.sticky.clear(); this.syncMods(); return; }
-    setTimeout(() => this.kbin()?.nativeElement.focus(), 0);
+    setTimeout(() => {
+      this.kbin()?.nativeElement.focus({ preventScroll: true });
+      this.showPad();
+    }, 0);
+  }
+  /** On a short screen the strip would cover the pad's lower part: scroll the page just enough that PAD_MIN px of pad stay clear above the strip. */
+  private showPad(): void {
+    const pad = this.padEl()?.nativeElement, kb = this.kbpanel()?.nativeElement;
+    if (!pad || !kb) return;
+    try {
+      window.scrollTo?.(0, 0);
+      const over = pad.getBoundingClientRect().top + PAD_MIN - kb.getBoundingClientRect().top;
+      if (over > 0) window.scrollBy?.(0, over);
+    } catch { /* not scrollable here */ }
   }
   private syncMods(): void { this.armed.set({ ...this.sticky.state }); }
   protected tapMod(m: keyof Sticky): void { this.sticky.tap(m); this.syncMods(); }

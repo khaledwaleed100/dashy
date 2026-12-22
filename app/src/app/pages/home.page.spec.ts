@@ -130,7 +130,7 @@ describe('HomePage', () => {
     const { f, el } = render();
     click(tiles(el)[1].querySelector('.go')!);
     await settle(f);
-    expect(send).toHaveBeenCalledWith('apps.open', { appId: 'b' });
+    expect(send).toHaveBeenCalledWith('apps.open', { appId: 'b' }, 20000);
     expect(session.say).toHaveBeenCalledWith('Opening App b on your laptop');
   });
 
@@ -178,6 +178,62 @@ describe('HomePage', () => {
     f.detectChanges();
     await settle(f);
     expect(calls('apps.icons').length).toBe(1);
+  });
+
+  it('removing the last program leaves edit mode, so the next added one does not wiggle', async () => {
+    save(1);
+    const { f, el } = render();
+    click(el.querySelector('.edit')!);
+    f.detectChanges();
+    expect(el.querySelector('.qas')!.classList.contains('editing')).toBe(true);
+    click(tiles(el)[0].querySelector('.rm')!);
+    f.detectChanges(); await settle(f);
+    expect(el.querySelector('.qas')!.classList.contains('editing')).toBe(false);
+    TestBed.inject(QuickActions).add({ id: 'z', name: 'Zed' });
+    f.detectChanges();
+    expect(el.querySelector('.qas')!.classList.contains('editing')).toBe(false);
+  });
+
+  it('a failed icon request stores nothing (no "not scanned yet" nulls), is retried, and then fills in', async () => {
+    vi.useFakeTimers();
+    try {
+      save(2);
+      let fail = true;
+      send.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd !== 'apps.icons') return {};
+        if (fail) throw new Error('The laptop took too long to respond.');
+        return Object.fromEntries((args!['appIds'] as string[]).map((id) => [id, id === 'a' ? 'data:image/png;base64,AAA' : null]));
+      });
+      const { f } = render();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(localStorage.getItem('quick-icons-v1')).toBeNull();
+      expect(TestBed.inject(QuickActions).icons()).toEqual({});
+      fail = false;
+      await vi.advanceTimersByTimeAsync(2100);
+      f.detectChanges();
+      expect(TestBed.inject(QuickActions).icons()).toEqual({ a: 'data:image/png;base64,AAA', b: null });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('never has two icon requests in flight', async () => {
+    vi.useFakeTimers();
+    try {
+      save(3);
+      let inflight = 0, peak = 0;
+      send.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd !== 'apps.icons') return {};
+        inflight++; peak = Math.max(peak, inflight);
+        await new Promise((r) => setTimeout(r, 50));
+        inflight--;
+        return Object.fromEntries((args!['appIds'] as string[]).map((id) => [id, null]));
+      });
+      const { f } = render();
+      TestBed.inject(QuickActions).add({ id: 'q', name: 'Q' });
+      f.detectChanges();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(peak).toBe(1);
+      expect(TestBed.inject(QuickActions).icons()['q']).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   it('does not render a stored icon that is not an image data URL', () => {

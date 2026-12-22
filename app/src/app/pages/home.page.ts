@@ -6,7 +6,8 @@ import { Session } from '../session';
 import { Zoom, setNav, zoomName } from '../motion';
 import type { SectionId } from '../sections';
 import { Skeleton } from '../skeleton';
-import { QUICK_MAX, QuickActions, batches } from '../quick-actions';
+import { iconQueue } from '../icon-queue';
+import { QUICK_MAX, QuickActions } from '../quick-actions';
 import { dropIndex } from '../quick-reorder';
 
 const NOT_LISTED = "That program isn't in the list. Refresh and try again.";
@@ -130,7 +131,11 @@ export class HomePage {
   private dragY = 0;
   private dragEl: HTMLElement | null = null;
   private dragId = -1;
-  private readonly asked = new Set<string>();
+  // One apps.icons request at a time. A null is stored only when the laptop answered after a scan; a failed ask stores nothing and is retried.
+  private readonly iconQ = iconQueue({
+    send: (appIds) => this.conn.send('apps.icons', { appIds }, 20_000),
+    onGot: (clean) => this.quick.setIcons(clean),
+  });
   protected readonly ids = HOME_GRID;
   protected readonly sections = SECTIONS;
   protected readonly zoom = inject(Zoom);
@@ -143,25 +148,12 @@ export class HomePage {
     effect(() => {
       if (this.conn.state() !== 'online') return;
       const icons = this.quick.icons();
-      const need = this.items().map((a) => a.id).filter((id) => icons[id] === undefined && !this.asked.has(id));
-      if (need.length) untracked(() => void this.fetchIcons(need));
+      const need = this.items().map((a) => a.id).filter((id) => icons[id] === undefined);
+      if (need.length) untracked(() => this.iconQ.want(need));
     });
-    inject(DestroyRef).onDestroy(() => { this.dead = true; });
-  }
-  private dead = false;
-
-  private async fetchIcons(need: string[]): Promise<void> {
-    need.forEach((id) => this.asked.add(id));
-    for (const appIds of batches(need, 24)) {
-      try {
-        const got = await this.conn.send('apps.icons', { appIds }, 20_000);
-        if (this.dead) return;
-        if (!got || typeof got !== 'object') continue;
-        const clean: Record<string, string | null> = {};
-        for (const [k, v] of Object.entries(got)) clean[k] = typeof v === 'string' && v.startsWith('data:image/') ? v : null;
-        this.quick.setIcons(clean);
-      } catch { /* letter tiles stay */ }
-    }
+    // Nothing left to rearrange: leave edit mode so the next program added doesn't appear already wiggling.
+    effect(() => { if (this.items().length === 0) untracked(() => this.editing.set(false)); });
+    inject(DestroyRef).onDestroy(() => this.iconQ.stop());
   }
 
   protected icon(id: string): string | null {
@@ -172,7 +164,7 @@ export class HomePage {
   protected async tap(a: { id: string; name: string }): Promise<void> {
     if (this.editing()) return;
     try {
-      await this.conn.send('apps.open', { appId: a.id });
+      await this.conn.send('apps.open', { appId: a.id }, 20_000);
       this.session.say(`Opening ${a.name} on your laptop`);
     } catch (e) {
       const m = (e as Error).message;

@@ -31,6 +31,21 @@ describe('HoldButton', () => {
     vi.advanceTimersByTime(1000);
     expect(done).not.toHaveBeenCalled();
   });
+  it('move cancels the hold; a finger that stays put still completes it', () => {
+    const { done, btn } = mk();
+    const ev = (t: string, x: number, y: number) => btn.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y }));
+    ev('pointerdown', 100, 100);
+    vi.advanceTimersByTime(400);
+    ev('pointermove', 103, 104); // jitter under 10 px keeps holding
+    vi.advanceTimersByTime(300);
+    ev('pointermove', 100, 125); // a vertical swipe
+    vi.advanceTimersByTime(2000);
+    expect(done).not.toHaveBeenCalled();
+    ev('pointerdown', 100, 100);
+    ev('pointermove', 102, 103);
+    vi.advanceTimersByTime(1001);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
   it('keyboard: holding Space works, releasing early cancels', () => {
     const { done, btn } = mk();
     btn.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));

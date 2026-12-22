@@ -1,14 +1,15 @@
 import { Component, DestroyRef, computed, effect, inject, signal, viewChild, type ElementRef } from '@angular/core';
+import { iconQueue } from '../icon-queue';
 import { PageHead } from '../page-head';
 import type { AppEntry } from '../protocol';
-import { QuickActions, batches } from '../quick-actions';
+import { QuickActions } from '../quick-actions';
 import { longPress } from '../long-press';
 import { ScrollFade } from '../scroll-fade';
 import { Session } from '../session';
 import { Sheet } from '../sheet';
 import { Skeleton } from '../skeleton';
 
-const LIST_MS = 20_000, ICON_MS = 20_000, BATCH = 24, ROW_PX = 104, COLS = 4, COAST_MS = 150;
+const LIST_MS = 20_000, ICON_MS = 20_000, OPEN_MS = 20_000, BATCH = 24, ROW_PX = 104, COLS = 4, COAST_MS = 150;
 
 @Component({
   selector: 'app-apps-page',
@@ -81,7 +82,12 @@ export class AppsPage {
   protected readonly sheetOpen = signal(false);
   protected readonly picked = signal<AppEntry | null>(null);
   private readonly scrolled = signal(0);
-  private readonly asked = new Set<string>(); // ids already requested: never ask twice
+  // One apps.icons request at a time; a fling only reorders what is wanted, it never multiplies requests.
+  private readonly iconQ = iconQueue({
+    send: (appIds) => this.conn.send('apps.icons', { appIds }, ICON_MS),
+    onGot: (clean) => this.icons.update((m) => ({ ...m, ...clean })),
+    batch: BATCH,
+  });
   private pressed: AppEntry | null = null;
   private lastScroll = -Infinity;
   private scrollAtDown = 0;
@@ -101,7 +107,7 @@ export class AppsPage {
       const list = this.shown(), top = this.scrolled();
       const el = this.area()?.nativeElement;
       const reach = Math.ceil(((el?.clientHeight ?? 0) + top) / ROW_PX) * COLS + COLS;
-      void this.fetchIcons(list.slice(0, Math.max(BATCH, reach)).map((a) => a.id));
+      this.iconQ.want(list.slice(0, Math.max(BATCH, reach)).map((a) => a.id));
     });
     // One pointer handler for the whole grid; the tile under the finger is remembered on press.
     effect(() => {
@@ -121,7 +127,7 @@ export class AppsPage {
       });
       this.cleanup = () => { el.removeEventListener('pointerdown', off1); off2(); };
     });
-    inject(DestroyRef).onDestroy(() => this.cleanup?.());
+    inject(DestroyRef).onDestroy(() => { this.cleanup?.(); this.iconQ.stop(); });
   }
 
   private entryAt(t: EventTarget | null): AppEntry | null {
@@ -145,21 +151,6 @@ export class AppsPage {
     } finally { this.loading.set(false); }
   }
 
-  private async fetchIcons(ids: string[]): Promise<void> {
-    const need = ids.filter((id) => !this.asked.has(id));
-    need.forEach((id) => this.asked.add(id));
-    for (const appIds of batches(need, BATCH)) {
-      try {
-        const got = await this.conn.send('apps.icons', { appIds }, ICON_MS);
-        if (got && typeof got === 'object') {
-          const clean: Record<string, string | null> = {};
-          for (const [k, v] of Object.entries(got)) clean[k] = typeof v === 'string' && v.startsWith('data:image/') ? v : null;
-          this.icons.update((m) => ({ ...m, ...clean }));
-        }
-      } catch { /* letter tiles stay; a quiet miss */ }
-    }
-  }
-
   /** Keyboard "click" (detail 0); real taps arrive through the pointer handler. */
   protected key(e: MouseEvent, a: AppEntry): void { if (e.detail === 0) void this.open(a); }
 
@@ -169,7 +160,7 @@ export class AppsPage {
   }
 
   protected async open(a: AppEntry): Promise<void> {
-    if ((await this.session.run('apps.open', { appId: a.id })).ok) this.session.say(`Opening ${a.name} on your laptop`);
+    if ((await this.session.run('apps.open', { appId: a.id }, OPEN_MS)).ok) this.session.say(`Opening ${a.name} on your laptop`);
   }
 
   protected pick(a: AppEntry): void { this.picked.set(a); this.sheetOpen.set(true); }

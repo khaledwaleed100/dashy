@@ -71,6 +71,34 @@ describe('AppsPage', () => {
     expect(new Set(asked).size).toBe(asked.length);
   });
 
+  it('keeps one apps.icons request in flight through a fling and retries a failed batch only twice', async () => {
+    list = many(120);
+    let inflight = 0, peak = 0;
+    send.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'apps.list') return list;
+      if (cmd !== 'apps.icons') return {};
+      inflight++; peak = Math.max(peak, inflight);
+      await new Promise((r) => setTimeout(r, 30));
+      inflight--;
+      return Object.fromEntries((args!['appIds'] as string[]).map((id) => [id, null]));
+    });
+    const { f, el } = await render();
+    const area = el.querySelector('.scroll-area') as HTMLElement | null;
+    for (let y = 0; y <= 4000; y += 400) { if (area) { area.scrollTop = y; area.dispatchEvent(new Event('scroll')); } f.detectChanges(); await vi.advanceTimersByTimeAsync(5); }
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(peak).toBe(1);
+    const asked = calls('apps.icons').flatMap((c) => (c[1] as { appIds: string[] }).appIds);
+    expect(new Set(asked).size).toBe(asked.length);
+    expect(calls('apps.icons').every((c) => (c[1] as { appIds: string[] }).appIds.length <= 24)).toBe(true);
+  });
+
+  it('a failing icon request is retried once more and then given up', async () => {
+    send.mockImplementation(async (cmd: string) => { if (cmd === 'apps.list') return list; if (cmd === 'apps.icons') throw new Error('x'); return {}; });
+    await render();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(calls('apps.icons').length).toBe(2);
+  });
+
   it('icons arriving replace the letter tile', async () => {
     const { f, el } = await render();
     f.detectChanges();
@@ -83,7 +111,7 @@ describe('AppsPage', () => {
     const { f, el, session } = await render();
     tap(tiles(el)[1]);
     await vi.advanceTimersByTimeAsync(0);
-    expect(send).toHaveBeenCalledWith('apps.open', { appId: 'n' }, undefined);
+    expect(send).toHaveBeenCalledWith('apps.open', { appId: 'n' }, 20000);
     expect(session.notice()).toEqual({ text: 'Opening Notepad on your laptop', bad: false });
     send.mockImplementation(async (cmd: string) => { if (cmd === 'apps.open') throw new Error("That program isn't in the list. Refresh and try again."); return []; });
     tap(tiles(el)[1]);

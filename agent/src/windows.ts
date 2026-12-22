@@ -11,6 +11,9 @@ import { execFile } from 'node:child_process';
 import { boostScript, parseBoost } from './boost.ts';
 import { createWorker, type Worker } from './worker.ts';
 import { WORKER_PS1 } from './winScript.ts';
+import { INPUT_PS1 } from './inputScript.ts';
+import { windowsInputSink } from './windowsInput.ts';
+import type { InputSink } from './input.ts';
 import si from 'systeminformation';
 import type { TaskSource } from './tasks.ts';
 import type { MixerSource } from './mixer.ts';
@@ -26,6 +29,13 @@ export function createWindowsWorker() {
   const file = join(tmpdir(), 'laptop-dashboard-worker.ps1');
   writeFileSync(file, '\uFEFF' + WORKER_PS1, 'utf8'); // BOM so Windows PowerShell reads it as UTF-8
   return createWorker('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', file]);
+}
+
+// The input helper is a second, separate process with its own script, so a mistake there can never break the shared helper above.
+export function createInputWorker() {
+  const file = join(tmpdir(), 'laptop-dashboard-input.ps1');
+  writeFileSync(file, '\uFEFF' + INPUT_PS1, 'utf8');
+  return createWorker('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file]);
 }
 
 // A phone picture becomes a file in the temp folder plus a preview made by the helper.
@@ -65,9 +75,10 @@ export function composePowerState(r: { holding?: unknown; screen?: unknown; mode
   return { holding, screen: holding && r?.screen === true, mode: asMode(r?.mode) };
 }
 
-export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource } {
+export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource; input: InputSink } {
   const w = createWindowsWorker();
   return {
+    input: windowsInputSink({ spawn: createInputWorker }), // starts only when the first input arrives
     // Reading is systeminformation (no helper work); ending is process.kill; only bringing to front uses the helper.
     tasks: windowsTaskSource({
       processes: async () => (await si.processes()).list,

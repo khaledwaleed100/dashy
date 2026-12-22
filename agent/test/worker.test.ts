@@ -41,3 +41,23 @@ test('writing to a helper that closed its input does not crash the agent', async
   await new Promise((r) => setTimeout(r, 200)); // give a late EPIPE time to surface
   w.close();
 });
+
+test('fire writes one line, never rejects and adds no pending entry; a later call still gets its own reply', async () => {
+  const w = mk();
+  assert.equal(w.fire('move', { dx: 1, dy: 2 }), undefined);
+  assert.deepEqual(await w.call('volume', 7), { op: 'volume', level: 7 });
+  w.close();
+});
+test('fire to a helper that died or closed its input does not crash; alive() reflects the process', async () => {
+  const w = mk();
+  assert.equal(w.alive(), false, 'not started yet');
+  await assert.rejects(w.call('die'), /stopped/);
+  assert.equal(w.alive(), false);
+  w.fire('move', { dx: 1, dy: 1 }); // restarts the helper
+  assert.equal(w.alive(), true);
+  w.close();
+  assert.equal(w.alive(), false);
+  const w2 = createWorker(process.execPath, ['-e', 'require("fs").closeSync(0); setTimeout(() => {}, 800)'], { timeoutMs: 300 });
+  w2.fire('a'); await new Promise((r) => setTimeout(r, 200)); w2.fire('b'); await new Promise((r) => setTimeout(r, 200));
+  w2.close();
+});

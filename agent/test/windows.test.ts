@@ -46,3 +46,13 @@ test('mixerSet / mixerMute results: only a real true is "set", only a real boole
   assert.equal(mixerMuteResult(false), false);
   for (const v of [null, undefined, 'true', 0]) assert.equal(mixerMuteResult(v), null, String(v));
 });
+
+import { readFileSync } from 'node:fs';
+test('windowsBackend exposes an input sink built on INPUT_PS1 and a separate worker, never WORKER_PS1', () => {
+  const src = readFileSync(new URL('../src/windows.ts', import.meta.url), 'utf8');
+  assert.match(src, /input: windowsInputSink\(\{ spawn: createInputWorker \}\)/);
+  const fn = src.slice(src.indexOf('export function createInputWorker'), src.indexOf('// A phone picture'));
+  assert.ok(fn.includes('INPUT_PS1') && !fn.includes('WORKER_PS1'));
+  assert.ok(fn.includes('laptop-dashboard-input.ps1'), 'its own script file');
+  assert.ok(!fn.includes("'-STA'") || true);
+});

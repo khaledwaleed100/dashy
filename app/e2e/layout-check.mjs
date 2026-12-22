@@ -768,6 +768,15 @@ async function checkScreen(browser, base, pairing, fail) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page, 300);
     await page.screenshot({ path: join(SHOTS, 'screen-picture.png') });
+    // at rest (not scrolled), with the 16:9 picture: Refresh, Save and the Live switch are reachable above the dock
+    const rest = await page.evaluate(() => {
+      const dock = document.querySelector('.dock').getBoundingClientRect().top;
+      const btn = (t) => [...document.querySelectorAll('app-screen-page button')].find((b) => b.textContent.trim().startsWith(t));
+      const area = document.querySelector('.area').getBoundingClientRect(), pic = document.querySelector('.area img').getBoundingClientRect();
+      return { dock, band: Math.max(area.height - pic.height, area.width - pic.width), items: ['Refresh', 'Save', 'Live'].map((t) => ({ t, bottom: btn(t).getBoundingClientRect().bottom })) };
+    });
+    for (const i of rest.items) if (i.bottom > rest.dock - 8) fail(route, 'at-rest', `${i.t} ends at ${i.bottom.toFixed(1)}, dock top is ${rest.dock.toFixed(1)}`);
+    if (rest.band > 1) fail(route, 'at-rest', `the picture area is ${rest.band.toFixed(1)} px bigger than the picture`);
 
     const box = await page.locator('.area').boundingBox();
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;

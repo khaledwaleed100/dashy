@@ -189,10 +189,194 @@ describe('ScreenPage', () => {
     expect(el.textContent).not.toContain('Nope.');
   });
 
+  it('Live off in the middle of a request keeps that picture, asks no more and leaves Refresh usable once it lands', async () => {
+    const p = await render();
+    await p.live();
+    const s = slow();
+    await p.tick(2000);
+    await p.live();
+    expect(p.btn('Refresh').disabled).toBe(true); // busy, not locked: the answer is still wanted
+    s.ok(); await p.tick();
+    expect(p.img()!.getAttribute('src')).toBe(jpg('SLOW'));
+    expect(p.btn('Refresh').disabled).toBe(false);
+    await p.tick(20_000);
+    expect(peeks()).toHaveLength(2);
+  });
+
+  it('Refresh shows busy while a Live request is on its way', async () => {
+    const p = await render();
+    await p.live();
+    const s = slow();
+    await p.tick(2000);
+    expect(p.btn('Refresh').disabled).toBe(true);
+    s.ok(); await p.tick();
+    expect(p.btn('Refresh').disabled).toBe(false);
+  });
+
+  it('a Refresh late in the Live wait starts the 2 s again from its finish', async () => {
+    const p = await render();
+    await p.live();
+    await p.tick(1900);
+    await p.click('Refresh'); // answered at once, 100 ms before the old wait ends
+    expect(peeks()).toHaveLength(2);
+    await p.tick(1999);
+    expect(peeks()).toHaveLength(2);
+    await p.tick(1);
+    expect(peeks()).toHaveLength(3);
+  });
+
+  it('a pick during the Live wait starts the 2 s again from its picture', async () => {
+    screens = two;
+    const p = await render();
+    await p.live();
+    await p.tick(1900);
+    (p.el.querySelectorAll('[role="radio"]')[1] as HTMLButtonElement).click(); await p.tick();
+    expect(peeks()).toHaveLength(2);
+    await p.tick(1999);
+    expect(peeks()).toHaveLength(2);
+    await p.tick(1);
+    expect(peeks()).toHaveLength(3);
+  });
+
+  it('switching Live on just after a picture waits out the 2 s', async () => {
+    const p = await render();
+    await p.click('Peek');
+    await p.tick(500);
+    await p.live();
+    await p.tick(1499);
+    expect(peeks()).toHaveLength(1);
+    await p.tick(1);
+    expect(peeks()).toHaveLength(2);
+  });
+
+  const lists = () => send.mock.calls.filter((c) => c[0] === 'screen.list').length;
+  const radios = (el: HTMLElement) => [...el.querySelectorAll('[role="radio"]')] as HTMLButtonElement[];
+
+  it('a failed re-list keeps the known screens, and a failing streak re-lists once', async () => {
+    screens = two;
+    const p = await render();
+    await p.click('Peek');
+    radios(p.el)[1].click(); await p.tick();
+    screens = new Error('locked');
+    const fail = () => Promise.reject(new Error("Couldn't capture the screen. The laptop may be locked."));
+    replies.push(fail, fail, fail);
+    await p.live();
+    for (let i = 0; i < 3; i++) await p.tick(2000);
+    expect(peeks().length).toBeGreaterThanOrEqual(5);
+    expect(lists()).toBe(2); // the first one and one for the whole streak
+    expect(radios(p.el)).toHaveLength(2);
+    expect(peeks().at(-1)![1]).toMatchObject({ screenId: 1 });
+    await p.tick(2000); // success ends the streak
+    replies.push(fail);
+    await p.tick(2000);
+    expect(lists()).toBe(3);
+  });
+
+  it('after "Which screen?" a list without the chosen screen goes back to the default', async () => {
+    screens = two;
+    const p = await render();
+    await p.click('Peek');
+    radios(p.el)[1].click(); await p.tick();
+    replies.push(() => Promise.reject(new Error('Nope.')));
+    await p.click('Refresh'); // uses up the streak's one re-list, screen 2 still there
+    screens = [two[0]];
+    replies.push(() => Promise.reject(new Error('Which screen?')));
+    await p.click('Refresh');
+    expect(lists()).toBe(3);
+    expect(p.el.querySelector('[role="radiogroup"]')).toBeNull();
+    await p.click('Refresh');
+    expect(peeks().at(-1)![1]).not.toHaveProperty('screenId');
+  });
+
+  it('after a pick the old picture is dimmed under "Loading <name>" until the new one arrives', async () => {
+    screens = two;
+    const p = await render();
+    await p.click('Peek');
+    const s = slow();
+    radios(p.el)[1].click(); await p.tick();
+    expect(p.el.querySelector('.area')!.classList.contains('dim')).toBe(true);
+    expect(p.el.textContent).toContain('Loading Screen 2…');
+    expect(p.el.textContent).toContain('on Screen 1.');
+    s.ok(); await p.tick();
+    expect(p.el.querySelector('.area')!.classList.contains('dim')).toBe(false);
+    expect(p.el.textContent).not.toContain('Loading');
+    expect(p.el.textContent).toContain('on Screen 2.');
+  });
+
+  it('a failed pick keeps the old picture, still captioned with its own screen', async () => {
+    screens = two;
+    const p = await render();
+    await p.click('Peek');
+    replies.push(() => Promise.reject(new Error('Nope.')));
+    radios(p.el)[1].click(); await p.tick();
+    expect(p.img()!.getAttribute('src')).toBe(jpg('AAA1'));
+    expect(p.el.textContent).toContain('Taken at 3:40 pm on Screen 1.');
+    expect(p.el.textContent).not.toContain('Loading');
+    expect(p.el.querySelector('.area')!.classList.contains('dim')).toBe(false);
+  });
+
+  it('the picture area takes the picture\'s own shape', async () => {
+    const p = await render();
+    const area = p.el.querySelector('.area') as HTMLElement;
+    expect(area.style.getPropertyValue('--ar')).toBe('');
+    shot = { w: 600, h: 1200 };
+    await p.click('Peek');
+    expect(area.style.getPropertyValue('--ar')).toBe('0.5');
+  });
+
+  it('a resize keeps the centre of a zoomed picture', async () => {
+    let resized!: () => void;
+    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { resized = cb; } observe() {} disconnect() {} });
+    try {
+      const p = await render();
+      await p.click('Peek');
+      pinch(p.el.querySelector('.area')!); // 2x about the middle of 300 x 200
+      await p.tick();
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 600 });
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 400 });
+      resized(); await p.tick();
+      expect(p.img()!.style.transform).toBe('translate(-300px, -200px) scale(2)');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('a cancelled pointer lets go of the picture', async () => {
+    const p = await render();
+    await p.click('Peek');
+    const area = p.el.querySelector('.area')!;
+    pointer(area, 'pointerdown', 1, 130, 100, true); pointer(area, 'pointerdown', 2, 170, 100);
+    pointer(area, 'pointercancel', 2, 170, 100);
+    pointer(area, 'pointermove', 2, 290, 100);
+    await p.tick();
+    expect(scaleOf(p.el)).toBe(1);
+  });
+
+  it('Save: closing the share sheet is silent, another failure says so, and Save works again', async () => {
+    const share = vi.fn(async (): Promise<void> => { throw Object.assign(new Error('x'), { name: 'AbortError' }); });
+    Object.assign(navigator, { share, canShare: () => true });
+    const url = URL.createObjectURL;
+    try {
+      const p = await render();
+      shot = { jpeg: jpg('/9j/') };
+      await p.click('Peek');
+      await p.click('Save');
+      expect(p.el.textContent).not.toContain("Couldn't save");
+      Object.assign(navigator, { canShare: () => false });
+      URL.createObjectURL = () => { throw new Error('no'); };
+      await p.click('Save');
+      expect(p.el.textContent).toContain("Couldn't save the picture. Try again.");
+      Object.assign(navigator, { canShare: () => true });
+      await p.click('Save');
+      expect(share).toHaveBeenCalledTimes(2);
+    } finally {
+      URL.createObjectURL = url;
+      delete (navigator as unknown as Record<string, unknown>)['share'];
+      delete (navigator as unknown as Record<string, unknown>)['canShare'];
+    }
+  });
+
   for (const [what, stop, resume] of [
-    ['the switch goes off', (p: { live: () => Promise<void> }) => p.live(), (p: { live: () => Promise<void> }) => p.live()],
-    ['offline', async () => state.set('reconnecting'), async () => state.set('online')],
-    ['the page is hidden', async () => visibility(true), async () => visibility(false)],
+    ['offline', async (_?: unknown) => state.set('reconnecting'), async (_?: unknown) => state.set('online')],
+    ['the page is hidden', async (_?: unknown) => visibility(true), async (_?: unknown) => visibility(false)],
   ] as const) {
     it(`Live stops when ${what}, drops the late picture, and resumes`, async () => {
       const p = await render();

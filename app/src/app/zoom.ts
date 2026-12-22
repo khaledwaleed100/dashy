@@ -19,7 +19,7 @@ export interface Zoom {
   clear(): void;
   /** A new picture: back to fit. */
   reset(box: Size, content: Size): void;
-  /** The box changed size: keep the zoom, stay inside the edges. */
+  /** The box changed size: keep the zoom and the centre point, stay inside the edges. */
   setBox(box: Size): void;
 }
 
@@ -100,6 +100,17 @@ export function createZoom(o: { min?: number; max?: number } = {}): Zoom {
       last = null;
       clamp();
     },
-    setBox(b) { box = { ...b }; clamp(); },
+    setBox(b) {
+      if (!(b.w > 0 && b.h > 0)) return; // hidden or not laid out: nothing to learn from it
+      const f = fitted();
+      // the picture point in the middle of the box stays in the middle (rotation)
+      const mid = f.w > 0 ? { x: (box.w / 2 - v.x) / v.scale / f.w, y: (box.h / 2 - v.y) / v.scale / f.h } : null;
+      box = { ...b };
+      if (mid) {
+        const g = fitted();
+        v = { scale: v.scale, x: b.w / 2 - mid.x * g.w * v.scale, y: b.h / 2 - mid.y * g.h * v.scale };
+      }
+      clamp();
+    },
   };
 }

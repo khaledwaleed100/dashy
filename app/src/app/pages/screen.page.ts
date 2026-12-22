@@ -7,7 +7,7 @@ import { saveBlob } from '../transfers';
 import { createZoom, type Size, type View } from '../zoom';
 
 type Screen = { id: number; name: string; primary: boolean };
-type Shot = { jpeg: string; w: number; h: number; at: number };
+type Shot = { jpeg: string; w: number; h: number; at: number; screenId: number | undefined };
 
 const TIMEOUT_MS = 14_000; // longer than the laptop's own 10 s limit for screen.list and screen.peek
 const LIVE_MS = 2000; // from the end of one picture to the request for the next
@@ -26,7 +26,7 @@ const FAILED = "Couldn't capture the screen. The laptop may be locked.";
         }
       </div>
     }
-    <div #area class="area glass" [class.has]="shot()" (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up($event)" (pointercancel)="cancel($event)"
+    <div #area class="area glass" [class.has]="shot()" [class.dim]="loading()" [style.--ar]="ratio()" (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up($event)" (pointercancel)="cancel($event)"
       (contextmenu)="$event.preventDefault()">
       @if (shot(); as s) {
         <img [src]="s.jpeg" alt="Your laptop's screen" draggable="false" [style.width.px]="size().w" [style.height.px]="size().h"
@@ -36,12 +36,13 @@ const FAILED = "Couldn't capture the screen. The laptop may be locked.";
       } @else {
         <p class="hint">Tap Peek to see your laptop's screen.</p>
       }
+      @if (loading(); as name) { <p class="loading" role="status">Loading {{ name }}…</p> }
     </div>
-    @if (shot(); as s) { <p class="hint">Taken at {{ time(s.at) }}. Pinch or double-tap to zoom.</p> }
+    @if (shot(); as s) { <p class="hint">Taken at {{ time(s.at) }}{{ takenOf() }}. Pinch or double-tap to zoom.</p> }
     <p class="err" role="status">{{ error() }}</p>
     @if (!online()) { <p class="hint" role="status">Connect to your laptop to see its screen.</p> }
     <div class="act">
-      <button class="btn" type="button" [disabled]="!online() || (busy() && !live())" (click)="peekNow()">{{ shot() ? 'Refresh' : 'Peek' }}</button>
+      <button class="btn" type="button" [disabled]="!online() || busy()" (click)="peekNow()">{{ shot() ? 'Refresh' : 'Peek' }}</button>
       @if (shot()) { <button class="btn ghost" type="button" (click)="save()">Save</button> }
     </div>
     <button class="switch" type="button" role="switch" [attr.aria-checked]="live()" (click)="live.set(!live())">
@@ -53,10 +54,12 @@ const FAILED = "Couldn't capture the screen. The laptop may be locked.";
     .chip { flex: 1; min-width: var(--tap); min-height: var(--tap); padding: 0 var(--s3); border-radius: 16px; border: 1px solid var(--glass-border); background: var(--glass); color: var(--text); font: 600 15px Barlow, sans-serif; cursor: pointer;
       &.on { background: var(--glass-strong); border-color: var(--mint); }
       &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } }
-    .area { position: relative; height: min(52dvh, 460px); overflow: hidden; border-radius: 20px; display: grid; align-content: center; padding: 0; }
+    .area { --cap: min(46dvh, 420px); position: relative; width: min(100%, calc(var(--cap) * var(--ar, 1.7778))); aspect-ratio: var(--ar, 1.7778); margin-inline: auto; overflow: hidden; border: 0; border-radius: 20px; display: grid; align-content: center; padding: 0; }
+    .area.dim img { opacity: .35; }
+    .area .loading { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: var(--s3); text-align: center; }
     .area.has { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     img { position: absolute; top: 0; left: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
-    .sk { padding: var(--s4); }
+    .sk { padding: var(--s4); overflow: hidden; }
     .area .hint { text-align: center; padding: var(--s4); }
     .hint { margin: var(--s2) 0 0; }
     .err { margin: var(--s2) 0 0; overflow-wrap: anywhere; &:empty { margin: 0; } }
@@ -73,6 +76,15 @@ export class ScreenPage {
   protected readonly screens = signal<Screen[]>([]);
   private readonly picked = signal<number | undefined>(undefined); // undefined: the owner has not chosen, the laptop shows its primary screen
   protected readonly checked = computed(() => this.picked() ?? (this.screens().find((s) => s.primary) ?? this.screens()[0])?.id);
+  protected readonly ratio = computed(() => { const s = this.shot(); return s ? s.w / s.h : null; });
+  protected readonly loading = signal(''); // the name of the screen just picked, until its picture (or its error) arrives
+  // which screen the picture on show is of; said only when there is more than one to mistake it for
+  protected readonly takenOf = computed(() => {
+    const s = this.shot(), all = this.screens();
+    if (!s || all.length < 2) return '';
+    const of = all.find((x) => (s.screenId === undefined ? x.primary : x.id === s.screenId));
+    return of ? ` on ${of.name}` : '';
+  });
   protected readonly view = signal<View>({ scale: 1, x: 0, y: 0 });
   protected readonly size = signal<Size>({ w: 0, h: 0 });
   private readonly visible = signal(typeof document === 'undefined' || document.visibilityState !== 'hidden');
@@ -84,13 +96,16 @@ export class ScreenPage {
   private again = false; // another screen was chosen while it was on its way
   private gen = 0; // bumped when a picture on its way is no longer wanted (another screen or laptop)
   private rezoom = false; // the next picture is of another screen
+  private lastDone = 0; // when the last screen.peek of any kind finished
+  private hides = 0; // times the page has been hidden
+  private relisted = false; // screen.list was already asked again in this run of failures
   private gone = false;
   private saving = false;
 
   constructor() {
     const onVis = () => {
       this.visible.set(document.visibilityState !== 'hidden');
-      if (document.visibilityState === 'hidden') this.drop();
+      if (document.visibilityState === 'hidden') { this.hides++; this.drop(); }
     };
     document.addEventListener('visibilitychange', onVis);
     inject(DestroyRef).onDestroy(() => {
@@ -104,7 +119,7 @@ export class ScreenPage {
       untracked(() => {
         if (pairing !== null && id !== pairing) { // another laptop: nothing on the page is its
           this.gen++;
-          this.shot.set(null); this.screens.set([]); this.picked.set(undefined); this.error.set('');
+          this.shot.set(null); this.screens.set([]); this.picked.set(undefined); this.error.set(''); this.loading.set(''); this.relisted = false;
         }
         pairing = id;
       });
@@ -116,20 +131,18 @@ export class ScreenPage {
       onCleanup(() => { alive = false; });
       untracked(() => void this.list(() => alive && !this.gone));
     });
-    // Live: one loop per run. It waits for whatever is already on its way, so two requests never overlap.
+    // Live: one timer at a time, set only while nothing is on its way and measured from the last finish, whoever asked.
     effect((onCleanup) => {
       if (!this.live() || !this.online() || !this.visible()) return;
       this.session.pairingId();
-      this.picked(); // choosing a screen starts the 2 s again after its picture
-      let alive = true;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      onCleanup(() => { alive = false; clearTimeout(timer); });
-      const wanted = () => alive && !this.gone && this.conn.state() === 'online' && document.visibilityState !== 'hidden';
-      const step = async () => {
-        await (this.current ?? this.peek(wanted));
-        if (alive && !this.gone) timer = setTimeout(() => void step(), LIVE_MS);
-      };
-      untracked(() => void step());
+      if (this.busy()) return; // runs again when it finishes
+      const wait = Math.max(0, Math.min(LIVE_MS, this.lastDone + LIVE_MS - Date.now()));
+      const timer = setTimeout(() => {
+        const hides = this.hides;
+        // switching Live off keeps the picture on its way; leaving, hiding or losing the laptop drops it
+        void this.peek(() => !this.gone && hides === this.hides && this.conn.state() === 'online' && document.visibilityState !== 'hidden');
+      }, wait);
+      onCleanup(() => clearTimeout(timer));
     });
     effect((onCleanup) => {
       const el = this.area()?.nativeElement;
@@ -142,16 +155,15 @@ export class ScreenPage {
 
   protected time(at: number): string { return clockTime(new Date(at)); }
 
+  // A failed list changes nothing: the screens already known stay (with none ever known there is no picker, and Peek still works).
   private async list(wanted: () => boolean): Promise<void> {
-    let screens: Screen[] = [];
-    try {
-      const r = await this.conn.send('screen.list', undefined, TIMEOUT_MS);
-      if (Array.isArray(r)) screens = r.filter((s): s is Screen => !!s && typeof s.id === 'number' && typeof s.name === 'string');
-    } catch { /* quiet: no picker, Peek still works */ }
-    if (!wanted()) return;
+    let r: unknown;
+    try { r = await this.conn.send('screen.list', undefined, TIMEOUT_MS); } catch { return; }
+    if (!wanted() || !Array.isArray(r)) return;
+    const screens = r.filter((s): s is Screen => !!s && typeof s.id === 'number' && typeof s.name === 'string');
     this.screens.set(screens);
     const p = this.picked();
-    if (p !== undefined && screens.length && !screens.some((s) => s.id === p)) { this.picked.set(undefined); this.rezoom = true; } // unplugged
+    if (p !== undefined && !screens.some((s) => s.id === p)) { this.picked.set(undefined); this.rezoom = true; } // unplugged
   }
 
   protected peekNow(): void {
@@ -166,6 +178,7 @@ export class ScreenPage {
     if (!changed) return;
     this.gen++;
     this.rezoom = true;
+    if (this.shot()) this.loading.set(this.screens().find((s) => s.id === id)?.name ?? 'the screen');
     if (this.current) this.again = true;
     else if (this.shot() || this.live()) void this.peek(() => !this.gone);
   }
@@ -174,9 +187,12 @@ export class ScreenPage {
   private peek(wanted: () => boolean): Promise<void> {
     return this.current ??= this.capture(wanted).finally(() => {
       this.current = null;
-      if (!this.again) return;
+      this.lastDone = Date.now();
+      this.busy.set(false);
+      const again = this.again && !this.gone && this.conn.state() === 'online';
       this.again = false;
-      if (!this.gone && this.conn.state() === 'online') void this.peek(() => !this.gone);
+      if (again) void this.peek(() => !this.gone);
+      else this.loading.set('');
     });
   }
 
@@ -189,14 +205,18 @@ export class ScreenPage {
       if (gen !== this.gen || !wanted()) return;
       const { jpeg, w, h, at } = r ?? {};
       if (typeof jpeg !== 'string' || !JPEG.test(jpeg) || !(Number(w) > 0) || !(Number(h) > 0)) throw new Error(FAILED);
-      this.show({ jpeg, w: Number(w), h: Number(h), at: typeof at === 'number' ? at : Date.now() });
+      this.show({ jpeg, w: Number(w), h: Number(h), at: typeof at === 'number' ? at : Date.now(), screenId });
       this.error.set('');
+      this.relisted = false;
     } catch (e) {
       if (gen !== this.gen || !wanted()) return;
-      this.error.set((e as Error).message || FAILED); // in place, never a toast: Live would repeat it
-      if (screenId !== undefined) void this.list(() => !this.gone && gen === this.gen); // the screen may have been unplugged
-    } finally {
-      this.busy.set(false);
+      const message = (e as Error).message || FAILED;
+      this.error.set(message); // in place, never a toast: Live would repeat it
+      // the screen may have been unplugged: ask for the list again, once per run of failures (a locked laptop fails every time)
+      if (screenId !== undefined && (!this.relisted || message === 'Which screen?')) {
+        this.relisted = true;
+        void this.list(() => !this.gone && gen === this.gen);
+      }
     }
   }
 
@@ -207,6 +227,7 @@ export class ScreenPage {
     if (prev && !this.rezoom && prev.w === next.w && prev.h === next.h) return;
     this.rezoom = false;
     const el = this.area()?.nativeElement;
+    el?.style.setProperty('--ar', String(next.w / next.h)); // the area takes the new shape before it is measured
     this.zoom.reset({ w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 }, next);
     this.sync();
   }

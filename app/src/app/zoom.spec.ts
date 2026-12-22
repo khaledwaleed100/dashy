@@ -160,6 +160,19 @@ describe('createZoom', () => {
     expect(z.view()).toEqual({ scale: 1, x: 50, y: 0 });
   });
 
+  it('setBox() keeps the centre of a zoomed view (rotation)', () => {
+    const z = make();
+    pinch(z, 100, 80, 40, 80);
+    const mid = under(z, 150, 100);
+    z.setBox({ w: 600, h: 400 }); // the fitted picture doubles
+    expect(z.view().scale).toBeCloseTo(2, 9);
+    expect(under(z, 300, 200).x).toBeCloseTo(mid.x * 2, 9);
+    expect(under(z, 300, 200).y).toBeCloseTo(mid.y * 2, 9);
+    z.setBox({ w: 0, h: 0 });
+    z.setBox({ w: 600, h: 400 });
+    expect(under(z, 300, 200).x).toBeCloseTo(mid.x * 2, 9);
+  });
+
   it('an unmeasured box does not produce NaN', () => {
     const z = make({ w: 0, h: 0 });
     pinch(z, 0, 0, 40, 80);

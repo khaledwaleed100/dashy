@@ -14,7 +14,7 @@
 
 - Branch `claude/affectionate-hopper-7s40sv`; helpers commit by explicit path and don't push; no tags; publishing waits for the owner's yes.
 - Checks: `cd agent && npm test && npx tsc --noEmit`; `cd app && npx ng test --watch=false && npx ng build && npx ng build --configuration development && npm run check:layout`; `app/android/test-java.sh`.
-- No `backdrop-filter` and no `filter: blur` anywhere in `app/src` when Task 1 is done. Animate only `transform` and `opacity`; page changes at most 260 ms; reduced motion means no movement.
+- No `backdrop-filter` and no `filter: blur` anywhere in `app/src` when Task 1 is done. Animate only `transform` and `opacity`; page changes at most 260 ms (exception: Task 6's cubes, a canvas and a stepped `clip-path`, at most 700 ms); reduced motion means no movement.
 - Tap targets at least 48 px, text contrast at least 4.5:1 over every theme and over a bright and a dark photo, component styles under 8 kB.
 - The owner's photo, themes, pairing and Quick actions survive the update; saved values are treated as untrusted.
 - Agent code: only syntax Node's type-stripping supports. C# is C# 5, no `$` or backtick in it, `"@` at column 0. `WORKER_PS1` is not edited.
@@ -79,11 +79,17 @@
 
 **Files:** Create `app/src/app/home-button.ts` + spec. Modify `app.html`, `app.ts`, `app.scss`, `styles.scss`, `motion.ts`, `back.ts`, `app.config.ts`, `sections.ts`, `pages/home.page.ts`, `page-head.ts`, `pages/touchpad.page.ts`, `pages/screen.page.ts`, `pages/settings.page.ts`, specs, `app/e2e/layout-check.mjs`. Delete `dock.ts`, `dock-prefs.ts` + specs.
 
-**Waits for the owner's choice** of placement and sign (mock-up: https://claude.ai/artifact/XNQdr8Rj7SPadW1GZCEzts). Default if he leaves it to us: shrinking drop with the panel sign.
+**Decided by the owner:** the pixel house at the bottom centre; cubes that start at the house; Android Back goes Home. Mock-up, whose drawing code (`grid`, `paint`, `HOUSE`) may be reused: https://claude.ai/artifact/86iZ2WE2cvNMh55vLqX8Hk
 
-- [ ] **Step 1:** Failing specs: absent on Home and pairing; on every other page; hidden while the keyboard or a sheet is open; in the page header on Touchpad; hidden with Screen's controls in full screen; press goes Home and Home's scroll starts at the top; double press navigates once; `backAction` for a child page returns its parent; a saved dock choice is harmless.
-- [ ] **Step 2:** Implement with `transform`/`opacity` only; remove router view transitions; Home order: now playing, 12 sections in three columns, Quick actions; the Stats card shows the hottest temperature.
-- [ ] **Step 3:** Layout check for 24 px and 48 px bottom insets: the button is above the inset, never over the last row at the end of a page, at least 12 px from Android's area. Checks and smoothness numbers. Commit `app: one Home button instead of the dock`.
+**Interfaces — Produces:** `cubes.ts`: `houseCells(): [number, number][]`, `openingPath(w: number, h: number, cx: number, cy: number, radius: number): string` (the stepped `clip-path`, `''` when nothing is open), `drawCubes(ctx, geometry, pull, colours): void`. `home-button.ts`: `HomeButton`, and `GoHome.start(): Promise<void>` used by the house, the page header arrow and `back.ts`; one run at a time.
+
+- Home must be on screen behind the leaving page. Render it only for the length of the pull or animation, never permanently: its live readings must not run twice.
+- One canvas, at most device pixel ratio 2, cubes of 20 px; no work and no animation frame while at rest. If a run is slower than two frames in ten late, the next runs use 32 px cubes for that session.
+- `backAction` order: sheet, keyboard, full screen, add mode, re-pair (`/pair?again=1` returns to Settings), else Home; Home and first pairing exit.
+
+- [ ] **Step 1:** Failing specs: absent on Home and pairing; on every other page; hidden while the keyboard or a sheet is open; in the page header on Touchpad; hidden with Screen's controls in full screen; press goes Home and Home's scroll starts at the top; double press, and Back during the animation, navigate once; a pull under the limit puts the page back; `backAction` for every page, including `/history`, returns Home, with each exception above; the opening is centred on the house and covers all four corners at the end; reduced motion goes straight Home; the canvas is cleared and the clip removed afterwards; a saved dock choice is harmless.
+- [ ] **Step 2:** Implement; remove router view transitions; Home order: now playing, 12 sections in three columns, Quick actions; the Stats card shows the hottest temperature.
+- [ ] **Step 3:** Layout check for 24 px and 48 px bottom insets: the button is above the inset, never over the last row at the end of a page, at least 12 px from Android's area. Checks, and smoothness numbers that include going Home from Apps and Tasks. Commit `app: one Home button instead of the dock`.
 
 ### Task 7: The "Set up CPU temperature" guide
 

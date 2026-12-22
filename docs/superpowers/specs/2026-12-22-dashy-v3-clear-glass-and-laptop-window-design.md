@@ -28,7 +28,7 @@ The owner tested v0.10.0-beta.1 on his own laptop and phone. In his words: the a
 ### Speed
 
 - No live blur (`backdrop-filter`) and no large `filter: blur` anywhere. The photo is blurred **once** when it is chosen or its blur is changed, and stored; cards are translucent tints with a light top edge over it.
-- Page changes animate only `transform`, `opacity` and the drop's circle, at most 260 ms. The browser's whole-page view transitions are removed.
+- Page changes animate only `transform` and `opacity`, at most 260 ms. The browser's whole-page view transitions are removed. The one exception is going Home (below): a canvas and a stepped `clip-path`, at most 700 ms, kept only if it passes the smoothness check.
 - Pages open at once with what is already known and fill in; no page waits for the laptop before it appears.
 - Lists stay light: app icons keep loading on demand, and off-screen rows are skipped (`content-visibility`).
 - **Measured, not assumed:** a script opens and scrolls Home, Apps and Tasks in Chromium at 6x CPU slowdown, before and after, and records dropped frames and slowest frame. The after must be clearly better, and the owner's phone has the last word.
@@ -37,8 +37,11 @@ The owner tested v0.10.0-beta.1 on his own laptop and phone. In his words: the a
 
 - Home, top to bottom: now playing (hidden when nothing plays), the 12 sections in three columns, Quick actions. The Stats card shows the hottest temperature, Clipboard its badge.
 - The dock and **Settings → Dock** are removed; a saved dock choice is ignored.
-- On every other page a 66 px **drop** rises from the bottom edge. Press: it squashes and spreads into Home. Android's Back still works, and goes to the parent page first (History → Stats).
-- The drop never covers content (pages end above it), hides while the keyboard is open, and sits above the system buttons. On the Touchpad it moves to the page's top bar, so a finger can't hit it while moving the mouse. In full-screen Screen view it hides with the other controls.
+- On every other page a **pixel house** (drawn from small cubes, in the theme's main colour) rests at the **bottom centre**, above Android's buttons, over a short fade so the list behind it stays quiet. It shrinks when the page scrolls down and grows back when it scrolls up. Its press area is always at least 64 x 64 px.
+- **Going Home:** press the house or pull it up. The page breaks into lit cubes that start **at the house** and spread in a circle, with the real Home behind them. Letting go of a short pull puts the page back.
+- **Android's Back goes Home from every page**, with the same cubes. First it finishes what is open: a sheet, the keyboard, full-screen Screen view, adding to Quick actions, re-pairing (back to Settings). On Home it leaves the app, as today.
+- Reduced motion: Home simply appears. A second press during the animation does nothing. The owner chose this look from a mock-up: https://claude.ai/artifact/86iZ2WE2cvNMh55vLqX8Hk
+- The house never covers content (pages end above it), hides while the keyboard is open, and sits above the system buttons. On the Touchpad it moves to the page's top bar, so a finger can't hit it while moving the mouse. In full-screen Screen view it hides with the other controls.
 - Reduced motion: it simply appears, and pages change without movement.
 
 ### Apps and Quick actions

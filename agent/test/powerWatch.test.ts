@@ -158,6 +158,32 @@ test('no PowerShell: spawn throwing, or erroring then closing, is one failure ea
   assert.equal(k.logs.length, 1);
 });
 
+test('after "shutdown" the watcher is not started again for 60 s, and nothing is logged', () => {
+  const k = fake();
+  k.watch.start();
+  k.say('shutdown\n');
+  k.pass(2000);
+  k.die();
+  assert.deepEqual([k.timers.map((t) => t.ms), k.logs.length], [[60_000], 0]);
+  k.timers[0].fn();
+  k.die(); // the next one: nothing to do with the shutdown any more
+  assert.equal(k.timers.at(-1)!.ms, 5000);
+  const l = fake();
+  l.watch.start();
+  l.say('shutdown\n'); // cancelled, and much later a crash
+  l.pass(61_000);
+  l.die();
+  assert.equal(l.timers[0].ms, 5000);
+});
+
+test('script: Modern Standby is asked for, kept optional, and given back; doubled messages count once', () => {
+  assert.match(cs, /static extern IntPtr RegisterSuspendResumeNotification\(IntPtr \w+, int \w+\);/);
+  assert.match(cs, /RegisterSuspendResumeNotification\(window\.Handle, 0\)/);
+  assert.match(cs, /catch \(EntryPointNotFoundException\)/);
+  assert.match(cs, /UnregisterSuspendResumeNotification\(registration\)/);
+  assert.ok(cs.indexOf('window.CreateHandle') < cs.indexOf('RegisterSuspendResumeNotification(window.Handle'));
+});
+
 test('a listener that throws does not stop the watcher', () => {
   let n = 0;
   const c = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill() {} });

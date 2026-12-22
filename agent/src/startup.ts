@@ -8,9 +8,12 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { RunPs } from './windowsApps.ts';
 
-export type Startup = { get(): Promise<boolean>; set(on: boolean): Promise<boolean> };
+// on: the shortcut starts Dashy from this folder. other: there is a Dashy.lnk, and it starts another one.
+export type StartupState = { on: boolean; other: boolean };
+export type Startup = { get(): Promise<StartupState>; set(on: boolean): Promise<StartupState> };
 
-const TIMEOUT = 10_000; // under the 12 s the server allows
+const TIMEOUT = 10_000; // from the request, waiting included: under the 12 s the server allows
+const TOO_LITTLE = 1_000; // PowerShell can't be done in less
 const FAILED = "Couldn't change the Windows start-up setting.";
 
 // The C# targets Windows PowerShell 5.1 (C# 5): no dollar signs or backticks inside it, and the closing quote-at sits at column 0.
@@ -94,7 +97,9 @@ public static class DashyShortcut {
 "@
   Add-Type -TypeDefinition $source
   $req = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())) | ConvertFrom-Json
-  $lnk = [System.IO.Path]::Combine([Environment]::GetFolderPath('Startup'), 'Dashy.lnk')
+  $dir = [Environment]::GetFolderPath('Startup')
+  if (-not $dir) { throw 'no startup folder' }
+  $lnk = [System.IO.Path]::Combine($dir, 'Dashy.lnk')
   $folder = [string]$req.folder
   $bat = [System.IO.Path]::Combine($folder, 'Start Dashy.bat')
   function Test-Ours { return [System.IO.File]::Exists($lnk) -and [DashyShortcut]::IsOurs($lnk, $bat) }
@@ -103,12 +108,14 @@ public static class DashyShortcut {
     [DashyShortcut]::Create($lnk, $bat, $folder)
   }
   elseif ($req.op -eq 'off') {
-    if (Test-Ours) { Remove-Item -LiteralPath $lnk -Force }
+    if ([System.IO.File]::Exists($lnk)) { Remove-Item -LiteralPath $lnk -Force }
   }
   elseif ($req.op -ne 'get') { throw 'bad op' }
   $on = 'false'
+  $other = 'false'
   if (Test-Ours) { $on = 'true' }
-  [Console]::Out.WriteLine('{"ok":true,"on":' + $on + '}')
+  elseif ([System.IO.File]::Exists($lnk)) { $other = 'true' }
+  [Console]::Out.WriteLine('{"ok":true,"on":' + $on + ',"other":' + $other + '}')
 }
 catch {
   [Console]::Out.WriteLine('{"ok":false}')
@@ -123,15 +130,20 @@ const isInside = (folder: string, parent: string) => {
   return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 };
 
-export function createStartup(o: { run: RunPs; folder: string; temp?: string }): Startup {
+export function createStartup(o: { run: RunPs; folder: string; temp?: string; now?: () => number }): Startup {
+  const now = o.now ?? (() => performance.now());
   let chain: Promise<unknown> = Promise.resolve();
+  let reading: Promise<StartupState> | null = null; // shared by every get() until a change is asked for
   // One call at a time; a failed one must not block the next. Returns the setting as read back.
-  const call = (op: 'get' | 'on' | 'off'): Promise<boolean> => {
+  const call = (op: 'get' | 'on' | 'off'): Promise<StartupState> => {
+    const due = now() + TIMEOUT;
     const next = chain.then(async () => {
       try {
-        const out = await o.run(STARTUP_PS1, TIMEOUT, Buffer.from(JSON.stringify({ op, folder: o.folder }), 'utf8').toString('base64') + '\n');
-        const reply = JSON.parse(out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() ?? '') as { ok?: unknown; on?: unknown };
-        if (reply.ok === true && typeof reply.on === 'boolean') return reply.on;
+        const left = due - now();
+        if (left < TOO_LITTLE) throw new Error('no time left');
+        const out = await o.run(STARTUP_PS1, left, Buffer.from(JSON.stringify({ op, folder: o.folder }), 'utf8').toString('base64') + '\n');
+        const r = JSON.parse(out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() ?? '') as { ok?: unknown; on?: unknown; other?: unknown };
+        if (r.ok === true && typeof r.on === 'boolean' && typeof r.other === 'boolean') return { on: r.on, other: r.other };
       } catch { /* one message for every failure: the details can hold paths */ }
       throw new Error(FAILED);
     });
@@ -139,11 +151,20 @@ export function createStartup(o: { run: RunPs; folder: string; temp?: string }):
     return next;
   };
   return {
-    get: () => call('get'),
+    get() {
+      if (reading) return reading;
+      const mine = (reading = call('get'));
+      const done = () => { if (reading === mine) reading = null; };
+      mine.then(done, done);
+      return mine;
+    },
     async set(on: boolean) {
       // A zip opened by double-click runs from the temporary folder, which Windows empties.
       if (on && isInside(o.folder, o.temp ?? tmpdir())) throw new Error('Move the Dashy folder out of the temporary folder first.');
-      return call(on ? 'on' : 'off');
+      reading = null; // a read asked for from now on must come after this change
+      const state = await call(on ? 'on' : 'off');
+      if (state.on !== on || (!on && state.other)) throw new Error(FAILED);
+      return state;
     },
   };
 }
@@ -151,5 +172,6 @@ export function createStartup(o: { run: RunPs; folder: string; temp?: string }):
 // Stands in with FAKE=1.
 export function fakeStartup(): Startup {
   let now = false;
-  return { get: async () => now, set: async (on) => (now = on) };
+  const state = () => ({ on: now, other: false });
+  return { get: async () => state(), set: async (on) => { now = on; return state(); } };
 }

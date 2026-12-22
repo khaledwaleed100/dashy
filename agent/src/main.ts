@@ -46,11 +46,11 @@ process.on('uncaughtException', (e) => console.error(`[${new Date().toLocaleTime
 process.on('unhandledRejection', (e) => console.error(`[${new Date().toLocaleTimeString()}] unexpected error:`, e));
 
 const agentDir = dirname(fileURLToPath(import.meta.url)) + '/..';
-let config: ReturnType<typeof loadOrCreateConfig>;
-try { config = loadOrCreateConfig(agentDir); } catch (e) { console.error((e as Error).message); process.exit(1); }
-const { token, port } = config;
-// --startup: started by Windows at sign-in (see startup.ts), so the network may not be there yet, and nothing pops up.
+// --startup: started by Windows at sign-in (see startup.ts), so files and the network may not be there yet, and nothing pops up.
 const atStartup = process.argv.includes('--startup');
+let config: ReturnType<typeof loadOrCreateConfig>;
+try { config = loadOrCreateConfig(agentDir, { patient: atStartup }); } catch (e) { console.error((e as Error).message); process.exit(1); }
+const { token, port } = config;
 const ip = atStartup ? await waitForAddress({ interfaces: networkInterfaces }) : pickLanAddress(networkInterfaces());
 if (!ip) { console.error('No network connection found'); process.exit(1); }
 

@@ -26,6 +26,8 @@ export const CMDS = [
 ] as const;
 export type Cmd = (typeof CMDS)[number];
 export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number; videoId?: string; app?: string; title?: string; channel?: string; duration?: string; next?: boolean; browser?: string; name?: string; appId?: string; appIds?: string[]; refresh?: boolean; on?: boolean; minutes?: number; screen?: boolean; mode?: string; key?: string; mods?: string[]; b?: string; double?: boolean; fileId?: string; offset?: number; length?: number; size?: number; data?: string; maxSide?: number; quality?: number; screenId?: number; hours?: number; alerts?: unknown };
+// Start with Windows. other: the Startup folder's Dashy.lnk starts Dashy from another folder (left out otherwise).
+export type StartupInfo = { supported: boolean; on: boolean; other?: boolean };
 export type AlertKind = 'hot' | 'low' | 'charged' | 'sleep' | 'shutdown' | 'test';
 export type AlertSettings = { hot: { on: boolean; limit: number }; low: { on: boolean; limit: number }; charged: { on: boolean; limit: number }; power: { on: boolean } };
 export type Alert = { id: number; at: number; kind: AlertKind; title: string; text: string };

@@ -16,7 +16,7 @@ const FAILED = "Couldn't change the Windows start-up setting.";
 const decode = (input: string) => JSON.parse(Buffer.from(input.trim(), 'base64').toString('utf8'));
 const elsewhere = join(tmpdir(), '..', 'somewhere-else', 'tmp'); // nothing under it
 
-function rig(answer: (req: any) => string | Error = (r) => JSON.stringify({ ok: true, on: r.op === 'on' }), folder = 'C:\\Users\\نور\\O\'Brien & 100%\\Dashy') {
+function rig(answer: (req: any) => string | Error = (r) => JSON.stringify({ ok: true, on: r.op === 'on', other: false }), folder = 'C:\\Users\\نور\\O\'Brien & 100%\\Dashy') {
   const calls: { script: string; req: any; ms: number }[] = [];
   const startup = createStartup({
     folder, temp: elsewhere,
@@ -32,9 +32,9 @@ function rig(answer: (req: any) => string | Error = (r) => JSON.stringify({ ok: 
 
 test('startup: paths travel as base64 on stdin, never in the script; the answer is what was read back', async () => {
   const r = rig();
-  assert.equal(await r.startup.get(), false);
-  assert.equal(await r.startup.set(true), true);
-  assert.equal(await r.startup.set(false), false);
+  assert.deepEqual(await r.startup.get(), { on: false, other: false });
+  assert.deepEqual(await r.startup.set(true), { on: true, other: false });
+  assert.deepEqual(await r.startup.set(false), { on: false, other: false });
   assert.deepEqual(r.calls.map((c) => c.req), ['get', 'on', 'off'].map((op) => ({ op, folder: r.folder })));
   for (const c of r.calls) {
     assert.equal(c.script, STARTUP_PS1);
@@ -43,18 +43,51 @@ test('startup: paths travel as base64 on stdin, never in the script; the answer 
 });
 
 test('startup: every failure is the one plain message', async () => {
-  for (const out of [new Error('spawn powershell.exe ENOENT C:\\x'), '', 'nonsense', '{"ok":false}', '{"ok":true}', '{"ok":true,"on":"yes"}']) {
+  for (const out of [new Error('spawn powershell.exe ENOENT C:\\x'), '', 'nonsense', '{"ok":false}', '{"ok":true}', '{"ok":true,"on":"yes","other":false}', '{"ok":true,"on":true}']) {
     const r = rig(() => out);
     await assert.rejects(r.startup.get(), { message: FAILED });
     await assert.rejects(r.startup.set(true), { message: FAILED });
   }
-  assert.equal(await rig(() => 'WARNING: x\r\n{"ok":true,"on":true}\r\n').startup.get(), true);
+  assert.deepEqual(await rig(() => 'WARNING: x\r\n{"ok":true,"on":true,"other":false}\r\n').startup.get(), { on: true, other: false });
+});
+
+test('startup: a change that did not take is an error', async () => {
+  for (const [on, reply] of [[true, { on: false, other: false }], [true, { on: false, other: true }], [false, { on: true, other: false }], [false, { on: false, other: true }]] as const) {
+    await assert.rejects(rig(() => JSON.stringify({ ok: true, ...reply })).startup.set(on), { message: FAILED });
+  }
+});
+
+test('startup: reads in flight are shared, but not with one asked for after a change', async () => {
+  const ops: string[] = [];
+  let on = false;
+  const s = createStartup({ folder: '/d', temp: elsewhere, run: async (_s, _ms, input) => {
+    const { op } = decode(input!);
+    ops.push(op);
+    await new Promise((r) => setTimeout(r, 10));
+    if (op !== 'get') on = op === 'on';
+    return JSON.stringify({ ok: true, on, other: false });
+  } });
+  const all = await Promise.all([s.get(), s.get(), s.set(true), s.get(), s.get()]);
+  assert.deepEqual(ops, ['get', 'on', 'get']);
+  assert.deepEqual(all.map((x) => x.on), [false, false, true, true, true]);
+  await s.get();
+  assert.equal(ops.length, 4, 'a finished read is not kept');
+});
+
+test('startup: the time limit counts from the request, waiting in the queue included', async () => {
+  let t = 0;
+  const limits: number[] = [];
+  const s = createStartup({ folder: '/d', temp: elsewhere, now: () => t, run: async (_s, ms) => { limits.push(ms); t += limits.length === 1 ? 7000 : 2500; return '{"ok":true,"on":true,"other":false}'; } });
+  const [a, b, c] = await Promise.allSettled([s.set(true), s.set(true), s.set(true)]);
+  assert.deepEqual([a.status, b.status, c.status], ['fulfilled', 'fulfilled', 'rejected']);
+  assert.deepEqual(limits, [10_000, 3000], 'the third had no time left and started nothing');
+  assert.ok(limits[0] < 12_000);
 });
 
 test('startup: one call at a time, and a failed one does not block the next', async () => {
   const log: string[] = [];
   let n = 0;
-  const s = createStartup({ folder: '/d', temp: elsewhere, run: async () => { const i = ++n; log.push(`start ${i}`); await new Promise((r) => setTimeout(r, 10)); log.push(`end ${i}`); if (i === 1) throw new Error('x'); return '{"ok":true,"on":true}'; } });
+  const s = createStartup({ folder: '/d', temp: elsewhere, run: async () => { const i = ++n; log.push(`start ${i}`); await new Promise((r) => setTimeout(r, 10)); log.push(`end ${i}`); if (i === 1) throw new Error('x'); return '{"ok":true,"on":true,"other":false}'; } });
   const [a, b] = await Promise.allSettled([s.set(true), s.get()]);
   assert.deepEqual([a.status, b.status], ['rejected', 'fulfilled']);
   assert.deepEqual(log, ['start 1', 'end 1', 'start 2', 'end 2']);
@@ -67,16 +100,16 @@ test('startup: a Dashy folder inside the temporary folder cannot be turned on; o
   const link = join(mkdtempSync(join(tmpdir(), 'dashy-link-')), 'short');
   symlinkSync(temp, link); // the same folder under another name, as %TEMP% can be
   let ran = 0;
-  const run = async () => { ran++; return '{"ok":true,"on":false}'; };
+  const run = async (_s: string, _ms: number, input?: string) => { ran++; return JSON.stringify({ ok: true, on: decode(input!).op === 'on', other: false }); };
   for (const folder of [inside, join(link, 'Temp1_dashy.zip', 'Dashy'), temp]) {
     const s = createStartup({ folder, temp: realpathSync(temp), run });
     await assert.rejects(s.set(true), { message: 'Move the Dashy folder out of the temporary folder first.' });
     await assert.rejects(createStartup({ folder: inside, temp: link, run }).set(true), /temporary folder/);
     assert.equal(ran, 0);
-    assert.equal(await s.set(false), false);
+    assert.equal((await s.set(false)).on, false);
     ran = 0;
   }
-  assert.equal(await createStartup({ folder: `${temp}-not`, temp, run }).set(true), false, 'a folder that only starts like it');
+  assert.equal((await createStartup({ folder: `${temp}-not`, temp, run }).set(true)).on, true, 'a folder that only starts like it');
 });
 
 test('startup script: the shortcut, what counts as ours, and no path or WScript in it', () => {
@@ -89,7 +122,9 @@ test('startup script: the shortcut, what counts as ours, and no path or WScript 
   assert.ok(!STARTUP_PS1.includes('WScript'), 'WScript.Shell cannot save a path outside the code page');
   assert.match(cs, /IShellLinkW/);
   assert.match(cs, /SetShowCmd\(7\)/, 'starts minimised');
-  assert.match(STARTUP_PS1, /\$req\.op -eq 'off'\) \{\s*if \(Test-Ours\) \{ Remove-Item -LiteralPath \$lnk -Force \}/, 'off removes only our own');
+  assert.match(STARTUP_PS1, /\$req\.op -eq 'off'\) \{\s*if \(\[System\.IO\.File\]::Exists\(\$lnk\)\) \{ Remove-Item -LiteralPath \$lnk -Force \}/, 'any Dashy.lnk is ours to remove');
+  assert.match(STARTUP_PS1, /GetFolderPath\('Startup'\)\n\s*if \(-not \$dir\) \{ throw/, 'no Startup folder: fail, never a relative path');
+  assert.match(STARTUP_PS1, /"other":/);
   assert.ok(!/Exception\.Message|\$_\.Message|\$_\.ToString/.test(STARTUP_PS1));
 });
 
@@ -101,6 +136,8 @@ test('startup commands: get and set; unsupported elsewhere; FAKE keeps a switch 
   assert.deepEqual(await d('startup.get'), { supported: true, on: false });
   assert.deepEqual(await d('startup.set', { on: true }), { supported: true, on: true });
   assert.deepEqual(await d('startup.get'), { supported: true, on: true });
+  const moved = createDispatcher(fakeControls(), { startup: { get: async () => ({ on: false, other: true }), set: async () => ({ on: false, other: false }) } });
+  assert.deepEqual(await moved('startup.get'), { supported: true, on: false, other: true });
   for (const on of [undefined, 1, 'true']) await assert.rejects(d('startup.set', { on } as never), { message: 'Turn Start with Windows on or off.' });
   assert.ok(CMDS.includes('startup.get') && CMDS.includes('startup.set'));
   assert.equal(parseClientMsg('{"type":"cmd","id":1,"cmd":"startup.set","args":{"on":true}}')?.type, 'cmd');

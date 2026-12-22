@@ -132,23 +132,60 @@ test('config: earlier damaged copies are never written over, and at most 3 are k
   assert.equal(readFileSync(join(dir, 'config.bad.json'), 'utf8'), 'bad 1');
 });
 
-test('config: a locked file is tried again, then stops Dashy without making a new token', async () => {
-  const { readFileSync, writeFileSync } = await import('node:fs');
-  for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+test('config: a file that cannot be read is tried again, then stops Dashy without making a new token', async () => {
+  const { existsSync, readdirSync, readFileSync, writeFileSync } = await import('node:fs');
+  const good = JSON.stringify({ token: 'a1'.repeat(16), port: 9000 });
+  for (const code of ['EBUSY', 'EPERM', 'EACCES', 'UNKNOWN', 'EIO', 'EMFILE', 'ENOENT']) {
     for (const name of ['config.json', 'config.json.tmp']) {
       const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
-      const good = JSON.stringify({ token: 'a1'.repeat(16), port: 9000 });
       writeFileSync(join(dir, name), good);
       let waits = 0, reads = 0;
-      const read = (): string => { reads++; throw Object.assign(new Error('x'), { code }); };
-      assert.throws(() => loadOrCreateConfig(dir, { read, sleep: () => { waits++; } }), /config\.json.*Close that program and start Dashy again/);
-      assert.ok(reads > 1 && waits === reads - 1);
+      const read = (f: string): string => {
+        if (!existsSync(f)) throw Object.assign(new Error('x'), { code: 'ENOENT' });
+        reads++;
+        throw Object.assign(new Error('x'), { code });
+      };
+      assert.throws(() => loadOrCreateConfig(dir, { read, sleep: () => { waits++; } }), (e: Error) =>
+        e.message.includes(name) && e.message.includes(code) && /OneDrive/.test(e.message) && !/that program/.test(e.message));
+      assert.ok(reads > 1 && waits >= reads - 1);
+      assert.deepEqual(readdirSync(dir), [name], 'nothing renamed or written');
       assert.equal(readFileSync(join(dir, name), 'utf8'), good);
     }
   }
+});
+
+test('config: a read that works on a later try is used, and a file that shows up late is not missing', async () => {
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  for (const code of ['EBUSY', 'UNKNOWN', 'ENOENT']) {
+    const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ token: 'b2'.repeat(16), port: 9000 }));
+    let n = 0;
+    const read = (f: string) => { if (++n < 3) throw Object.assign(new Error('x'), { code }); return readFileSync(f, 'utf8'); };
+    assert.equal(loadOrCreateConfig(dir, { read, sleep: () => {} }).token, 'b2'.repeat(16), code);
+  }
+});
+
+test('config: at sign-in the retries last 10 to 15 s, else about 1 s', async () => {
+  const { writeFileSync } = await import('node:fs');
   const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ token: 'b2'.repeat(16), port: 9000 }));
-  let n = 0;
-  const read = (f: string) => { if (++n < 3) throw Object.assign(new Error('x'), { code: 'EBUSY' }); return readFileSync(f, 'utf8'); };
-  assert.equal(loadOrCreateConfig(dir, { read, sleep: () => {} }).token, 'b2'.repeat(16));
+  writeFileSync(join(dir, 'config.json'), '{}');
+  const busy = (): string => { throw Object.assign(new Error('x'), { code: 'EBUSY' }); };
+  const waited = (patient: boolean) => {
+    let ms = 0;
+    assert.throws(() => loadOrCreateConfig(dir, { read: busy, sleep: (n) => { ms += n; }, patient }));
+    return ms;
+  };
+  assert.ok(waited(true) >= 10_000 && waited(true) <= 15_000);
+  assert.ok(waited(false) <= 2000);
+});
+
+test('config: a good token with a bad or missing port keeps the token and uses 8787', async () => {
+  const { readdirSync, writeFileSync } = await import('node:fs');
+  for (const port of ['"8787"', 'null', '-1', '70000', '8.5', undefined]) {
+    const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+    writeFileSync(join(dir, 'config.json'), `{"token":"${'c3'.repeat(16)}"${port === undefined ? '' : `,"port":${port}`}}`);
+    const c = loadOrCreateConfig(dir);
+    assert.deepEqual([c.token, c.port], ['c3'.repeat(16), 8787], String(port));
+    assert.deepEqual(readdirSync(dir), ['config.json']);
+  }
 });

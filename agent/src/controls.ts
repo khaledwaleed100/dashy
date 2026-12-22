@@ -1,4 +1,4 @@
-import type { Cmd, CmdArgs, ControlsState } from './protocol.ts';
+import type { Cmd, CmdArgs, ControlsState, StartupInfo } from './protocol.ts';
 import type { ClipboardHub } from './clipboard.ts';
 import type { AppsHub } from './apps.ts';
 import type { TasksHub } from './tasks.ts';
@@ -9,7 +9,7 @@ import type { FilesHub } from './files.ts';
 import type { ScreenHub } from './screen.ts';
 import type { History } from './history.ts';
 import type { Alerts } from './alerts.ts';
-import type { Startup } from './startup.ts';
+import type { Startup, StartupState } from './startup.ts';
 import type { YouTube } from './youtube.ts';
 import { isBrowserId } from './browsers.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
@@ -86,6 +86,7 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
     const undo = alerts?.ownPowerAction(); // first: Windows may announce it before fn returns
     try { await fn(); } catch (e) { undo?.(); throw e; }
   };
+  const startupInfo = ({ on, other }: StartupState): StartupInfo => ({ supported: true, on, ...(other ? { other } : {}) });
   return async (cmd: Cmd, args?: CmdArgs): Promise<unknown> => {
     switch (cmd) {
       case 'controls.get': return c.get();
@@ -162,12 +163,12 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'alerts.get': return alertHub().get();
       case 'alerts.set': return alertHub().set(args?.alerts);
       case 'alerts.test': return alertHub().test();
-      case 'startup.get': return startup ? { supported: true, on: await startup.get() } : { supported: false, on: false };
+      case 'startup.get': return startup ? startupInfo(await startup.get()) : { supported: false, on: false };
       case 'startup.set': {
         const on = args?.on;
         if (typeof on !== 'boolean') throw new Error('Turn Start with Windows on or off.');
         if (!startup) throw new Error("Start with Windows isn't available on this laptop.");
-        return { supported: true, on: await startup.set(on) };
+        return startupInfo(await startup.set(on));
       }
       case 'power.get': return powHub().get();
       case 'power.keepAwake': {

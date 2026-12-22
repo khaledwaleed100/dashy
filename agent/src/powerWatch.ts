@@ -11,6 +11,7 @@ export type PowerEvent = 'sleep' | 'resume' | 'shutdown';
 const RETRY = [5_000, 30_000, 300_000]; // the last one repeats
 const HEALTHY = 10 * 60_000; // a run this long starts the delays over
 const STALE = 3 * 60_000; // a battery line is due every 60 s
+const GOING_DOWN = 60_000; // after "shutdown": starting a program while Windows closes puts up error boxes
 const MAX_LINE = 200;
 
 export function createPowerWatch(o: {
@@ -22,10 +23,12 @@ export function createPowerWatch(o: {
   const setTimer = o.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms).unref());
   const clearTimer = o.clearTimer ?? ((h: unknown) => clearTimeout(h as NodeJS.Timeout));
   let running = false, child: ChildProcess | undefined, timer: unknown, failures = 0, complained = false;
+  let shutdownAt: number | undefined;
   let battery: { percent: number | null; plugged: boolean; at: number } | null = null;
 
   const line = (text: string) => {
     if (text === 'sleep' || text === 'resume' || text === 'shutdown') {
+      if (text === 'shutdown') shutdownAt = now();
       try { onEvent(text); } catch (e) { log(`could not act on "${text}": ${(e as Error)?.message ?? e}`); }
       return;
     }
@@ -45,6 +48,11 @@ export function createPowerWatch(o: {
       if (!running || child !== mine) return;
       child = undefined;
       battery = null;
+      if (shutdownAt !== undefined && now() - shutdownAt < GOING_DOWN) {
+        shutdownAt = undefined;
+        timer = setTimer(launch, GOING_DOWN); // Windows closing it is not a failure
+        return;
+      }
       if (now() - started >= HEALTHY) { failures = 0; complained = false; }
       if (!complained) log('The sleep and shutdown watcher stopped; Dashy will try again. Everything else keeps working.');
       complained = true;

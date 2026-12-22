@@ -7,34 +7,38 @@ import type { AlertSettings } from './protocol.ts';
 
 export type Config = { token: string; port: number; browser?: BrowserId; alerts?: AlertSettings };
 
-export type ConfigDeps = { read?: (file: string) => string; sleep?: (ms: number) => void };
+export type ConfigDeps = { read?: (file: string) => string; sleep?: (ms: number) => void; patient?: boolean }; // patient: at sign-in
 
-const LOCKED = ['EBUSY', 'EPERM', 'EACCES']; // held by another program (antivirus, a sync tool), not damaged
-const TRIES = 5, TRY_AGAIN = 200;
+const QUICK = { tries: 5, gap: 200 }, PATIENT = { tries: 25, gap: 500 }; // about 1 s, or 12 s while Windows is still starting
 const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
-// null when there is no file. A locked one is tried again, then stops Dashy: making a new token would unpair every phone.
-function readText(file: string, { read = (f) => readFileSync(f, 'utf8'), sleep = pause }: ConfigDeps): string | null {
-  for (let i = 1; existsSync(file); i++) {
+// null when there is no file. Any failure to read is tried again (antivirus, a sync tool, a file still to be
+// downloaded), then stops Dashy: making a new token would unpair every phone.
+function readText(file: string, { read = (f) => readFileSync(f, 'utf8'), sleep = pause, patient }: ConfigDeps): string | null {
+  const { tries, gap } = patient ? PATIENT : QUICK;
+  for (let i = 1; ; i++) {
     try { return read(file); } catch (e) {
-      if (!LOCKED.includes((e as NodeJS.ErrnoException).code ?? '')) return '';
-      if (i >= TRIES) throw new Error(`Dashy can't read ${basename(file)} (${(e as NodeJS.ErrnoException).code}). Close that program and start Dashy again.`);
-      sleep(TRY_AGAIN);
+      const code = (e as NodeJS.ErrnoException).code ?? 'unknown error';
+      if (i < tries) { sleep(gap); continue; }
+      if (code === 'ENOENT' && !existsSync(file)) return null;
+      throw new Error(`Dashy couldn't read ${basename(file)} (${code}). Antivirus or a sync program such as OneDrive may be holding it. Wait a moment, then start Dashy again.`);
     }
   }
-  return null;
 }
 
-// null when the file is missing, or isn't a whole config. What's in it (the token) is never printed.
-function readConfig(file: string, deps: ConfigDeps): Config | null {
+// null when there is no file, 'damaged' when what was read isn't a config. What's in it (the token) is never printed.
+function readConfig(file: string, deps: ConfigDeps): Config | 'damaged' | null {
   const text = readText(file, deps);
   if (text === null) return null;
   try {
     const c = JSON.parse(text.replace(/^\uFEFF/, '')); // Notepad adds a BOM
-    if (typeof c.token !== 'string' || !Number.isInteger(c.port)) return null;
-    const { browser, alerts, ...rest } = c;
-    return { ...rest, ...(isBrowserId(browser) ? { browser } : {}), ...(alerts === undefined ? {} : { alerts: readAlertSettings(alerts) }) };
-  } catch { return null; }
+    if (typeof c.token !== 'string' || !c.token) return 'damaged';
+    const { browser, alerts, port, ...rest } = c;
+    return {
+      ...rest, port: Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 8787, // a bad port is not worth the pairing
+      ...(isBrowserId(browser) ? { browser } : {}), ...(alerts === undefined ? {} : { alerts: readAlertSettings(alerts) }),
+    };
+  } catch { return 'damaged'; }
 }
 
 // Moves a damaged file aside, to at most 3 names. The first one kept is never written over.
@@ -52,10 +56,10 @@ function setAside(dir: string, file: string): string {
 export function loadOrCreateConfig(dir: string, deps: ConfigDeps = {}): Config {
   const file = join(dir, 'config.json');
   const found = readConfig(file, deps);
-  if (found) return found;
-  const damaged = existsSync(file) ? setAside(dir, file) : null;
+  if (found && found !== 'damaged') return found;
+  const damaged = found === 'damaged' ? setAside(dir, file) : null;
   const spare = readConfig(`${file}.tmp`, deps); // a save that got as far as the temporary file
-  if (spare) {
+  if (spare && spare !== 'damaged') {
     renameSync(`${file}.tmp`, file);
     console.warn(damaged ? `config.json was damaged; it is kept as ${damaged}, and the last saved copy is used.` : 'config.json was missing; the last saved copy is used.');
     return spare;

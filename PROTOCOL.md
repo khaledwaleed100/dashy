@@ -188,7 +188,7 @@ A watcher gets nothing else (no stats, songs, clipboard or files), does not coun
 ## Start with Windows
 | cmd | args | data |
 |---|---|---|
-| `startup.get` | | `{supported, on}`. `supported` is `false` on a laptop that isn't Windows (`on` is then `false`). `on` is `true` only when the shortcut in the Startup folder starts Dashy from the folder it is running in now |
-| `startup.set` | `on` (boolean) | `{supported, on}` as read back afterwards. Errors: "Turn Start with Windows on or off.", "Move the Dashy folder out of the temporary folder first." (turning it on from inside the temporary folder), "Couldn't change the Windows start-up setting.", "Start with Windows isn't available on this laptop." |
+| `startup.get` | | `{supported, on, other?}`. `supported` is `false` on a laptop that isn't Windows (`on` is then `false`). `on` is `true` only when the shortcut in the Startup folder starts Dashy from the folder it is running in now. `other: true` (otherwise left out): there is a `Dashy.lnk`, but it starts another folder |
+| `startup.set` | `on` (boolean) | `{supported, on}` as read back afterwards. `true` takes over a shortcut that starts another folder; `false` removes `Dashy.lnk` whichever folder it starts. A result that differs from the request is the "Couldn't change" error. Errors: "Turn Start with Windows on or off.", "Move the Dashy folder out of the temporary folder first." (turning it on from inside the temporary folder), "Couldn't change the Windows start-up setting.", "Start with Windows isn't available on this laptop." |
 
 The laptop allows 12 s for each, so the phone should wait at least 15 s. An older laptop ignores both commands (no reply), so the phone times out.

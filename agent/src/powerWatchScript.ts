@@ -27,6 +27,9 @@ public sealed class PowerWatch : NativeWindow {
   }
   [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out SystemPowerStatus status);
   [DllImport("kernel32.dll")] static extern bool SetProcessShutdownParameters(uint level, uint flags);
+  // Modern Standby laptops tell only the windows that asked (Windows 8 and newer).
+  [DllImport("user32.dll")] static extern IntPtr RegisterSuspendResumeNotification(IntPtr recipient, int flags);
+  [DllImport("user32.dll")] static extern bool UnregisterSuspendResumeNotification(IntPtr handle);
 
   const int WM_QUERYENDSESSION = 0x11;
   const int WM_ENDSESSION = 0x16;
@@ -40,16 +43,32 @@ public sealed class PowerWatch : NativeWindow {
   // How long Windows is kept waiting after a sleep or shutdown line, so that the agent can send it on. Never a refusal.
   const int Hold = 700;
 
+  // The same notice can arrive twice, once because it was asked for: the second one within this long is not news.
+  const int Twice = 10000;
+  // Still running this long after Windows said it was ending: it did not, so the next shutdown counts again.
+  const int Survived = 60000;
+
   static Stream output;
+  static IntPtr registration;
   bool asleep;
   bool ending;
+  bool ended;
+  bool woke;
+  int sleptAt;
+  int wokeAt;
+  int endedAt;
 
   static void Say(string line) {
     try {
       byte[] bytes = Encoding.ASCII.GetBytes(line + "\n");
       output.Write(bytes, 0, bytes.Length);
       output.Flush();
-    } catch (Exception) { Environment.Exit(0); }
+    } catch (Exception) { Quit(); }
+  }
+
+  static void Quit() {
+    if (registration != IntPtr.Zero) UnregisterSuspendResumeNotification(registration);
+    Environment.Exit(0);
   }
 
   // 255 means Windows does not know; flag 128 means there is no battery. Nothing unsure is passed on as a value.
@@ -65,6 +84,7 @@ public sealed class PowerWatch : NativeWindow {
   }
 
   void ShuttingDown(long reason) {
+    if (ended && unchecked(Environment.TickCount - endedAt) > Survived) { ending = false; ended = false; }
     if (ending || (reason & NOT_SHUTDOWN) != 0) return;
     ending = true;
     Say("shutdown");
@@ -72,7 +92,10 @@ public sealed class PowerWatch : NativeWindow {
   }
 
   void Woke() {
+    if (!asleep && woke && unchecked(Environment.TickCount - wokeAt) < Twice) return;
     asleep = false;
+    woke = true;
+    wokeAt = Environment.TickCount;
     Say("resume");
     SayPower();
   }
@@ -85,14 +108,25 @@ public sealed class PowerWatch : NativeWindow {
       return;
     }
     if (m.Msg == WM_ENDSESSION) {
-      if (m.WParam == IntPtr.Zero) ending = false;
-      else ShuttingDown(m.LParam.ToInt64());
+      if (m.WParam == IntPtr.Zero) { ending = false; ended = false; }
+      else {
+        ShuttingDown(m.LParam.ToInt64());
+        ended = true;
+        endedAt = Environment.TickCount;
+      }
       m.Result = IntPtr.Zero;
       return;
     }
     if (m.Msg == WM_POWERBROADCAST) {
       long what = m.WParam.ToInt64();
-      if (what == PBT_APMSUSPEND) { asleep = true; Say("sleep"); Thread.Sleep(Hold); }
+      if (what == PBT_APMSUSPEND) {
+        if (!asleep || unchecked(Environment.TickCount - sleptAt) >= Twice) {
+          asleep = true;
+          sleptAt = Environment.TickCount;
+          Say("sleep");
+          Thread.Sleep(Hold);
+        }
+      }
       else if (what == PBT_APMRESUMEAUTOMATIC) Woke();
       else if (what == PBT_APMRESUMESUSPEND && asleep) Woke();
       else if (what == PBT_APMPOWERSTATUSCHANGE) SayPower();
@@ -108,7 +142,7 @@ public sealed class PowerWatch : NativeWindow {
       byte[] buffer = new byte[64];
       while (input.Read(buffer, 0, buffer.Length) > 0) { }
     } catch (Exception) { }
-    Environment.Exit(0);
+    Quit();
   }
 
   public static void Run() {
@@ -120,6 +154,8 @@ public sealed class PowerWatch : NativeWindow {
     SetProcessShutdownParameters(0x3FF, 0);
     PowerWatch window = new PowerWatch();
     window.CreateHandle(new CreateParams());
+    try { registration = RegisterSuspendResumeNotification(window.Handle, 0); } // 0: tell this window
+    catch (EntryPointNotFoundException) { } // older Windows: the broadcasts are all there is
     System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     timer.Interval = 60000;
     timer.Tick += delegate { SayPower(); };

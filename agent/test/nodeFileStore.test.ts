@@ -8,7 +8,10 @@ import { join } from 'node:path';
 import { nodeFileStore } from '../src/nodeFileStore.ts';
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'dashy-store-')));
-const mk = () => { const root = tmp(), dir = join(root, 'Dashy'), outDir = join(dir, 'To phone'); return { root, dir, outDir, store: nodeFileStore({ dir, listTtlMs: 0, staleAfterMs: 0 }) }; };
+// Everything counts as old at once. Not 0: a file just written can carry a time a fraction of a millisecond ahead of
+// Date.now() (which drops the fraction), and would then be kept now and then.
+const AT_ONCE = -1000;
+const mk = () => { const root = tmp(), dir = join(root, 'Dashy'), outDir = join(dir, 'To phone'); return { root, dir, outDir, store: nodeFileStore({ dir, listTtlMs: 0, staleAfterMs: AT_ONCE }) }; };
 const bytes = (s: string) => new Uint8Array(Buffer.from(s));
 
 test('create / append / finalize: byte-identical, no .part left, handle is opaque', async () => {
@@ -170,7 +173,7 @@ test('I2: cleanStale never deletes a live part (this store, or another store tha
   const { dir, store } = mk();
   const { handle } = await store.createPart('a.txt');
   await store.append(handle, bytes('x'));
-  await store.cleanStale(); // staleAfterMs 0 here: only the live-handle rule protects it
+  await store.cleanStale(); // everything is old here: only the live-handle rule protects it
   assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.part')).length, 1);
   const second = nodeFileStore({ dir }); // a second agent: default minimum age
   await second.cleanStale();
@@ -237,7 +240,7 @@ test('cleanStale: one undeletable part does not stop the sweep (later leftovers 
   fs.mkdirSync(dir, { recursive: true });
   const bad = `dashy-${'aa'.repeat(12)}.part`, good = `dashy-${'bb'.repeat(12)}.part`;
   fs.writeFileSync(join(dir, bad), 'x'); fs.writeFileSync(join(dir, good), 'y');
-  const store = nodeFileStore({ dir, staleAfterMs: 0 });
+  const store = nodeFileStore({ dir, staleAfterMs: AT_ONCE });
   const orig = fsp.rm; const warn = mock.method(console, 'warn', () => {});
   (fsp as any).rm = async (p: any, ...a: any[]) => { if (String(p).endsWith(bad)) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return (orig as any)(p, ...a); };
   syncBuiltinESMExports();

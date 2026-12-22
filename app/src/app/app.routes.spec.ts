@@ -12,7 +12,7 @@ function stubSession(paired: boolean) {
     clips: signal([]), ytAccount: signal(null), track: signal(null), art: signal(null), lyrics: signal(null),
     send: () => Promise.resolve(null),
   };
-  return { paired: signal(paired), laptopName: () => 'LAPTOP', conn, error: signal(''), notice: signal(null), say: () => {}, run: () => Promise.resolve({ ok: false }), unpair: () => {}, pairFromText: () => false, pairWith: () => {} };
+  return { paired: signal(paired), pairingId: signal(''), laptopName: () => 'LAPTOP', conn, error: signal(''), notice: signal(null), say: () => {}, run: () => Promise.resolve({ ok: false }), unpair: () => {}, pairFromText: () => false, pairWith: () => {} };
 }
 
 async function open(paired: boolean) {
@@ -51,8 +51,8 @@ describe('routes', () => {
     expect(TestBed.inject(Router).url).toBe('/home');
   });
 
-  it('HOME_GRID lists ten cards in the agreed order', () => {
-    expect(HOME_GRID).toEqual(['stats', 'media', 'youtube', 'clipboard', 'tasks', 'apps', 'remote', 'touchpad', 'controls', 'settings']);
+  it('HOME_GRID lists eleven cards in the agreed order', () => {
+    expect(HOME_GRID).toEqual(['stats', 'media', 'youtube', 'clipboard', 'files', 'tasks', 'apps', 'remote', 'touchpad', 'controls', 'settings']);
   });
 
   for (const id of HOME_GRID) {

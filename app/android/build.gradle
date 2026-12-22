@@ -9,6 +9,7 @@ buildscript {
     dependencies {
         classpath 'com.android.tools.build:gradle:8.13.0'
         classpath 'com.google.gms:google-services:4.4.4'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.0' // must fit AGP 8.13 and Gradle 8.14
 
         // NOTE: Do not place your application dependencies here; they belong
         // in the individual module build.gradle files
@@ -21,6 +22,16 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+    }
+}
+
+// @capacitor/filesystem is Kotlin and counts on the Kotlin support built into AGP 9; this project is on AGP 8,
+// so the Kotlin plugin is added to it by hand (right after its own Android plugin, before its `kotlin { }` block).
+subprojects { p ->
+    if (p.name == 'capacitor-filesystem') {
+        p.pluginManager.withPlugin('com.android.library') {
+            if (p.extensions.findByName('kotlin') == null) { p.pluginManager.apply('org.jetbrains.kotlin.android') }
+        }
     }
 }
 

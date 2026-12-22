@@ -4,7 +4,8 @@
 // Prints each failure as `route: check: detail` and exits 1, or prints `all layout checks passed`.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
@@ -16,7 +17,7 @@ const AGENT = resolve(APP, '../agent');
 const DIST = join(APP, 'dist/app/browser');
 const SHOTS = resolve(APP, '../.superpowers/sdd/2026-12-20-dashy-v2-phase1-new-look/shots');
 
-const ROUTES = ['home', 'stats', 'media', 'youtube', 'clipboard', 'tasks', 'apps', 'controls', 'settings', 'pair?again=1'];
+const ROUTES = ['home', 'stats', 'media', 'youtube', 'clipboard', 'tasks', 'apps', 'remote', 'touchpad', 'controls', 'settings', 'pair?again=1'];
 // The re-pair screen has no header, dock or tab content: it gets its own, smaller set of checks (checkPair).
 const isPair = (route) => route.startsWith('pair');
 const shotName = (route) => route.replace(/[^a-z0-9]+/gi, '-').replace(/-$/, '');
@@ -63,11 +64,13 @@ os.networkInterfaces = () => { const l = real();
   const lan = Object.values(l).flat().some((i) => i && i.family === 'IPv4' && !i.internal && /^(192\\.168\\.|10\\.|172\\.(1[6-9]|2\\d|3[01])\\.)/.test(i.address));
   return lan ? l : { ...l, check0: [{ address: '192.168.0.2', netmask: '255.255.255.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '192.168.0.2/24' }] }; };
 syncBuiltinESMExports();`;
+// Round D: the agent's FAKE mode appends every remote-input call to this file (one JSON array per line).
+const INPUT_LOG = join(tmpdir(), `dashy-layout-check-input-${process.pid}.log`);
 let agent;
 function startAgent() {
   agent = spawn('npx', ['tsx', 'src/main.ts'], {
     cwd: AGENT, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, FAKE: '1', NO_BROWSER: '1',
+    env: { ...process.env, FAKE: '1', NO_BROWSER: '1', DASHY_FAKE_INPUT_LOG: INPUT_LOG,
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=data:text/javascript,${encodeURIComponent(LAN_SHIM)}`.trim() },
   });
   let log = '';
@@ -179,6 +182,240 @@ async function checkTouchScroll(browser, base, pairing, fail) {
 }
 
 
+// ---------- 9. real touch end-to-end: the Touchpad against the agent's fake input log ----------
+const readLog = () => (existsSync(INPUT_LOG) ? readFileSync(INPUT_LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const clearLog = () => writeFileSync(INPUT_LOG, '');
+async function waitLog(pred, ms = 3000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { const l = readLog(); if (pred(l)) return l; await sleep(40); }
+  return readLog();
+}
+const sum = (log, kind, i) => log.filter((e) => e[0] === kind).reduce((a, e) => a + e[i], 0);
+const btns = (log) => log.filter((e) => e[0] === 'button').map((e) => `${e[1]} ${e[2] ? 'down' : 'up'}`);
+const touch = (cdp, type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+async function dragTouch(cdp, from, to, steps, gap, extra = []) {
+  await touch(cdp, 'touchStart', [...extra, { id: 11, ...from }]);
+  for (let i = 1; i <= steps; i++) {
+    await touch(cdp, 'touchMove', [...extra, { id: 11, x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }]);
+    await sleep(gap);
+  }
+}
+
+async function checkTouchInput(browser, base, pairing, fail) {
+  const route = 'touchpad';
+  const scenario = async (name, fn, viewport = VIEWPORT) => {
+    const context = await browser.newContext({ viewport, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+    try {
+      await initPhone(context, pairing);
+      const page = await context.newPage();
+      page.on('pageerror', (e) => fail(route, name, `page error: ${e.message}`));
+      await page.goto(`${base}#/${route}`);
+      await page.locator('.pill.online').waitFor({ timeout: 15000 }).catch(() => fail(route, name, 'never showed Online'));
+      await page.locator('.pad').waitFor({ timeout: 5000 }).catch(() => fail(route, name, 'no touchpad on the page'));
+      await settle(page, 600);
+      clearLog(); // the fake sink truncates only when the agent starts
+      const cdp = await context.newCDPSession(page);
+      await fn({ page, cdp, vp: viewport });
+    } catch (e) {
+      fail(route, name, `error: ${e.message}`);
+    } finally {
+      await context.close();
+      await sleep(700); // the page's leave-and-disconnect release must land before the next scenario clears the log
+    }
+  };
+  const padPt = async (page, dx = 0, dy = 0) => { const b = await page.locator('.pad').boundingBox(); return { x: b.x + b.width / 2 + dx, y: b.y + b.height / 2 + dy }; };
+
+  // (a) one finger drag of ~120 px: summed moves are roughly 120 x the Normal speed (1.4), within 25 %
+  await scenario('drag-moves', async ({ page, cdp }) => {
+    const c = await padPt(page);
+    await dragTouch(cdp, { x: c.x - 60, y: c.y }, { x: c.x + 60, y: c.y }, 8, 80);
+    await touch(cdp, 'touchEnd', []);
+    await sleep(500);
+    const log = readLog();
+    const dx = sum(log, 'move', 1), dy = sum(log, 'move', 2);
+    const want = 120 * 1.4;
+    if (dx < want * 0.75 || dx > want * 1.25) fail(route, 'drag-moves', `120 px of finger travel gave a summed move of ${dx} (expected about ${want}, +-25 %)`);
+    if (Math.abs(dy) > 6) fail(route, 'drag-moves', `a horizontal drag moved the pointer ${dy} vertically`);
+    if (log.some((e) => e[0] !== 'move')) fail(route, 'drag-moves', `a plain drag also logged ${JSON.stringify(log.filter((e) => e[0] !== 'move'))}`);
+  });
+
+  // (b) a quick tap is exactly one left click
+  await scenario('tap-click', async ({ page, cdp }) => {
+    const c = await padPt(page);
+    await touch(cdp, 'touchStart', [{ id: 1, ...c }]); await sleep(40); await touch(cdp, 'touchEnd', []);
+    await waitLog((l) => btns(l).length >= 2);
+    await sleep(500);
+    const log = readLog();
+    if (btns(log).join() !== 'left down,left up') fail(route, 'tap-click', `a tap logged ${JSON.stringify(log)}`);
+    if (log.some((e) => e[0] === 'move' || e[0] === 'scroll')) fail(route, 'tap-click', `a tap also moved or scrolled: ${JSON.stringify(log)}`);
+  });
+
+  // (c) a two-finger tap is one right click and no left click
+  await scenario('two-finger-tap', async ({ page, cdp }) => {
+    const c = await padPt(page);
+    await touch(cdp, 'touchStart', [{ id: 1, x: c.x - 40, y: c.y }, { id: 2, x: c.x + 40, y: c.y }]); await sleep(50); await touch(cdp, 'touchEnd', []);
+    await waitLog((l) => btns(l).length >= 2);
+    await sleep(500);
+    const log = readLog();
+    if (btns(log).join() !== 'right down,right up') fail(route, 'two-finger-tap', `a two-finger tap logged ${JSON.stringify(log)} (wanted one right click and nothing else)`);
+  });
+
+  // (d) a two-finger vertical drag scrolls and never moves the pointer
+  await scenario('two-finger-scroll', async ({ page, cdp }) => {
+    const c = await padPt(page);
+    const a = { id: 1, x: c.x - 50 }, b = { id: 2, x: c.x + 50 };
+    await touch(cdp, 'touchStart', [{ ...a, y: c.y + 60 }, { ...b, y: c.y + 60 }]);
+    for (let i = 1; i <= 10; i++) { await touch(cdp, 'touchMove', [{ ...a, y: c.y + 60 - i * 12 }, { ...b, y: c.y + 60 - i * 12 }]); await sleep(50); }
+    await touch(cdp, 'touchEnd', []);
+    await sleep(500);
+    const log = readLog();
+    if (!log.some((e) => e[0] === 'scroll')) fail(route, 'two-finger-scroll', `no scroll in ${JSON.stringify(log)}`);
+    else if (sum(log, 'scroll', 2) <= 0) fail(route, 'two-finger-scroll', `fingers moving up should scroll the page down (positive), got ${sum(log, 'scroll', 2)}`);
+    if (log.some((e) => e[0] === 'move' || e[0] === 'button')) fail(route, 'two-finger-scroll', `a scroll also logged ${JSON.stringify(log.filter((e) => e[0] !== 'scroll'))}`);
+  });
+
+  // (f) a finger resting on the pad for 2 s, then a second finger, then a vertical two-finger drag: scrolls, no pointer moves or clicks
+  await scenario('resting-thumb', async ({ page, cdp }) => {
+    const c = await padPt(page);
+    const rest = { id: 1, x: c.x - 90, y: c.y + 70 };
+    await touch(cdp, 'touchStart', [rest]);
+    await sleep(2000);
+    const mover = { id: 2, x: c.x + 40 };
+    await touch(cdp, 'touchStart', [rest, { ...mover, y: c.y + 70 }]);
+    for (let i = 1; i <= 10; i++) { await touch(cdp, 'touchMove', [rest, { ...mover, y: c.y + 70 - i * 14 }]); await sleep(50); }
+    await touch(cdp, 'touchEnd', []);
+    await sleep(500);
+    const log = readLog();
+    if (!log.some((e) => e[0] === 'scroll')) fail(route, 'resting-thumb', `no scroll in ${JSON.stringify(log)}`);
+    if (log.some((e) => e[0] === 'move' || e[0] === 'button')) fail(route, 'resting-thumb', `a resting thumb plus a scroll also logged ${JSON.stringify(log.filter((e) => e[0] !== 'scroll'))}`);
+  });
+
+  // (c-order) tap, then touch again and drag: the wire shows click, move, down left, moves, up left
+  await scenario('tap-then-drag', async ({ page, cdp }) => {
+    const c = await padPt(page, -60, 0);
+    await touch(cdp, 'touchStart', [{ id: 1, ...c }]); await sleep(40); await touch(cdp, 'touchEnd', []);
+    await sleep(80);
+    await dragTouch(cdp, c, { x: c.x + 120, y: c.y }, 8, 60);
+    await touch(cdp, 'touchEnd', []);
+    await waitLog((l) => btns(l).length >= 4);
+    await sleep(400);
+    const log = readLog();
+    const names = log.map((e) => (e[0] === 'button' ? `${e[1]} ${e[2] ? 'down' : 'up'}` : e[0]));
+    // collapse runs of moves
+    const seq = names.filter((n, i) => !(n === 'move' && names[i - 1] === 'move')).join(', ');
+    if (seq !== 'left down, left up, move, left down, move, left up') fail(route, 'tap-then-drag', `wire order was "${seq}", wanted "left down, left up, move, left down, move, left up" (click, move, down, moves, up)`);
+    if (sum(log, 'move', 1) <= 0) fail(route, 'tap-then-drag', 'the drag moved the pointer nowhere');
+  });
+
+  // (d-hold) hold the on-screen Left button and drag a second finger on the pad: down, moves, up
+  await scenario('hold-left-drag', async ({ page, cdp }) => {
+    const bb = await page.locator('.mb').first().boundingBox();
+    const left = { id: 1, x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 };
+    const c = await padPt(page);
+    await touch(cdp, 'touchStart', [left]);
+    await sleep(100);
+    const a = { id: 2, y: c.y };
+    await touch(cdp, 'touchStart', [left, { ...a, x: c.x - 60 }]);
+    for (let i = 1; i <= 8; i++) { await touch(cdp, 'touchMove', [left, { ...a, x: c.x - 60 + i * 15 }]); await sleep(70); }
+    await touch(cdp, 'touchEnd', []);
+    await sleep(600);
+    const log = readLog();
+    const names = log.map((e) => (e[0] === 'button' ? `${e[1]} ${e[2] ? 'down' : 'up'}` : e[0]));
+    const seq = names.filter((n, i) => !(n === 'move' && names[i - 1] === 'move')).join(', ');
+    if (seq !== 'left down, move, left up') fail(route, 'hold-left-drag', `wire order was "${seq}", wanted "left down, move, left up"`);
+    if (sum(log, 'move', 1) <= 0) fail(route, 'hold-left-drag', 'the second finger moved the pointer nowhere');
+  });
+
+  // (e) a finger held on Left while the page is left: the log ends with a release and no button stays down
+  await scenario('leave-releases', async ({ page, cdp }) => {
+    const bb = await page.locator('.mb').first().boundingBox();
+    await touch(cdp, 'touchStart', [{ id: 1, x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 }]);
+    await waitLog((l) => btns(l).includes('left down'));
+    await page.evaluate(() => { location.hash = '#/home'; });
+    const log = await waitLog((l) => l.at(-1)?.[0] === 'releaseAll', 3000);
+    const b = btns(log);
+    if (!b.includes('left down')) fail(route, 'leave-releases', `the hold never reached the laptop: ${JSON.stringify(log)}`);
+    if (b.at(-1) !== 'left up') fail(route, 'leave-releases', `a button is still down after leaving the page: ${JSON.stringify(log)}`);
+    if (log.at(-1)?.[0] !== 'releaseAll') fail(route, 'leave-releases', `the log does not end with a release: ${JSON.stringify(log)}`);
+    await touch(cdp, 'touchEnd', []);
+  });
+
+  // (f-page) dragging on the pad never scrolls the page or pulls to refresh; a swipe outside the pad still scrolls it
+  await scenario('page-vs-pad', async ({ page, cdp }) => {
+    await page.evaluate(() => { const d = document.createElement('div'); d.style.cssText = 'height:2000px'; document.querySelector('main').appendChild(d); });
+    const touchAction = await page.locator('.pad').evaluate((el) => getComputedStyle(el).touchAction);
+    if (touchAction !== 'none') fail(route, 'page-vs-pad', `the pad has touch-action: ${touchAction}, not none`);
+    const c = await padPt(page);
+    await dragTouch(cdp, { x: c.x, y: c.y - 120 }, { x: c.x, y: c.y + 120 }, 10, 40); // a downward pull, the pull-to-refresh motion
+    await touch(cdp, 'touchEnd', []);
+    await sleep(300);
+    await dragTouch(cdp, { x: c.x, y: c.y + 120 }, { x: c.x, y: c.y - 120 }, 10, 40); // an upward drag, the page-scroll motion
+    await touch(cdp, 'touchEnd', []);
+    await sleep(500);
+    const y = await page.evaluate(() => Math.round(scrollY));
+    if (y !== 0) fail(route, 'page-vs-pad', `dragging on the pad scrolled the page to ${y}`);
+    if (!readLog().some((e) => e[0] === 'move')) fail(route, 'page-vs-pad', 'the pad drags did not reach the laptop');
+    const dockTop = await page.evaluate(() => document.querySelector('.dock').getBoundingClientRect().top);
+    const free = await page.evaluate(() => { for (const s of ['.speed', '.btns', '.hint']) { const r = document.querySelector(s)?.getBoundingClientRect(); if (r) return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; } return null; });
+    if (!free || free.y > dockTop - 10) { fail(route, 'page-vs-pad', `no spot outside the pad above the dock to swipe on (${JSON.stringify(free)})`); return; }
+    await dragTouch(cdp, free, { x: free.x, y: free.y - 220 }, 12, 16);
+    await touch(cdp, 'touchEnd', []);
+    await sleep(700);
+    const after = await page.evaluate(() => Math.round(scrollY));
+    if (after <= 0) fail(route, 'page-vs-pad', 'a finger swipe outside the pad did not scroll the page');
+  });
+
+  // (g) the keyboard: typed text arrives in order and intact (English, Arabic), and a composed word is sent once
+  await scenario('keyboard-text', async ({ page, cdp }) => {
+    await page.locator('.kbtoggle').tap();
+    await page.locator('.kbin').waitFor({ timeout: 3000 });
+    await page.locator('.kbin').focus();
+    const texts = () => readLog().filter((e) => e[0] === 'text').map((e) => e[1]);
+    await page.keyboard.type('hello 42');
+    await waitLog((l) => l.filter((e) => e[0] === 'text').map((e) => e[1]).join('').length >= 8);
+    if (texts().join('') !== 'hello 42') fail(route, 'keyboard-text', `typing "hello 42" gave ${JSON.stringify(readLog())}`);
+    clearLog();
+    const arabic = 'مرحبا بالعالم';
+    await page.keyboard.insertText(arabic);
+    await waitLog((l) => l.some((e) => e[0] === 'text'));
+    await sleep(300);
+    if (texts().join('') !== arabic) fail(route, 'keyboard-text', `Arabic text arrived as ${JSON.stringify(texts())}`);
+    // an IME composing a word: nothing is sent while composing; the final text goes out exactly once
+    for (const [steps, final] of [[['ك', 'كت', 'كتا'], 'كتاب'], [['w', 'wo', 'wor'], 'word']]) {
+      clearLog();
+      for (const t of steps) { await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length }); await sleep(60); }
+      await sleep(200);
+      const during = texts();
+      await cdp.send('Input.insertText', { text: final });
+      await waitLog((l) => l.some((e) => e[0] === 'text'));
+      await sleep(400);
+      const all = readLog();
+      if (during.length) fail(route, 'keyboard-ime', `text was sent while composing "${final}": ${JSON.stringify(during)}`);
+      if (all.length !== 1 || all[0][0] !== 'text' || all[0][1] !== final) fail(route, 'keyboard-ime', `composing "${final}" logged ${JSON.stringify(all)}, wanted exactly one text "${final}"`);
+    }
+  });
+
+  // panel layout with the keyboard strip open: at the phone's size and at a short ~480 px viewport
+  for (const vp of [VIEWPORT, { width: VIEWPORT.width, height: 480 }]) {
+    await scenario(`keyboard-panel-${vp.height}`, async ({ page }) => {
+      await page.locator('.kbtoggle').tap();
+      await page.locator('.kb').waitFor({ timeout: 3000 });
+      await settle(page, 500);
+      const m = await page.evaluate(() => {
+        const pad = document.querySelector('.pad').getBoundingClientRect(), kb = document.querySelector('.kb').getBoundingClientRect();
+        const hide = document.querySelector('.kbhide'), h = hide.getBoundingClientRect();
+        const hit = document.elementFromPoint(h.left + h.width / 2, h.top + h.height / 2);
+        return { padTop: pad.top, padBottom: pad.bottom, kbTop: kb.top, ih: innerHeight, hideIn: h.top >= 0 && h.bottom <= innerHeight && h.left >= 0 && h.right <= innerWidth, hideHit: !!hit?.closest('.kbhide') };
+      });
+      const visible = Math.min(m.padBottom, m.kbTop, m.ih) - Math.max(m.padTop, 0);
+      if (visible < 159.5) fail(route, `keyboard-panel-${vp.height}`, `only ${visible.toFixed(1)} px of the pad is visible above the keyboard strip (needs 160)`);
+      if (m.padBottom > m.kbTop + 0.5) fail(route, `keyboard-panel-${vp.height}`, `the pad ends at ${m.padBottom.toFixed(1)}, under the strip that starts at ${m.kbTop.toFixed(1)}`);
+      if (!m.hideIn) fail(route, `keyboard-panel-${vp.height}`, 'the Hide button is not fully inside the viewport');
+      if (!m.hideHit) fail(route, `keyboard-panel-${vp.height}`, 'the Hide button is covered: a touch at its centre would not reach it');
+    }, vp);
+  }
+}
+
 async function checkRoute(page, route, fail) {
   // 5. header-clear (at the top of the page): the header's content starts below the top inset.
   //    The header box itself starts at 0 by design (transparent, padded by --sat), so its content is what must clear it.
@@ -234,6 +471,30 @@ async function checkRoute(page, route, fail) {
     });
     if (gaps.n < 2) fail(route, 'card-gap', `expected several cards on Controls, found ${gaps.n}`);
     for (const g of gaps.out) if (g.gap < 4) fail(route, 'card-gap', `${g.between} are ${g.gap.toFixed(1)} px apart`);
+  }
+
+  // Remote: Previous/Next are big (>= 22 % of the viewport height, measured: a CSS cascade bug once made them 48 px) and clear of the dock.
+  if (route === 'remote' && dock) {
+    const nav = await page.evaluate(() => [...document.querySelectorAll('.nav')].map((el) => { const r = el.getBoundingClientRect(); return { h: r.height, bottom: r.bottom, label: window.__label(el), ih: innerHeight }; }));
+    if (nav.length !== 2) fail(route, 'remote-nav', `expected Previous and Next, found ${nav.length} buttons`);
+    for (const n of nav) {
+      if (n.h < n.ih * 0.22 - 1) fail(route, 'remote-nav', `${n.label} is ${n.h.toFixed(1)} px tall, needs at least ${(n.ih * 0.22).toFixed(1)} px (22 % of ${n.ih})`);
+      if (n.bottom > dock.top - 8) fail(route, 'remote-nav', `${n.label} ends at ${n.bottom.toFixed(1)}, dock top is ${dock.top.toFixed(1)}`);
+    }
+  }
+
+  // Home (ten cards): all ten are there, none sideways past the screen, and the last one clears the dock once scrolled to the end.
+  if (route === 'home' && dock) {
+    const tiles = await page.evaluate(() => [...document.querySelectorAll('a.tile')].map((el) => el.getBoundingClientRect().right));
+    if (tiles.length !== 10) fail(route, 'home-cards', `expected 10 cards, found ${tiles.length}`);
+    if (tiles.some((r) => r > 360.5)) fail(route, 'home-cards', 'a card reaches past the right edge');
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+    await settle(page, 300);
+    const end = await page.evaluate(() => ({ y: scrollY + innerHeight, h: document.scrollingElement.scrollHeight, last: [...document.querySelectorAll('a.tile')].at(-1)?.getBoundingClientRect().bottom ?? 0 }));
+    if (end.y < end.h - 1) fail(route, 'home-cards', `the page does not scroll all the way down (${end.y} of ${end.h})`);
+    if (end.last > dock.top - 8) fail(route, 'home-cards', `the last card ends at ${end.last.toFixed(1)}, under the dock (top ${dock.top.toFixed(1)})`);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page, 200);
   }
 
   const suffix = VIEWPORT.height === 780 ? '' : `-${VIEWPORT.height}`;
@@ -406,6 +667,7 @@ async function main() {
       await page.close();
     }
     await checkTouchScroll(browser, base, pairing, fail);
+    await checkTouchInput(browser, base, pairing, fail);
     if (agent.exitCode !== null) throw new Error(`the agent stopped during the run:\n${agentLog()}`);
     console.log(`checked ${ROUTES.length} routes, ${lists} scrolling lists; screenshots in ${SHOTS}`);
   } catch (e) {
@@ -415,6 +677,7 @@ async function main() {
     await browser?.close().catch(() => {});
     server?.close();
     stopAgent();
+    try { unlinkSync(INPUT_LOG); } catch {}
   }
 
   for (const w of [...new Set(warnings)]) console.warn(`warning: ${w}`);

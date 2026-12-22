@@ -21,6 +21,10 @@ For you, on your real phone and laptop. It takes about 20 minutes. For each step
    You should see: "Windows didn't allow closing that program."
 7. Find the Dashy row (the laptop's agent runs as `node`).
    You should see: no **End task** button on a row made only of Dashy's own processes. If you have other Node programs open, the `node` row has **End task** and ending it closes those but never Dashy.
+7a. Scroll the Tasks list with a slow swipe that starts on an **End task** button.
+    You should see: the list scrolls and nothing is ended (the button's hold cancels as soon as the finger moves).
+7b. In Task Manager, end **Console Window Host** (the console of the black Dashy window).
+    You should see: Dashy stays connected. Dashy's own command window and its console host also show no **End task** in Tasks. (Windows Terminal as the default terminal is not covered by this protection.)
 
 ## C. Apps
 
@@ -48,3 +52,4 @@ For you, on your real phone and laptop. It takes about 20 minutes. For each step
 - **Store app launches:** open a Microsoft Store app (Calculator, Photos) and a classic program from Apps. Both should open.
 - **Icon extraction:** icons appear within a few seconds for classic programs. Store apps may stay letter tiles; note which.
 - **Slow first scan:** open Apps right after starting Dashy and, while it loads, move the volume slider in Controls. The volume should still respond.
+- **Process-list load:** two callers read the laptop's process list while the app is open: Stats (every 3 s) and Tasks (every 2 s). Watch the laptop's CPU and the volume/music response with Tasks open; note any stutter.

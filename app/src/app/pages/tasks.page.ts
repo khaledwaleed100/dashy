@@ -71,6 +71,7 @@ export class TasksPage {
   protected readonly loaded = signal(false);
   protected readonly shown = computed(() => sortTasks(filterTasks(this.all(), this.query()), this.sort()));
   private busy = false;
+  private again = false; // an End finished while a poll was in flight: that poll may predate it, so read once more as soon as it lands
 
   constructor() {
     // Refresh every 2 s while this page is open and the link is up; one request at a time, a failure keeps the last list.
@@ -82,13 +83,16 @@ export class TasksPage {
     });
   }
 
-  private async refresh(): Promise<void> {
-    if (this.busy) return;
+  private async refresh(force = false): Promise<void> {
+    if (this.busy) { if (force) this.again = true; return; }
     this.busy = true;
     try {
       const list = await this.conn.send('tasks.list');
       if (Array.isArray(list)) { this.all.set(list as TaskGroup[]); this.loaded.set(true); }
-    } catch { /* quiet: the connection banner tells the story; keep the last list */ } finally { this.busy = false; }
+    } catch { /* quiet: the connection banner tells the story; keep the last list */ } finally {
+      this.busy = false;
+      if (this.again) { this.again = false; void this.refresh(); }
+    }
   }
 
   protected async front(t: TaskGroup): Promise<void> {
@@ -97,7 +101,10 @@ export class TasksPage {
 
   protected async end(t: TaskGroup): Promise<void> {
     const r = await this.session.run('tasks.end', { name: t.name });
-    if (r.ok) this.session.say(`Closed ${t.name}`);
-    void this.refresh();
+    if (r.ok) {
+      const d = r.data as { refused?: unknown } | undefined;
+      this.session.say(typeof d?.refused === 'number' && d.refused > 0 ? `Closed ${t.name} (some parts Windows kept open)` : `Closed ${t.name}`);
+    }
+    void this.refresh(true);
   }
 }

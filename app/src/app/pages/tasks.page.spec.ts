@@ -86,6 +86,34 @@ describe('TasksPage', () => {
     expect(session.notice()).toEqual({ text: "Windows didn't allow closing that program.", bad: true });
   });
 
+  it('some parts refused: the toast says Windows kept some open', async () => {
+    const { f, el, session } = await render();
+    send.mockImplementation(async (cmd: string) => (cmd === 'tasks.end' ? { ended: 2, refused: 1 } : list));
+    cards(el)[0].querySelector('app-hold-button button')!.dispatchEvent(new Event('pointerdown'));
+    await vi.advanceTimersByTimeAsync(1100);
+    f.detectChanges();
+    expect(session.notice()).toEqual({ text: 'Closed chrome (some parts Windows kept open)', bad: false });
+  });
+
+  it('an End that finishes while a poll is in flight queues one more read for as soon as that poll lands', async () => {
+    const { f, el } = await render();
+    let release!: () => void;
+    send.mockImplementation((cmd: string) => cmd === 'tasks.list' ? new Promise((r) => { release = () => r(list); }) : Promise.resolve({ ended: 1 }));
+    await vi.advanceTimersByTimeAsync(2000); // the poll starts and stays pending
+    const before = listCalls();
+    cards(el)[2].querySelector('app-hold-button button')!.dispatchEvent(new Event('pointerdown'));
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(listCalls()).toBe(before); // still just the one in flight
+    list = [LIST[0], LIST[2]];
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listCalls()).toBe(before + 1); // follow-up straight away, not 2 s later
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(names(el)).toEqual(['chrome', 'node']);
+  });
+
   it('the Dashy row has no End task', async () => {
     const { el } = await render();
     const dashy = cards(el).find((c) => c.textContent!.includes('node'))!;

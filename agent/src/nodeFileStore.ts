@@ -20,7 +20,7 @@ export function nodeFileStore(o: { dir: string; outDir?: string; free?: () => Pr
   const parts = new Map<string, { path: string; fh: fs.FileHandle; pos: number; synced: number }>();
   let lock: Promise<unknown> = Promise.resolve();
   const locked = <T>(fn: () => Promise<T>): Promise<T> => { const p = lock.then(fn); lock = p.then(() => undefined, () => undefined); return p; };
-  let warned = false;
+  let warned = false, lastWarn = -Infinity;
 
   // realpath of the base folders, resolved once (after creating them).
   let bases: Promise<{ base: string; out: string }> | undefined;
@@ -153,14 +153,16 @@ export function nodeFileStore(o: { dir: string; outDir?: string; free?: () => Pr
 
     cleanStale: () => again(async () => {
       const { base } = await ready();
+      let failed: Error | undefined;
       const live = new Set([...parts.values()].map((x) => x.path));
       for (const e of await fs.readdir(base, { withFileTypes: true })) {
         if (!e.isFile() || !PART.test(e.name)) continue; // only this agent's own pattern; a user's own x.part stays
         const p = join(base, e.name);
         if (!isInside(base, p) || live.has(p)) continue;
         try { if (now() - (await fs.lstat(p)).mtimeMs < staleAfterMs) continue; } catch { continue; } // recently written: maybe another agent's live transfer
-        await fs.rm(p, { force: true });
+        try { await fs.rm(p, { force: true }); } catch (er) { failed ??= er as Error; } // one undeletable file must not stop the sweep
       }
+      if (failed) { const t = now(); if (t - lastWarn > 600_000) { lastWarn = t; console.warn(`[${new Date().toLocaleTimeString()}] could not delete an old partial file: ${failed.message}`); } }
     }),
 
     // One listing shared by concurrent callers and kept for listTtlMs: file.read asks for it on every chunk.

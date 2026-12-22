@@ -42,3 +42,27 @@ for (const [mb, rate] of [[10, 1_000_000], [13, 1_600_000]] as const) {
     ws.terminate(); px.stop(); await s.close();
   });
 }
+
+test('queue cap: a stalled phone flooded with 16 MB replies is terminated by the 64 MB cap (not by liveness); another phone is unaffected', async () => {
+  const s = await startServer({ port: 0, token: 'secret', intervalMs: 1000, heartbeat: { pingMs: 1000, deadMs: 600_000 }, dispatch: async () => 'x'.repeat(16_000_000) });
+  const login = async (autoPong: boolean) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${s.port}`, { maxPayload: 1e9, autoPong });
+    ws.on('error', () => {});
+    await new Promise((r) => ws.on('open', r));
+    ws.send(JSON.stringify({ type: 'hello', token: 'secret' }));
+    await wait(150);
+    return ws;
+  };
+  const good = await login(true), stalled = await login(false);
+  assert.equal(s.phones(), 2);
+  (stalled as any)._socket.pause();
+  const rss0 = process.memoryUsage().rss;
+  for (let i = 0; i < 100; i++) stalled.send(JSON.stringify({ type: 'cmd', id: i, cmd: 'media.next', args: {} }));
+  const t0 = Date.now();
+  while (s.phones() > 1 && Date.now() - t0 < 5000) await wait(50);
+  assert.equal(s.phones(), 1, 'the stalled phone was terminated by the cap');
+  assert.equal(good.readyState, WebSocket.OPEN, 'the other phone stays');
+  await wait(300);
+  assert.ok(process.memoryUsage().rss - rss0 < 1_000_000_000, 'queued replies are freed, not held');
+  good.terminate(); stalled.terminate(); await s.close();
+});

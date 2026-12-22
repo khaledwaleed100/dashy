@@ -231,3 +231,18 @@ test('handles close on every path: refused finalize then discard leaves no extra
   const h2 = (await store.createPart('b')).handle; await store.append(h2, bytes('x')); await store.finalize(h2, 'b.txt');
   assert.equal(fds(), before);
 });
+
+test('cleanStale: one undeletable part does not stop the sweep (later leftovers still go); the failure is logged once', async () => {
+  const { dir } = mk();
+  fs.mkdirSync(dir, { recursive: true });
+  const bad = `dashy-${'aa'.repeat(12)}.part`, good = `dashy-${'bb'.repeat(12)}.part`;
+  fs.writeFileSync(join(dir, bad), 'x'); fs.writeFileSync(join(dir, good), 'y');
+  const store = nodeFileStore({ dir, staleAfterMs: 0 });
+  const orig = fsp.rm; const warn = mock.method(console, 'warn', () => {});
+  (fsp as any).rm = async (p: any, ...a: any[]) => { if (String(p).endsWith(bad)) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return (orig as any)(p, ...a); };
+  syncBuiltinESMExports();
+  try { await store.cleanStale(); await store.cleanStale(); } finally { (fsp as any).rm = orig; syncBuiltinESMExports(); warn.mock.restore(); }
+  assert.equal(fs.existsSync(join(dir, good)), false, 'the deletable leftover was removed');
+  assert.equal(fs.existsSync(join(dir, bad)), true);
+  assert.equal(warn.mock.calls.length, 1, 'logged once, rate-limited');
+});

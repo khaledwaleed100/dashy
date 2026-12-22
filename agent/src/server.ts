@@ -34,17 +34,21 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     // answers while a 16 MB clipboard picture is still arriving) and the liveness counters advance per fragment.
     // Trade-off: stats / now-playing messages wait behind a big reply instead of overtaking it. A socket that closes drops the rest of its queue.
     const FRAGMENT = 262_144;
-    const outq = new WeakMap<WebSocket, { q: Buffer[]; busy: boolean }>();
+    const MAX_QUEUED = 64_000_000; // a phone that never reads must not make the agent hold gigabytes: past this it is dropped (its close releases held buttons)
+    const outq = new WeakMap<WebSocket, { q: Buffer[]; busy: boolean; bytes: number }>();
     const send = (ws: WebSocket, m: ServerMsg) => {
       if (ws.readyState !== WebSocket.OPEN) return;
       let st = outq.get(ws);
-      if (!st) outq.set(ws, st = { q: [], busy: false });
-      st.q.push(Buffer.from(JSON.stringify(m)));
+      if (!st) outq.set(ws, st = { q: [], busy: false, bytes: 0 });
+      const buf = Buffer.from(JSON.stringify(m));
+      st.q.push(buf); st.bytes += buf.length;
+      if (st.bytes > MAX_QUEUED) { st.q.length = 0; st.bytes = 0; ws.terminate(); return; }
       if (st.busy) return;
       st.busy = true;
-      const stop = () => { st.q.length = 0; st.busy = false; };
+      const stop = () => { st.q.length = 0; st.bytes = 0; st.busy = false; };
       const pump = (b?: Buffer, i = 0): void => {
         b ??= st.q.shift();
+        if (b && i === 0) st.bytes -= b.length;
         if (!b || ws.readyState !== WebSocket.OPEN) return stop();
         const end = i + FRAGMENT, fin = end >= b.length;
         try {

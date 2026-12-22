@@ -121,3 +121,32 @@ test('dispatcher: apps.* validate their arguments with the plain-language errors
 test('protocol: CMDS has the three apps commands', () => {
   for (const c of ['apps.list', 'apps.icons', 'apps.open']) assert.ok((CMDS as readonly string[]).includes(c));
 });
+
+test('icons on a cold cache awaits a scan first, so a known id gets its icon rather than a premature null', async () => {
+  const { s, source } = src([e('a')], 20);
+  const hub = createApps({ source });
+  assert.deepEqual(await hub.icons(['a', 'zzz']), { a: 'data:image/png;base64,a', zzz: null });
+  assert.equal(s.scans, 1);
+});
+
+test('icon extraction is serialised: concurrent icons calls run source.icons one at a time', async () => {
+  let running = 0, peak = 0;
+  const source: AppSource = {
+    scan: async () => [e('a'), e('b'), e('c')],
+    icons: async (ids) => { running++; peak = Math.max(peak, running); await new Promise((r) => setTimeout(r, 20)); running--; return Object.fromEntries(ids.map((i) => [i, 'data:image/png;base64,x'])); },
+    open: async () => {},
+  };
+  const hub = createApps({ source });
+  await hub.list();
+  await Promise.all([hub.icons(['a']), hub.icons(['b']), hub.icons(['c'])]);
+  assert.equal(peak, 1);
+});
+
+test('a failed icon extraction does not block the queue for the next call', async () => {
+  let n = 0;
+  const source: AppSource = { scan: async () => [e('a'), e('b')], icons: async (ids) => { if (n++ === 0) throw new Error('boom'); return { [ids[0]]: 'data:image/png;base64,ok' }; }, open: async () => {} };
+  const hub = createApps({ source });
+  await hub.list();
+  await assert.rejects(hub.icons(['a']), { message: 'boom' });
+  assert.deepEqual(await hub.icons(['b']), { b: 'data:image/png;base64,ok' });
+});

@@ -129,3 +129,45 @@ test('dispatcher: tasks.* validate name, route to the hub, cooldown applies to a
   await assert.rejects(d('tasks.end', { name: 'a' }), /already closed/);
   await assert.rejects(createDispatcher(fakeControls())('tasks.list'), /Tasks are not available on this laptop\./);
 });
+
+test('the command shell that started Dashy (cmd.exe parent) is protected, with its console host; an unrelated cmd stays endable', async () => {
+  const { source } = src([p(50, 'cmd.exe', { ppid: 1 }), p(51, 'conhost.exe', { ppid: 50 }), p(100, 'node.exe', { ppid: 50 }), p(60, 'cmd.exe', { ppid: 1 }), p(200, 'explorer.exe', { ppid: 1 })]);
+  const g = await createTasks({ source, selfPid: 100 }).list();
+  const by = (n: string) => g.find((x) => x.name === n)!;
+  assert.equal(by('conhost').canEnd, false);
+  assert.equal(by('node').canEnd, false);
+  assert.equal(by('cmd').canEnd, true); // pid 60 is not Dashy's, so the group is mixed: ending it skips pid 50
+  const { source: s2, s } = (() => { const r = src([p(50, 'cmd.exe'), p(51, 'conhost.exe', { ppid: 50 }), p(100, 'node.exe', { ppid: 50 })]); return { source: r.source, s: r.s }; })();
+  const hub = createTasks({ source: s2, selfPid: 100 });
+  await assert.rejects(hub.end('conhost'), /can't close itself/);
+  await assert.rejects(hub.end('cmd'), /can't close itself/);
+  assert.deepEqual(s.killed, []);
+});
+
+test('an explorer.exe parent (double-click start) is not protected', async () => {
+  const { source } = src([p(500, 'explorer.exe', { ppid: 1 }), p(100, 'node.exe', { ppid: 500 }), p(101, 'conhost.exe', { ppid: 100 })]);
+  const g = await createTasks({ source, selfPid: 100 }).list();
+  const by = (n: string) => g.find((x) => x.name === n)!;
+  assert.equal(by('explorer').canEnd, true);
+  assert.equal(by('node').canEnd, false);
+  assert.equal(by('conhost').canEnd, false);
+});
+
+test('a list that began before an end does not refill the cache with the pre-kill list', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  let procs = [p(300, 'x'), p(301, 'y')];
+  let slowNext = true;
+  const source: TaskSource = {
+    list: async () => { const snap = procs.map((x) => ({ ...x })); if (slowNext) { slowNext = false; await gate; } return snap; },
+    focus: async () => true,
+    kill: async (pid) => { procs = procs.filter((x) => x.pid !== pid); return 'ended'; },
+  };
+  const hub = createTasks({ source, selfPid: 999 });
+  const inflight = hub.list(); // reads [x, y], then waits
+  await new Promise((r) => setTimeout(r, 5));
+  await hub.end('x');
+  release();
+  await inflight;
+  assert.deepEqual((await hub.list()).map((g) => g.name), ['y']);
+});

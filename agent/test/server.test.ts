@@ -138,9 +138,9 @@ test('an ordinary command is still cut off at the normal timeout', async () => {
   await s.close();
 });
 
-test('COMMAND_TIMEOUTS_MS pins apps.list and apps.icons to 15000, with the earlier limits unchanged', async () => {
+test('COMMAND_TIMEOUTS_MS pins apps.list, apps.icons and apps.open to 15000, with the earlier limits unchanged', async () => {
   const { COMMAND_TIMEOUTS_MS } = await import('../src/server.ts');
-  assert.deepEqual(COMMAND_TIMEOUTS_MS, { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000, 'apps.list': 15_000, 'apps.icons': 15_000 });
+  assert.deepEqual(COMMAND_TIMEOUTS_MS, { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000, 'apps.list': 15_000, 'apps.icons': 15_000, 'apps.open': 15_000 });
 });
 
 for (const cmd of ['apps.list', 'apps.icons']) {
@@ -173,4 +173,10 @@ test('a second agent on a used port is refused and leaves the running one\'s pic
   await assert.rejects(startServer({ ...opts, port: s.port, clipFiles: second.files }), /PORT_IN_USE/);
   assert.equal(second.cleared(), 0);
   await s.close();
+});
+
+test('apps.open gets the 15 s agent limit (the phone waits 20 s)', async () => {
+  const { COMMAND_TIMEOUTS_MS } = await import('../src/server.ts');
+  assert.equal(COMMAND_TIMEOUTS_MS['apps.open'], 15_000);
+  assert.equal(COMMAND_TIMEOUTS_MS['apps.icons'], 15_000);
 });

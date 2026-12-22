@@ -14,9 +14,16 @@ export function createTasks(o: { source: TaskSource; selfPid?: number; now?: () 
   const { source, selfPid = process.pid, now = Date.now, ttlMs = 1500 } = o;
   let cache: { at: number; groups: TaskGroup[] } | null = null;
 
-  // The agent's pid plus every process whose parent chain reaches it.
+  let gen = 0; // bumped by every end: a list that began before it must not refill the cache
+
+  // The agent's pid, its parent when that is the command shell the .bat started, and every process whose parent chain reaches them
+  // (that covers the shell's console host, so ending "Console Window Host" can't take Dashy down). Any other parent stays endable.
+  const SHELLS = new Set(['cmd', 'powershell', 'pwsh']);
   const dashyPids = (procs: ProcInfo[]) => {
     const self = new Set([selfPid]);
+    const me = procs.find((x) => x.pid === selfPid);
+    const parent = me && me.ppid > 0 ? procs.find((x) => x.pid === me.ppid) : undefined;
+    if (parent && SHELLS.has(keyOf(parent.name))) self.add(parent.pid);
     for (let grew = true; grew;) {
       grew = false;
       for (const x of procs) if (!self.has(x.pid) && self.has(x.ppid)) { self.add(x.pid); grew = true; }
@@ -52,8 +59,9 @@ export function createTasks(o: { source: TaskSource; selfPid?: number; now?: () 
     async list() {
       const t = now();
       if (cache && t - cache.at < ttlMs) return cache.groups;
+      const g = gen;
       const groups = build(await source.list());
-      cache = { at: t, groups };
+      if (g === gen) cache = { at: t, groups };
       return groups;
     },
     async focus(name) {
@@ -68,12 +76,13 @@ export function createTasks(o: { source: TaskSource; selfPid?: number; now?: () 
       const self = dashyPids(procs);
       const pids = all.filter((x) => !self.has(x.pid)).map((x) => x.pid);
       if (!pids.length) throw new Error("Dashy can't close itself from here.");
+      gen++; cache = null;
       let ended = 0, refused = 0;
       for (const pid of pids) {
         const r = await source.kill(pid);
         if (r === 'ended') ended++; else if (r === 'refused') refused++;
       }
-      cache = null;
+      gen++; cache = null;
       if (!ended && refused) throw new Error("Windows didn't allow closing that program.");
       if (!ended) throw closed();
       return { ended, refused };

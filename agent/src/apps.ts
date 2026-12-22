@@ -26,10 +26,19 @@ export function createApps(o: { source: AppSource; now?: () => number; ttlMs?: n
   };
   const list = async (refresh = false) => (!refresh && cache && now() - cache.at < ttlMs ? cache.entries : scan());
 
+  // One icon extraction at a time: each is its own PowerShell, and a fast-scrolling phone must not start dozens at once.
+  let iconQueue: Promise<unknown> = Promise.resolve();
+  const extract = (need: string[]) => {
+    const run = iconQueue.then(() => source.icons(need));
+    iconQueue = run.catch(() => {});
+    return run;
+  };
+
   return {
     list,
     async icons(ids) {
       if (ids.length > MAX_ICON_IDS) throw new Error('Which programs?');
+      if (!cache) await list(); // cold start: answer from a scan, never "not scanned yet" as if it were "no icon"
       const known = cache?.ids ?? new Set<string>();
       const out: Record<string, string | null> = {};
       const need: string[] = [];
@@ -39,7 +48,7 @@ export function createApps(o: { source: AppSource; now?: () => number; ttlMs?: n
         else if (!need.includes(id)) need.push(id);
       }
       if (need.length) {
-        const got = await source.icons(need);
+        const got = await extract(need);
         for (const id of need) { const v = got[id] ?? null; icons.set(id, v); out[id] = v; }
       }
       return out;

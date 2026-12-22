@@ -53,6 +53,7 @@ const fake = createFakeMedia();
 const fakeClip = createFakeClipboard();
 const tasks = createTasks({ source: win ? win.tasks : fakeTaskSource() });
 const apps = createApps({ source: win ? windowsAppSource() : fakeAppSource() });
+void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
 server = await startServer({
   port, token, info,
   getStats: process.env.FAKE ? undefined : createCollector(),

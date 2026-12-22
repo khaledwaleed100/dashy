@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { hostname, networkInterfaces } from 'node:os';
-import { dirname } from 'node:path';
+import { homedir, hostname, networkInterfaces, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { existsSync } from 'node:fs';
@@ -25,6 +25,8 @@ import { createInput, fakeInputSink, loggingSink } from './input.ts';
 import { installShutdownRelease } from './shutdown.ts';
 import { createPower, fakePowerSource } from './power.ts';
 import { windowsAppSource } from './windowsApps.ts';
+import { createFiles } from './files.ts';
+import { nodeFileStore } from './nodeFileStore.ts';
 import type { ServerMsg } from './protocol.ts';
 
 // One stray error must never take the whole agent down: log it in this window and keep serving.
@@ -62,6 +64,11 @@ const power = createPower({ source: win ? win.power : fakePowerSource() });
 const inputWin = win?.input;
 const fakeSink = fakeInputSink();
 const input = createInput({ sink: inputWin ?? (process.env.FAKE && process.env.DASHY_FAKE_INPUT_LOG ? loggingSink(fakeSink, process.env.DASHY_FAKE_INPUT_LOG) : fakeSink) });
+const filesDir = real ? join(homedir(), 'Downloads', 'Dashy') : (process.env.DASHY_FAKE_FILES_DIR || join(tmpdir(), 'dashy-fake-files'));
+const fileStore = nodeFileStore({ dir: filesDir });
+const files = createFiles({ store: fileStore });
+fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] could not clean old partial files: ${(e as Error).message}`)); // never fatal
+setInterval(() => { files.expire().catch(() => {}); }, 60_000).unref();
 process.on('exit', () => power.close());
 installShutdownRelease(input, process); // Ctrl+C / closing the window: let go of any held button or key first
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
@@ -78,6 +85,7 @@ server = await startServer({
     mixer,
     power,
     input,
+    files,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async (t) => fakeLyrics(t),

@@ -24,7 +24,9 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     const wss = new WebSocketServer({ port: o.port, maxPayload: MAX_AUTHED_MESSAGE });
     const authed = new Set<WebSocket>();
     const live = createLiveness(deadMs); // answered a ping, sent something, or bytes are still arriving
-    const bytesOf = (ws: WebSocket): number => (ws as unknown as { _socket?: { bytesRead?: number } })._socket?.bytesRead ?? 0;
+    const sockOf = (ws: WebSocket) => (ws as unknown as { _socket?: { bytesRead?: number; bytesWritten?: number } })._socket;
+    const bytesOf = (ws: WebSocket): number => sockOf(ws)?.bytesRead ?? 0;
+    const writtenOf = (ws: WebSocket): number => sockOf(ws)?.bytesWritten ?? 0;
     const held = new Map<WebSocket, Set<string>>(); // mouse buttons each signed-in socket pressed and has not let go
     const releaseInput = () => { held.clear(); Promise.resolve().then(() => o.input!.release()).catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] input release failed: ${(e as Error).message}`)); };
     const send = (ws: WebSocket, m: ServerMsg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
@@ -63,7 +65,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
 
     const beat = setInterval(() => {
       for (const ws of authed) {
-        if (!live.alive(ws, bytesOf(ws))) { ws.terminate(); continue; } // its 'close' releases whatever it held
+        if (!live.alive(ws, bytesOf(ws), writtenOf(ws), ws.bufferedAmount)) { ws.terminate(); continue; } // its 'close' releases whatever it held
         try { ws.ping(); } catch { /* socket already going away */ }
       }
     }, pingMs);
@@ -109,7 +111,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         if (msg?.type !== 'hello' || msg.token !== token) return ws.close(1008, 'unauthorized');
         clearTimeout(timer);
         authed.add(ws);
-        live.add(ws, bytesOf(ws));
+        live.add(ws, bytesOf(ws), writtenOf(ws), ws.bufferedAmount);
         send(ws, { type: 'ready', ...(o.info ? { name: o.info.name, version: o.info.version } : {}) });
         hub.snapshot().forEach((m) => send(ws, m)); // late joiners get the current song at once
         send(ws, clip.snapshot());

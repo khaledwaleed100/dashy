@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createStartup, fakeStartup, STARTUP_PS1 } from '../src/startup.ts';
 import { createDispatcher, fakeControls } from '../src/controls.ts';
+import { runPowerShell } from '../src/windowsApps.ts';
 import { pickLanAddress, waitForAddress } from '../src/network.ts';
 import { isDashyRunning } from '../src/running.ts';
 import { startServer } from '../src/server.ts';
@@ -192,4 +193,34 @@ test('Start Dashy.bat: CRLF, the bundled node, arguments passed on, and no pause
   assert.equal(lines[node + 1], 'if /i "%~1"=="--startup" if "%errorlevel%"=="0" exit /b', 'right after node, so the code is its own');
   assert.ok(lines.indexOf('pause >nul') > node + 1, 'an error still waits to be read');
   assert.ok(lines.includes('cd /d "%~dp0agent"'));
+});
+
+// The fakes above stand in for runPowerShell, so they can't see what it refuses (execFile wants a whole-number time limit).
+test('startup: get and set through the real runPowerShell, a stand-in powershell.exe on the PATH, and the real clock', { skip: process.platform === 'win32' }, async () => {
+  const bin = mkdtempSync(join(tmpdir(), 'dashy-bin-'));
+  writeFileSync(join(bin, 'powershell.exe'), `#!${process.execPath}
+let raw = '';
+process.stdin.on('data', (d) => { raw += d; });
+process.stdin.on('end', () => {
+  const { op } = JSON.parse(Buffer.from(raw.trim(), 'base64').toString('utf8'));
+  process.stdout.write(JSON.stringify({ ok: true, on: op === 'on', other: false }) + '\\n');
+});
+`);
+  chmodSync(join(bin, 'powershell.exe'), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = bin + delimiter + path;
+  try {
+    const d = createDispatcher(fakeControls(), { startup: createStartup({ run: runPowerShell, folder: '/d', temp: elsewhere }) });
+    assert.deepEqual(await d('startup.get'), { supported: true, on: false });
+    assert.deepEqual(await d('startup.set', { on: true }), { supported: true, on: true });
+    assert.deepEqual(await d('startup.set', { on: false }), { supported: true, on: false });
+  } finally { process.env.PATH = path; }
+});
+
+test('startup: the time limit handed on is a whole number', async () => {
+  let t = 0.1;
+  const limits: number[] = [];
+  const s = createStartup({ folder: '/d', temp: elsewhere, now: () => (t += 0.3), run: async (_s, ms) => { limits.push(ms); return '{"ok":true,"on":false,"other":false}'; } });
+  await s.get();
+  assert.ok(Number.isInteger(limits[0]) && limits[0] > 0, String(limits[0]));
 });

@@ -139,7 +139,7 @@ export function createStartup(o: { run: RunPs; folder: string; temp?: string; no
     const due = now() + TIMEOUT;
     const next = chain.then(async () => {
       try {
-        const left = due - now();
+        const left = Math.floor(due - now()); // execFile refuses a fraction
         if (left < TOO_LITTLE) throw new Error('no time left');
         const out = await o.run(STARTUP_PS1, left, Buffer.from(JSON.stringify({ op, folder: o.folder }), 'utf8').toString('base64') + '\n');
         const r = JSON.parse(out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() ?? '') as { ok?: unknown; on?: unknown; other?: unknown };

@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { CONNECTION } from '../session';
+import { CONNECTION, Session } from '../session';
 import type { Download, Upload } from '../transfer-engine';
 import { Transfers } from '../transfers';
 import { FilesPage } from './files.page';
@@ -13,6 +13,7 @@ describe('FilesPage', () => {
   const state = signal<string>('online');
   const uploads = signal<Upload[]>([]);
   const downloads = signal<Download[]>([]);
+  const pairing = signal('p1');
   let send: ReturnType<typeof vi.fn>;
   let list: unknown;
   let tr: { uploads: typeof uploads; downloads: typeof downloads; add: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn>; retry: ReturnType<typeof vi.fn>; clearFinished: ReturnType<typeof vi.fn>; download: ReturnType<typeof vi.fn>; cancelDownload: ReturnType<typeof vi.fn>; saveDownload: ReturnType<typeof vi.fn> };
@@ -20,12 +21,13 @@ describe('FilesPage', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.useFakeTimers();
-    state.set('online'); uploads.set([]); downloads.set([]);
+    pairing.set('p1'); state.set('online'); uploads.set([]); downloads.set([]);
     list = [{ name: 'b.pdf', size: 2048 }, { name: 'a.pdf', size: 10 }];
     send = vi.fn(async (cmd: string) => { if (cmd === 'file.list') { if (list instanceof Error) throw list; return list; } return null; });
     tr = { uploads, downloads, add: vi.fn(), cancel: vi.fn(), retry: vi.fn(), clearFinished: vi.fn(), download: vi.fn(), cancelDownload: vi.fn(), saveDownload: vi.fn(async () => undefined) };
     TestBed.configureTestingModule({
       providers: [provideRouter([]), { provide: Transfers, useValue: tr },
+        { provide: Session, useFactory: () => ({ conn: TestBed.inject(CONNECTION), pairingId: pairing, say: vi.fn() }) },
         { provide: CONNECTION, useValue: { state, send, stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }],
     });
   });
@@ -235,12 +237,121 @@ describe('FilesPage', () => {
     expect(tr.cancel).not.toHaveBeenCalled();
   });
 
-  it('every button and the picker are at least 48 px tall by contract; no overscroll-behavior', async () => {
+  it('buttons and the picker are at least 48 px by contract; no overscroll-behavior; reduced motion', async () => {
     await render();
     const css = (FilesPage as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('');
-    expect(css).toContain('min-height: var(--%NS%tap)');
+    // styles pass through Angular's emulation, so selectors carry attributes and var names a namespace marker: match loosely
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1], body: m[2] }));
+    const tall = (cls: string) => rules.some((r) => r.sel.split(',').some((x) => x.includes(cls)) && /min-height:\s*var\(--(?:%NS%)?tap\)/.test(r.body));
+    expect(tall('.btn')).toBe(true);
+    expect(tall('.clear')).toBe(true);
+    expect(tall('.pick')).toBe(true);
     expect(css).not.toContain('overscroll-behavior');
     expect(css).toContain('prefers-reduced-motion');
     expect(css.length).toBeLessThan(8000);
+  });
+
+  it('a done download shows "Saved" and no button', async () => {
+    downloads.set([dl({ name: 'b.pdf', size: 2048, state: 'done' })]);
+    const { el } = await render();
+    expect(rows(el, 1)[0].querySelectorAll('button').length).toBe(0);
+  });
+
+  it('a cancelled download offers "Download again" only while the file is listed', async () => {
+    downloads.set([dl({ name: 'b.pdf', size: 2048, state: 'cancelled' }), dl({ name: 'gone.pdf', state: 'cancelled' })]);
+    const { el } = await render();
+    const r = rows(el, 1);
+    btn(r[0], 'Download again').click();
+    expect(tr.download).toHaveBeenCalledWith('b.pdf', 2048);
+    const gone = r.find((x) => x.textContent!.includes('gone.pdf'))!;
+    expect(gone.querySelectorAll('button').length).toBe(0);
+  });
+
+  it('orphan rows: ready keeps Save + Dismiss, running keeps Cancel, finished ones have no buttons', async () => {
+    list = [];
+    downloads.set([dl({ name: 'r.bin', state: 'ready' }), dl({ name: 'q.bin', state: 'queued' }), dl({ name: 'd.bin', state: 'done' }), dl({ name: 'f.bin', state: 'failed', error: 'Oops.' }), dl({ name: 'c.bin', state: 'cancelled' })]);
+    const { el } = await render();
+    const by = (n: string) => rows(el, 1).find((x) => x.textContent!.includes(n))!;
+    expect([...by('r.bin').querySelectorAll('button')].map((b) => b.textContent!.trim())).toEqual(['Save', 'Dismiss']);
+    expect([...by('q.bin').querySelectorAll('button')].map((b) => b.textContent!.trim())).toEqual(['Cancel']);
+    for (const n of ['d.bin', 'f.bin', 'c.bin']) expect(by(n).querySelectorAll('button').length).toBe(0);
+    expect(by('f.bin').textContent).toContain('Oops.');
+  });
+
+  it('Retry is hidden for a 0-byte or over-2 GB upload but the error stays', async () => {
+    uploads.set([up({ id: 1, name: 'e', size: 0, state: 'failed', error: 'That file is empty.' }), up({ id: 2, name: 'h', size: 2_147_483_649, state: 'failed', error: 'too big' }), up({ id: 3, name: 'k', size: 5, state: 'failed', error: 'x' })]);
+    const { el } = await render();
+    const r = rows(el, 0);
+    expect(btn(r[0], 'Retry')).toBeUndefined();
+    expect(r[0].textContent).toContain('That file is empty.');
+    expect(btn(r[1], 'Retry')).toBeUndefined();
+    expect(r[1].textContent).toContain('too big');
+    expect(btn(r[2], 'Retry')).toBeTruthy();
+  });
+
+  it('role=status only on final texts, not on progress', async () => {
+    uploads.set([up({ state: 'sending', sent: 1 }), up({ id: 2, name: 'z', state: 'done' })]);
+    const { el } = await render();
+    const r = rows(el, 0);
+    expect(r[0].querySelector('.st')!.getAttribute('role')).toBeNull();
+    expect(r[1].querySelector('.st')!.getAttribute('role')).toBe('status');
+  });
+
+  it('a poll resolving after destroy or after going offline is discarded', async () => {
+    let release!: (v: unknown) => void;
+    send.mockImplementation(() => new Promise((r) => { release = r; }));
+    const a = await render();
+    a.f.destroy();
+    release([{ name: 'late.txt', size: 1 }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.el.textContent).not.toContain('late.txt');
+    const b = await render();
+    state.set('offline'); b.f.detectChanges();
+    release([{ name: 'late2.txt', size: 1 }]);
+    await vi.advanceTimersByTimeAsync(0);
+    b.f.detectChanges();
+    expect(b.el.textContent).not.toContain('late2.txt');
+  });
+
+  it('refreshes at once after offline -> online even if the old poll is still in flight', async () => {
+    send.mockImplementation(() => new Promise(() => undefined));
+    const { f } = await render();
+    expect(listCalls()).toBe(1);
+    state.set('offline'); f.detectChanges();
+    state.set('online'); f.detectChanges();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listCalls()).toBe(2);
+  });
+
+  it('accepts the {files: [...]} shape; null or a non-list counts as a failed poll', async () => {
+    list = { files: [{ name: 'w.txt', size: 3 }] };
+    const a = await render();
+    expect(rows(a.el, 1).length).toBe(1);
+    a.f.destroy();
+    list = null;
+    const b = await render();
+    expect(b.el.querySelectorAll('section').length).toBe(1); // hidden like an old agent
+    list = { nope: 1 };
+    const c = await render();
+    expect(c.el.querySelectorAll('section').length).toBe(1);
+  });
+
+  it('a list that repeats a name keeps the first entry', async () => {
+    list = [{ name: 'dup', size: 1 }, { name: 'dup', size: 2 }, { name: 'o', size: 3 }];
+    const { el } = await render();
+    const r = rows(el, 1);
+    expect(r.length).toBe(2);
+    expect(r[0].textContent).toContain('1 B');
+  });
+
+  it('the list is cleared when the pairing changes', async () => {
+    const { f, el } = await render();
+    expect(rows(el, 1).length).toBe(2);
+    send.mockImplementation(() => new Promise(() => undefined));
+    pairing.set('other');
+    f.detectChanges();
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(rows(el, 1).length).toBe(0);
   });
 });

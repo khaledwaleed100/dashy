@@ -1,13 +1,13 @@
-import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { formatBytes } from '../bytes';
 import { PageHead } from '../page-head';
 import { ScrollFade } from '../scroll-fade';
 import { Session } from '../session';
-import { MAX_SAVE, type Download, type Upload } from '../transfer-engine';
+import { MAX_SAVE, MAX_SEND, type Download, type Upload } from '../transfer-engine';
 import { Transfers } from '../transfers';
 
 type Entry = { name: string; size: number };
-type Row = Entry & { dl: Download | undefined };
+type Row = Entry & { dl: Download | undefined; orphan: boolean };
 
 const POLL_MS = 5000;
 
@@ -32,10 +32,10 @@ const POLL_MS = 5000;
               <div class="bar" role="progressbar" [attr.aria-label]="'Sending ' + u.name" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="pct(u.sent, u.size)"><u [style.width.%]="pct(u.sent, u.size)"></u></div>
             }
             <div class="act">
-              <span class="st" role="status">{{ upText(u) }}</span>
+              <span class="st" [attr.role]="isFinal(u.state) ? 'status' : null">{{ upText(u) }}</span>
               @if (u.state === 'queued' || u.state === 'sending' || u.state === 'waiting') {
                 <button class="btn ghost" type="button" [attr.aria-label]="'Cancel sending ' + u.name" (click)="transfers.cancel(u.id)">Cancel</button>
-              } @else if (u.state === 'failed') {
+              } @else if (u.state === 'failed' && retryable(u)) {
                 <button class="btn ghost" type="button" [attr.aria-label]="'Retry sending ' + u.name" (click)="transfers.retry(u.id)">Retry</button>
               }
             </div>
@@ -55,14 +55,14 @@ const POLL_MS = 5000;
               }
               @if (r.size > max) { <small class="warn">Too big to save on the phone (200 MB limit).</small> }
               <div class="act">
-                <span class="st" role="status">{{ downText(r.dl) }}</span>
+                <span class="st" [attr.role]="r.dl && isFinal(r.dl.state) ? 'status' : null">{{ downText(r.dl) }}</span>
                 @if (running(r.dl)) {
                   <button class="btn ghost" type="button" [attr.aria-label]="'Cancel ' + r.name" (click)="transfers.cancelDownload(r.name)">Cancel</button>
                 } @else if (r.dl?.state === 'ready') {
                   <button class="btn" type="button" [attr.aria-label]="'Save ' + r.name" (click)="save(r.name)">Save</button>
                   <button class="btn ghost" type="button" [attr.aria-label]="'Dismiss ' + r.name" (click)="transfers.cancelDownload(r.name)">Dismiss</button>
-                } @else {
-                  <button class="btn" type="button" [attr.aria-label]="(r.dl?.state === 'failed' ? 'Retry saving ' : 'Save ') + r.name" [disabled]="r.size > max || !online()" (click)="get(r)">{{ r.dl?.state === 'failed' ? 'Retry' : 'Save' }}</button>
+                } @else if (!r.orphan && r.dl?.state !== 'done') {
+                  <button class="btn" type="button" [attr.aria-label]="(r.dl?.state === 'failed' ? 'Retry saving ' : r.dl?.state === 'cancelled' ? 'Download again ' : 'Save ') + r.name" [disabled]="r.size > max || !online()" (click)="get(r)">{{ r.dl?.state === 'failed' ? 'Retry' : r.dl?.state === 'cancelled' ? 'Download again' : 'Save' }}</button>
                 }
               </div>
             </div>
@@ -97,7 +97,8 @@ const POLL_MS = 5000;
 })
 export class FilesPage {
   protected readonly transfers = inject(Transfers);
-  private readonly conn = inject(Session).conn;
+  private readonly session = inject(Session);
+  private readonly conn = this.session.conn;
   protected readonly max = MAX_SAVE;
   protected readonly emptyText = 'Put files in Downloads\\Dashy\\To phone on your laptop';
   protected readonly fmt = formatBytes;
@@ -107,13 +108,13 @@ export class FilesPage {
   protected readonly loaded = signal(false);
   protected readonly supported = signal(true); // false after a first failed file.list (an old agent), until one succeeds
   private readonly visible = signal(typeof document === 'undefined' || document.visibilityState !== 'hidden');
-  private busy = false;
 
   protected readonly rows = computed<Row[]>(() => {
     const dls = this.transfers.downloads();
-    const listed = this.list();
-    const rows: Row[] = listed.map((e) => ({ ...e, dl: dls.find((d) => d.name === e.name) }));
-    for (const d of dls) if (!listed.some((e) => e.name === d.name)) rows.push({ name: d.name, size: d.size, dl: d }); // a finished copy still waiting to be saved
+    const seen = new Set<string>();
+    const listed = this.list().filter((e) => !seen.has(e.name) && !!seen.add(e.name)); // a repeated name keeps its first entry
+    const rows: Row[] = listed.map((e) => ({ ...e, dl: dls.find((d) => d.name === e.name), orphan: false }));
+    for (const d of dls) if (!seen.has(d.name)) { seen.add(d.name); rows.push({ name: d.name, size: d.size, dl: d, orphan: true }); } // no longer on the laptop
     return rows;
   });
   protected readonly finished = computed(() =>
@@ -124,30 +125,39 @@ export class FilesPage {
     const onVis = () => this.visible.set(document.visibilityState !== 'hidden');
     document.addEventListener('visibilitychange', onVis);
     inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', onVis));
+    let pairing: string | null = null;
+    effect(() => {
+      const id = this.session.pairingId();
+      untracked(() => {
+        if (pairing !== null && id !== pairing) { this.list.set([]); this.loaded.set(false); this.supported.set(true); } // another laptop: its list is not this one's
+        pairing = id;
+      });
+    });
     effect((onCleanup) => {
       if (!this.online() || !this.visible()) return;
+      this.session.pairingId();
       let alive = true;
+      let busy = false; // per run: an old run's slow poll can neither block this run nor write after it
       onCleanup(() => { alive = false; });
-      void this.refresh(() => alive);
-      const id = setInterval(() => void this.refresh(() => alive), POLL_MS);
+      const tick = () => { if (!busy) { busy = true; void this.refresh(() => alive).finally(() => { busy = false; }); } };
+      tick();
+      const id = setInterval(tick, POLL_MS);
       onCleanup(() => clearInterval(id));
     });
   }
 
   private async refresh(alive: () => boolean): Promise<void> {
-    if (this.busy) return;
-    this.busy = true;
     try {
       const r = await this.conn.send('file.list');
       if (!alive()) return;
       const files = Array.isArray(r) ? r : (r as { files?: unknown } | null)?.files;
-      if (!Array.isArray(files)) throw new Error('odd');
+      if (!Array.isArray(files)) throw new Error('odd'); // null / a non-list counts as a failed poll
       this.list.set(files.filter((f): f is Entry => !!f && typeof f.name === 'string' && typeof f.size === 'number'));
       this.loaded.set(true);
       this.supported.set(true);
     } catch {
       if (alive() && !this.loaded()) this.supported.set(false); // quiet: keep the old list once we have one
-    } finally { this.busy = false; }
+    }
   }
 
   protected choose(ev: Event): void {
@@ -157,6 +167,8 @@ export class FilesPage {
     if (files.length) this.transfers.add(files);
   }
 
+  protected isFinal(s: string): boolean { return s === 'done' || s === 'failed' || s === 'cancelled'; }
+  protected retryable(u: Upload): boolean { return u.size > 0 && u.size <= MAX_SEND; } // the engine's retry is a silent no-op for those
   protected pct(a: number, b: number): number { return b > 0 ? Math.max(0, Math.min(100, Math.floor((a / b) * 100))) : 0; }
   protected running(d: Download | undefined): boolean { return !!d && (d.state === 'queued' || d.state === 'reading' || d.state === 'waiting'); }
 

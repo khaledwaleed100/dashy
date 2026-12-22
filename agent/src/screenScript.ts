@@ -1,7 +1,9 @@
 // Screen capture for Windows: one short-lived PowerShell per call (see windowsScreen.ts), never the shared helper, so a compile error
 // or a hang here can only disable Screen peek. It reads ONE base64 line of JSON { op, screenId, maxSide, quality } from stdin and writes
 // exactly one UTF-8 JSON line (no BOM) to stdout: { ok, screens } for list, { ok, jpeg, w, h } for peek, or { ok:false, error }.
-// The error text is a fixed word, never a PowerShell message (nothing from here reaches the phone anyway).
+// A failure is { ok:false, error:'capture failed', stage, type }: stage is compile/request/list/noscreen/capture/encode and type the exception
+// type name, never message text (which can hold paths). The agent logs them in its own window; nothing from here reaches the phone.
+// An omitted screenId means the primary screen; one that does not exist is stage noscreen.
 // UNVERIFIED on real hardware: written from the documented System.Drawing / user32 APIs, not run here.
 // The C# targets Windows PowerShell 5.1 (C# 5): no dollar signs or backticks inside it, and the closing quote-at sits at column 0.
 // The process is made DPI-aware (per-monitor v2, else system) BEFORE any screen API is touched, so sizes are real pixels.
@@ -14,6 +16,7 @@ function Write-Line([string]$text) {
   $stdout.Write($bytes, 0, $bytes.Length)
   $stdout.Flush()
 }
+$stage = 'compile'
 try {
 $source = @"
 using System;
@@ -43,6 +46,9 @@ public sealed class Shot {
 }
 
 public static class ScreenCap {
+  // Where a failure happened, read by the PowerShell catch block: capture, then encode.
+  public static string Stage = "capture";
+
   // The encoded picture never exceeds 6 000 000 bytes (8 000 000 as base64): quality drops until it fits.
   const int MaxBytes = 6000000;
 
@@ -57,8 +63,9 @@ public static class ScreenCap {
     }
     using (Bitmap full = new Bitmap(w, h, PixelFormat.Format24bppRgb)) {
       using (Graphics g = Graphics.FromImage(full)) {
-        g.CopyFromScreen(x, y, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+        g.CopyFromScreen(x, y, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
       }
+      Stage = "encode";
       if (tw == w && th == h) return Encode(full, quality, tw, th);
       using (Bitmap small = new Bitmap(tw, th, PixelFormat.Format24bppRgb)) {
         using (Graphics g2 = Graphics.FromImage(small)) {
@@ -66,7 +73,11 @@ public static class ScreenCap {
           g2.SmoothingMode = SmoothingMode.HighQuality;
           g2.PixelOffsetMode = PixelOffsetMode.HighQuality;
           g2.CompositingQuality = CompositingQuality.HighQuality;
-          g2.DrawImage(full, new Rectangle(0, 0, tw, th), 0, 0, w, h, GraphicsUnit.Pixel);
+          // Edge pixels wrap back into the picture, so shrinking leaves no dark line along the borders.
+          using (ImageAttributes ia = new ImageAttributes()) {
+            ia.SetWrapMode(WrapMode.TileFlipXY);
+            g2.DrawImage(full, new Rectangle(0, 0, tw, th), 0, 0, w, h, GraphicsUnit.Pixel, ia);
+          }
         }
         return Encode(small, quality, tw, th);
       }
@@ -107,11 +118,13 @@ public static class ScreenCap {
   Add-Type -AssemblyName System.Windows.Forms
   Add-Type -AssemblyName System.Drawing
 
+  $stage = 'request'
   $raw = [Console]::In.ReadToEnd().Trim()
   $req = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($raw)) | ConvertFrom-Json
   $all = @([System.Windows.Forms.Screen]::AllScreens)
 
   if ($req.op -eq 'list') {
+    $stage = 'list'
     $items = @()
     for ($i = 0; $i -lt $all.Length; $i++) {
       $b = $all[$i].Bounds
@@ -120,18 +133,26 @@ public static class ScreenCap {
     Write-Line (@{ ok = $true; screens = @($items) } | ConvertTo-Json -Compress -Depth 4)
   }
   elseif ($req.op -eq 'peek') {
-    $id = [int]$req.screenId
+    $stage = 'noscreen'
+    if ($null -eq $req.screenId) {
+      $id = 0
+      for ($i = 0; $i -lt $all.Length; $i++) { if ($all[$i].Primary) { $id = $i; break } }
+    } else { $id = [int]$req.screenId }
     if ($id -lt 0 -or $id -ge $all.Length) { throw 'no such screen' }
+    $stage = 'capture'
     $maxSide = [Math]::Min(2000, [Math]::Max(400, [int]$req.maxSide))
     $quality = [Math]::Min(90, [Math]::Max(40, [int]$req.quality))
     $b = $all[$id].Bounds
-    $shot = [ScreenCap]::Capture($b.X, $b.Y, $b.Width, $b.Height, $maxSide, $quality)
+    try { $shot = [ScreenCap]::Capture($b.X, $b.Y, $b.Width, $b.Height, $maxSide, $quality) }
+    catch { $stage = [ScreenCap]::Stage; throw }
     Write-Line ('{"ok":true,"jpeg":"data:image/jpeg;base64,' + $shot.Data + '","w":' + $shot.W + ',"h":' + $shot.H + '}')
   }
   else { throw 'bad op' }
 }
 catch {
-  Write-Line '{"ok":false,"error":"capture failed"}'
+  # Only a stage word and the exception type name leave this script: never message text, which can hold paths.
+  $type = [string]$_.Exception.GetType().Name -replace '[^A-Za-z0-9]', ''
+  Write-Line ('{"ok":false,"error":"capture failed","stage":"' + $stage + '","type":"' + $type + '"}')
   exit 1
 }
 exit 0

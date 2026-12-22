@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createScreen, fakeScreenSource, type ScreenSource } from '../src/screen.ts';
+import { createScreen, fakeScreenSource, CaptureError, MAX_IMAGE_CHARS, type ScreenSource } from '../src/screen.ts';
 
 const SHOT = 'data:image/jpeg;base64,/9j/AAAA';
 const comment = (dataUrl: string) => {
@@ -35,35 +35,55 @@ test('peek clamps maxSide to 400-2000 (default 1400) and quality to 40-90 (defau
   }
 });
 
-test('peek defaults to the primary screen and returns the picture with its size and time', async () => {
+test('peek without a screenId asks the source for the primary screen: no list first, exactly one source call', async () => {
   const { source, calls } = spySource();
   const hub = createScreen({ source, now: () => 1234 });
   assert.deepEqual(await hub.peek({}), { jpeg: SHOT, w: 1400, h: 788, at: 1234 });
-  assert.equal(calls.peek[0].screenId, 0);
-  const second = spySource({ list: async () => [{ id: 0, name: 'Screen 1', w: 1, h: 1, primary: false }, { id: 1, name: 'Screen 2', w: 1, h: 1, primary: true }] });
-  await createScreen({ source: second.source }).peek({});
-  assert.equal(second.calls.peek[0].screenId, 1, 'the primary one, not the first');
+  assert.equal(calls.peek.length, 1);
+  assert.equal(calls.peek[0].screenId, undefined);
+  assert.equal(calls.list, 0);
 });
 
-test('screenId must be a non-negative integer that list() has, else "Which screen?"', async () => {
+test('a screenId goes straight to the source (no list first); only non-integers are refused up front with "Which screen?"', async () => {
   const { source, calls } = spySource();
   const hub = createScreen({ source });
-  for (const screenId of [-1, 1.5, '0', NaN, Infinity, 2, 99, null, {}, [], true]) {
+  for (const screenId of [-1, 1.5, '0', NaN, Infinity, null, {}, [], true]) {
     await assert.rejects(hub.peek({ screenId }), (e: Error) => e.message === 'Which screen?', JSON.stringify(screenId));
   }
   assert.equal(calls.peek.length, 0, 'nothing was captured');
   await hub.peek({ screenId: 1 });
-  assert.equal(calls.peek[0].screenId, 1);
+  await hub.peek({ screenId: 7 });
+  assert.deepEqual(calls.peek.map((c) => c.screenId), [1, 7]);
+  assert.equal(calls.list, 0);
 });
 
-test('a failure from the source becomes one plain message; the raw text never reaches the phone', async () => {
+test('a screen that does not exist (stage noscreen) is "Which screen?", is not logged as a failure, and drops the list cache', async () => {
+  const logs: string[] = [];
+  const { source, calls } = spySource({ peek: async (a) => { if (a.screenId === 9) throw new CaptureError('noscreen', 'RuntimeException'); return { jpeg: SHOT, w: 1, h: 1 }; } });
+  const hub = createScreen({ source, log: (m) => logs.push(m) });
+  await hub.list();
+  await hub.list();
+  assert.equal(calls.list, 1, 'cached');
+  await assert.rejects(hub.peek({ screenId: 9 }), (e: Error) => e.message === 'Which screen?');
+  assert.deepEqual(logs, []);
+  await hub.list();
+  assert.equal(calls.list, 2, 'listed again after the unknown id');
+});
+
+test('a failure becomes one plain message for the phone; the stage and exception type go only to the agent log', async () => {
   const msg = "Couldn't capture the screen. The laptop may be locked.";
   const raw = new Error('Exception calling "CopyFromScreen" C:\\Users\\bob\\AppData\\x.ps1 line 42');
-  const peekFail = createScreen({ source: spySource({ peek: async () => { throw raw; } }).source });
-  await assert.rejects(peekFail.peek({}), (e: Error) => e.message === msg);
-  const listFail = createScreen({ source: spySource({ list: async () => { throw raw; } }).source });
-  await assert.rejects(listFail.peek({}), (e: Error) => e.message === msg);
-  await assert.rejects(listFail.list(), (e: Error) => e.message === msg);
+  const logs: string[] = [];
+  const hub = (o: any) => createScreen({ source: spySource(o).source, log: (m) => logs.push(m) });
+  const seen = async (p: Promise<unknown>) => { try { await p; } catch (e) { return (e as Error).message; } return 'no error'; };
+  assert.equal(await seen(hub({ peek: async () => { throw new CaptureError('capture', 'ExternalException'); } }).peek({})), msg);
+  assert.equal(await seen(hub({ peek: async () => { throw new CaptureError('exit-3'); } }).peek({})), msg);
+  assert.equal(await seen(hub({ peek: async () => { throw raw; } }).peek({})), msg, 'a plain Error too');
+  assert.equal(await seen(hub({ list: async () => { throw new CaptureError('list', 'ArgumentException'); } }).list()), msg);
+  assert.deepEqual(logs.map((l) => l.replace(/^\[[^\]]*\] /, '')), [
+    'screen.peek failed (capture/ExternalException)', 'screen.peek failed (exit-3/-)', 'screen.peek failed (unknown/Error)', 'screen.list failed (list/ArgumentException)',
+  ]);
+  for (const l of logs) assert.ok(!/bob|AppData|CopyFromScreen|\.ps1/.test(l), 'no message text or paths in the log');
 });
 
 test('a result that is not a JPEG data URL (or has no real size) is a failure', async () => {
@@ -72,9 +92,10 @@ test('a result that is not a JPEG data URL (or has no real size) is a failure', 
     { jpeg: 'data:image/png;base64,AAAA', w: 10, h: 10 }, { jpeg: 'hello', w: 10, h: 10 }, { jpeg: 42, w: 10, h: 10 },
     { jpeg: 'data:image/jpeg;base64,', w: 10, h: 10 }, { jpeg: 'data:image/jpeg;base64,@@@@', w: 10, h: 10 },
     { jpeg: SHOT, w: 0, h: 10 }, { jpeg: SHOT, w: 10, h: 1.5 }, { jpeg: SHOT, w: '10', h: 10 }, null, undefined,
+    { jpeg: 'data:image/jpeg;base64,' + 'A'.repeat(MAX_IMAGE_CHARS), w: 10, h: 10 },
   ]) {
-    const hub = createScreen({ source: spySource({ peek: async () => bad }).source });
-    await assert.rejects(hub.peek({}), (e: Error) => e.message === msg, JSON.stringify(bad));
+    const hub = createScreen({ source: spySource({ peek: async () => bad }).source, log: () => {} });
+    await assert.rejects(hub.peek({}), (e: Error) => e.message === msg, JSON.stringify(bad)?.slice(0, 80));
   }
 });
 
@@ -110,12 +131,18 @@ test('list is cached for 5 s, failures are not cached, and concurrent lists shar
   t += 2; await hub.list(); assert.equal(calls.list, 3, 'expired after 5 s');
 });
 
-test('a peek during a slow capture still validates against the cached list without a second scan', async () => {
-  const { source, calls } = spySource();
-  const hub = createScreen({ source });
-  await hub.list();
-  await hub.peek({ screenId: 1 });
-  assert.equal(calls.list, 1);
+test('a source that never answers times out (stage timeout), and the queue recovers for the next call', async () => {
+  const logs: string[] = [];
+  let n = 0;
+  const { source } = spySource({ peek: (a) => (n++ === 0 ? new Promise(() => {}) : Promise.resolve({ jpeg: SHOT, w: 3, h: 3 })) });
+  const hub = createScreen({ source, timeoutMs: 80, log: (m) => logs.push(m) });
+  const t0 = Date.now();
+  const first = hub.peek({});
+  const second = hub.peek({ screenId: 1 }); // queued behind the stuck one
+  await assert.rejects(first, (e: Error) => e.message === "Couldn't capture the screen. The laptop may be locked.");
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal((await second).w, 3);
+  assert.match(logs[0], /screen\.peek failed \(timeout\/-\)/);
 });
 
 test('the fake source has two screens and a tiny valid JPEG that records the requested size', async () => {
@@ -131,4 +158,14 @@ test('the fake source has two screens and a tiny valid JPEG that records the req
   assert.equal(Math.max(small.w, small.h), list[0].w, 'never upscaled');
   const hub = createScreen({ source: s });
   assert.equal((await hub.peek({ screenId: 1 })).w > 0, true);
+  await assert.rejects(hub.peek({ screenId: 2 }), (e: Error) => e.message === 'Which screen?', 'the fake reports noscreen like the real one');
+  assert.equal(Math.max((await hub.peek({})).w, 0), 1400, 'omitted = primary (1920 wide, scaled)');
+});
+
+test('the default log is console.warn with a time, like the rest of the agent', async () => {
+  const warned: string[] = [];
+  const orig = console.warn; console.warn = (m: string) => { warned.push(m); };
+  try { await createScreen({ source: spySource({ peek: async () => { throw new CaptureError('encode', 'ExternalException'); } }).source }).peek({}).catch(() => {}); } finally { console.warn = orig; }
+  assert.equal(warned.length, 1);
+  assert.match(warned[0], /^\[.+\] screen\.peek failed \(encode\/ExternalException\)$/);
 });

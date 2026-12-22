@@ -456,7 +456,7 @@ test('server: a slow screen.peek is not cut off at the normal limit, is cut off 
   const { createDispatcher, fakeControls } = await import('../src/controls.ts');
   const { COMMAND_TIMEOUTS_MS } = await import('../src/server.ts');
   assert.equal(COMMAND_TIMEOUTS_MS['screen.peek'], 10_000, 'the real limits the scaled test below stands in for');
-  // 1 s of test time = 1 s of real time / 1000 * 1000: normal 5 s -> 500 ms, peek 10 s -> 1000 ms, a 6 s capture -> 600 ms, an 11 s one -> 1100 ms
+  // Scaled to 1/10 so the test is quick: normal 5 s -> 500 ms, peek 10 s -> 1000 ms, a 6 s capture -> 600 ms, an 11 s one -> 1100 ms.
   const sourceTaking = (ms: number) => ({
     list: async () => [{ id: 0, name: 'Screen 1', w: 10, h: 10, primary: true }],
     peek: async () => { await wait(ms); return { jpeg: 'data:image/jpeg;base64,AAAA', w: 10, h: 10 }; },
@@ -487,7 +487,8 @@ test('server: a slow screen.peek is not cut off at the normal limit, is cut off 
   const cut = await q.ask(1, 'screen.peek');
   assert.equal(cut.r.ok, false);
   assert.match(cut.r.error, /took too long/);
-  assert.ok(cut.at - q.start >= 950 && cut.at - q.start < 1090, `cut at the 10 s limit, not before or after (${cut.at - q.start} ms)`);
+  assert.ok(cut.at - q.start >= 950, `not cut before its own limit (${cut.at - q.start} ms)`);
+  assert.ok(cut.at - q.start < 1100, `cut by the server limit, not left to finish (${cut.at - q.start} ms)`);
   q.c.ws.close(); await stuck.close();
 });
 
@@ -524,4 +525,21 @@ test('C1: a slow-but-moving reader (~300 KB/s, 350 KB frames) stays connected', 
   await wait(5000);
   assert.equal(r.s.phones(), 1);
   r.stop(); await r.s.close();
+});
+
+test('server: with only the normal limit injected, the real COMMAND_TIMEOUTS_MS table still applies to screen.* (a 150 ms peek succeeds where a normal command is cut at 50 ms)', async () => {
+  const { createScreen } = await import('../src/screen.ts');
+  const { createDispatcher, fakeControls } = await import('../src/controls.ts');
+  const source = {
+    list: async () => [{ id: 0, name: 'Screen 1', w: 10, h: 10, primary: true }],
+    peek: async () => { await wait(150); return { jpeg: 'data:image/jpeg;base64,AAAA', w: 10, h: 10 }; },
+  };
+  const s = await startServer({ ...opts, timeouts: { normalMs: 50 }, dispatchFor: () => createDispatcher(fakeControls(), { screen: createScreen({ source }) }) });
+  const r = await cmdResult(s, 'screen.peek');
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.data.w, 10);
+  await s.close();
+  const slowDispatch = await startServer({ ...opts, timeouts: { normalMs: 50 }, dispatch: async () => { await wait(150); return 1; } });
+  assert.match((await cmdResult(slowDispatch, 'pc.lock')).error, /took too long/);
+  await slowDispatch.close();
 });

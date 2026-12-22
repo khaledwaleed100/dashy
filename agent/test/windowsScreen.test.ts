@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createScreen, CaptureError } from '../src/screen.ts';
 import { windowsScreenSource, parseScreens, MAX_OUTPUT_BYTES, CAPTURE_TIMEOUT_MS, type SpawnFn } from '../src/windowsScreen.ts';
 import { SCREEN_PS1 } from '../src/screenScript.ts';
 
@@ -20,7 +21,8 @@ function harness(mode: string, o: { timeoutMs?: number; maxBytes?: number } = {}
 }
 const alive = (c: ChildProcess) => c.exitCode === null && c.signalCode === null;
 const untilDead = async (c: ChildProcess) => { for (let i = 0; i < 100 && alive(c); i++) await wait(20); return !alive(c); };
-const plain = (e: unknown) => e instanceof Error && !/secret|path\.ps1|wrong/.test(e.message);
+const plain = (e: unknown) => e instanceof CaptureError && !/secret|path\.ps1|wrong/.test(e.message);
+const stageOf = async (p: Promise<unknown>) => { try { await p; } catch (e) { return `${(e as CaptureError).stage}/${(e as CaptureError).type}`; } return 'no error'; };
 
 test('defaults: a 9 s kill timer and an 8 MB output cap', () => {
   assert.equal(CAPTURE_TIMEOUT_MS, 9000);
@@ -117,4 +119,42 @@ test('parseScreens keeps only well-formed screens', () => {
     [{ id: 0, name: 'A', w: 3, h: 4, primary: true }, { id: 2, name: 'Screen 3', w: 1, h: 1, primary: false }]);
   assert.deepEqual(parseScreens(null), []);
   assert.deepEqual(parseScreens({ screens: 5 }), []);
+});
+
+test('every failure names its stage: timeout, spawn, exit-<code>, the process\'s own stage/type, garbage, toolarge, busy', async () => {
+  const peek = { screenId: 0, maxSide: 800, quality: 50 };
+  assert.equal(await stageOf(harness('hang', { timeoutMs: 150 }).source.peek(peek)), 'timeout/-');
+  assert.equal(await stageOf(harness('exit7').source.peek(peek)), 'exit-7/-');
+  assert.equal(await stageOf(harness('exit1').source.peek(peek)), 'encode/ExternalException');
+  assert.equal(await stageOf(harness('okfalse').source.peek(peek)), 'failed/-');
+  assert.equal(await stageOf(harness('garbage').source.peek(peek)), 'garbage/-');
+  assert.equal(await stageOf(harness('empty').source.peek(peek)), 'garbage/-');
+  assert.equal(await stageOf(harness('big', { maxBytes: 1024 * 1024 }).source.peek(peek)), 'toolarge/-');
+  assert.equal(await stageOf(harness('badjpeg').source.peek(peek)), 'badresult/-');
+  assert.equal(await stageOf(harness('noscreen').source.peek(peek)), 'noscreen/RuntimeException');
+  const throwing = windowsScreenSource({ spawn: () => { throw new Error('ENOENT C:\\secret'); } });
+  assert.equal(await stageOf(throwing.peek(peek)), 'spawn/-');
+  // words from the process are kept only if they look like plain words
+  assert.equal(await stageOf(harness('hostile').source.peek(peek)), 'unknown/-');
+});
+
+test('without a screenId the process is asked for the primary screen (the request has no screenId)', async () => {
+  const h = harness('ok');
+  const shot = await h.source.peek({ screenId: undefined, maxSide: 600, quality: 50 });
+  assert.equal(shot.h, 1, 'the fixture saw no screenId');
+});
+
+test('hub + real source: ONE process per peek (no pre-list), "Which screen?" for noscreen, and the phone never sees the stage', async () => {
+  const logs: string[] = [];
+  const h = harness('ok');
+  const hub = createScreen({ source: h.source, log: (m) => logs.push(m) });
+  await hub.peek({});
+  await hub.peek({ screenId: 1 });
+  assert.equal(h.seen.length, 2, 'two peeks, two processes, never a list');
+  const miss = harness('noscreen');
+  await assert.rejects(createScreen({ source: miss.source, log: (m) => logs.push(m) }).peek({ screenId: 5 }), (e: Error) => e.message === 'Which screen?');
+  assert.equal(miss.seen.length, 1);
+  const bad = harness('exit1');
+  await assert.rejects(createScreen({ source: bad.source, log: (m) => logs.push(m) }).peek({}), (e: Error) => e.message === "Couldn't capture the screen. The laptop may be locked.");
+  assert.deepEqual(logs, ['screen.peek failed (encode/ExternalException)']);
 });

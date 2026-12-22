@@ -14,6 +14,37 @@ test('screen script: has one C# block, closed by "@ at column 0, and nothing in 
   assert.ok(!cs.includes('"@'));
 });
 
+test('screen script: CopyFromScreen gets ONE CopyPixelOperation value (a combined value throws InvalidEnumArgumentException)', () => {
+  const call = cs.match(/CopyFromScreen\([^;]*\);/)![0];
+  assert.match(call, /, CopyPixelOperation\.SourceCopy\);$/);
+  assert.ok(!/CopyPixelOperation\.\w+\s*[|+&^]/.test(SCREEN_PS1), 'no combined CopyPixelOperation values anywhere');
+  assert.ok(!/CaptureBlt/.test(SCREEN_PS1));
+  assert.equal((cs.match(/CopyFromScreen\(/g) ?? []).length, 1);
+});
+
+test('screen script: scaling wraps edge pixels (ImageAttributes, TileFlipXY) and disposes the attributes', () => {
+  assert.match(cs, /using \(ImageAttributes ia = new ImageAttributes\(\)\)/);
+  assert.match(cs, /ia\.SetWrapMode\(WrapMode\.TileFlipXY\)/);
+  assert.match(cs, /DrawImage\(full, new Rectangle\(0, 0, tw, th\), 0, 0, w, h, GraphicsUnit\.Pixel, ia\)/);
+});
+
+test('screen script: failures carry a stage word and the exception TYPE name, never the message', () => {
+  for (const stage of ['compile', 'list', 'noscreen', 'capture', 'encode']) assert.ok(SCREEN_PS1.includes(`'${stage}'`) || SCREEN_PS1.includes(`"${stage}"`), stage);
+  assert.match(SCREEN_PS1, /\$type = \[string\]\$_\.Exception\.GetType\(\)\.Name -replace '\[\^A-Za-z0-9\]', ''/);
+  assert.match(SCREEN_PS1, /"stage":"' \+ \$stage \+ '","type":"' \+ \$type \+ '"\}/);
+  assert.match(SCREEN_PS1, /catch \{ \$stage = \[ScreenCap\]::Stage; throw \}/, 'capture vs encode comes from the C#');
+  assert.ok(cs.indexOf('Stage = "encode"') > cs.indexOf('CopyFromScreen'), 'encode stage is set only after the grab');
+  assert.ok(cs.indexOf('Stage = "encode"') < cs.indexOf('return Encode(full'));
+  assert.ok(!/Exception\.Message|\$_\.ToString|\$Error\b|\$_\.Message/.test(SCREEN_PS1));
+});
+
+test('screen script: an omitted screenId means the primary screen, a missing one is stage noscreen before any capture', () => {
+  assert.match(SCREEN_PS1, /if \(\$null -eq \$req\.screenId\)/);
+  assert.match(SCREEN_PS1, /\$all\[\$i\]\.Primary/);
+  assert.ok(SCREEN_PS1.indexOf("$stage = 'noscreen'") < SCREEN_PS1.indexOf("throw 'no such screen'"));
+  assert.ok(SCREEN_PS1.indexOf("throw 'no such screen'") < SCREEN_PS1.indexOf("$stage = 'capture'"));
+});
+
 test('screen script: the calls the capture needs', () => {
   for (const s of ['CopyFromScreen', 'SetProcessDPIAware', 'SetProcessDpiAwarenessContext', 'image/jpeg', 'AllScreens', 'HighQualityBicubic', 'ImageCodecInfo', 'Encoder.Quality']) assert.ok(SCREEN_PS1.includes(s), s);
 });
@@ -64,8 +95,7 @@ test('screen script: writes one UTF-8 line without a BOM, a fixed error word, an
   assert.equal((SCREEN_PS1.match(/\$stdout\.Write\(/g) ?? []).length, 1, 'one writer');
   assert.equal((SCREEN_PS1.match(/Write-Line [(']/g) ?? []).length, 3, 'list, peek, failure and nothing else');
   for (const bad of ['Write-Host', 'Write-Output', 'Write-Warning', 'Write-Verbose', '[Console]::Out', '[Console]::WriteLine', 'Out-Host']) assert.ok(!SCREEN_PS1.includes(bad), bad);
-  assert.match(SCREEN_PS1, /catch \{\s*Write-Line '\{"ok":false,"error":"capture failed"\}'\s*exit 1/);
-  assert.ok(!/\$_|\$Error|Exception\.Message/.test(SCREEN_PS1.slice(SCREEN_PS1.indexOf('catch {'))), 'no PowerShell message is ever written out');
+  assert.match(SCREEN_PS1, /Write-Line \('\{"ok":false,"error":"capture failed","stage":"'[^\n]*\n\s*exit 1/);
   assert.match(SCREEN_PS1, /\{"ok":true,"jpeg":"data:image\/jpeg;base64,/);
   assert.match(SCREEN_PS1, /\.Trim\(\)/);
 });

@@ -4,47 +4,60 @@ export type ScreenInfo = { id: number; name: string; w: number; h: number; prima
 export type ScreenShot = { jpeg: string; w: number; h: number; at: number }; // jpeg = data URL
 export type ScreenSource = {
   list(): Promise<ScreenInfo[]>;
-  peek(o: { screenId: number; maxSide: number; quality: number }): Promise<{ jpeg: string; w: number; h: number }>;
+  // screenId undefined = the primary screen. An id that does not exist is a CaptureError with stage 'noscreen'.
+  peek(o: { screenId: number | undefined; maxSide: number; quality: number }): Promise<{ jpeg: string; w: number; h: number }>;
 };
 export type ScreenHub = { list(): Promise<ScreenInfo[]>; peek(a: { screenId?: unknown; maxSide?: unknown; quality?: unknown }): Promise<ScreenShot> };
+
+// A failed capture: `stage` and `type` are short plain words for the agent's own log (never message text, never paths).
+export class CaptureError extends Error {
+  stage: string;
+  type: string;
+  constructor(stage: string, type = '-') { super(`capture failed at ${stage}`); this.stage = stage; this.type = type; }
+}
 
 export const CAPTURE_FAILED = "Couldn't capture the screen. The laptop may be locked.";
 const JPEG_PREFIX = 'data:image/jpeg;base64,';
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+export const MAX_IMAGE_CHARS = 8 * 1024 * 1024;
 
 const clamp = (v: unknown, lo: number, hi: number, dflt: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : dflt;
 const posInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
+const word = (v: unknown, dflt: string) => (typeof v === 'string' && /^[A-Za-z0-9-]{1,60}$/.test(v) ? v : dflt);
 
-export function createScreen(o: { source: ScreenSource; now?: () => number; listTtlMs?: number }): ScreenHub {
-  const { source, now = Date.now, listTtlMs = 5000 } = o;
+export function createScreen(o: { source: ScreenSource; now?: () => number; listTtlMs?: number; timeoutMs?: number; log?: (m: string) => void }): ScreenHub {
+  const { source, now = Date.now, listTtlMs = 5000, timeoutMs = 9500, log = (m: string) => console.warn(`[${new Date().toLocaleTimeString()}] ${m}`) } = o;
 
   // Every call into the source goes through one queue: the real source runs one process at a time and refuses a second.
+  // Each call has its own limit, so a source that never answers cannot hold the queue forever.
   let tail: Promise<unknown> = Promise.resolve();
   const queued = <T>(fn: () => Promise<T>): Promise<T> => {
-    const run = tail.then(fn);
+    const run = tail.then(() => new Promise<T>((resolve, reject) => {
+      const t = setTimeout(() => reject(new CaptureError('timeout')), timeoutMs);
+      fn().then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+    }));
     tail = run.catch(() => {});
     return run;
+  };
+  const fail = (what: string, e: unknown): Error => {
+    const stage = word((e as CaptureError)?.stage, 'unknown'), type = word((e as CaptureError)?.type, word((e as Error)?.name, '-'));
+    log(`${what} failed (${stage}/${type})`);
+    return new Error(CAPTURE_FAILED);
   };
 
   let cache: { at: number; screens: ScreenInfo[] } | null = null;
   const fresh = () => (cache && now() - cache.at < listTtlMs ? cache.screens : null);
-  // Only ever called from inside the queue, so it never overlaps another call into the source.
-  const scanNow = async (): Promise<ScreenInfo[]> => {
-    const hit = fresh();
-    if (hit) return hit;
-    try {
-      const screens = await source.list();
-      if (!Array.isArray(screens)) throw new Error('bad list');
-      cache = { at: now(), screens };
-      return screens;
-    } catch { throw new Error(CAPTURE_FAILED); }
-  };
   let listing: Promise<ScreenInfo[]> | null = null;
   const list = async (): Promise<ScreenInfo[]> => {
     const hit = fresh();
     if (hit) return hit;
-    listing ??= queued(scanNow).finally(() => { listing = null; });
+    listing ??= queued(async () => {
+      const screens = await source.list();
+      if (!Array.isArray(screens)) throw new CaptureError('badresult');
+      cache = { at: now(), screens };
+      return screens;
+    }).catch((e) => { cache = null; throw fail('screen.list', e); }).finally(() => { listing = null; });
     return listing;
   };
 
@@ -58,14 +71,16 @@ export function createScreen(o: { source: ScreenSource; now?: () => number; list
       const key = `${given ?? 'primary'}|${maxSide}|${quality}`;
       const shared = running.get(key);
       if (shared) return shared;
+      // One process per peek: the id goes straight to the capture, which answers 'noscreen' for one that does not exist.
       const p = queued(async () => {
-        const screens = await scanNow();
-        const screen = given === undefined ? (screens.find((s) => s.primary) ?? screens[0]) : screens.find((s) => s.id === given);
-        if (!screen) { if (given === undefined) throw new Error(CAPTURE_FAILED); throw new Error('Which screen?'); }
-        let r: { jpeg: string; w: number; h: number };
-        try { r = await source.peek({ screenId: screen.id, maxSide, quality }); } catch { throw new Error(CAPTURE_FAILED); }
-        if (!r || typeof r.jpeg !== 'string' || !r.jpeg.startsWith(JPEG_PREFIX) || !BASE64.test(r.jpeg.slice(JPEG_PREFIX.length)) || !posInt(r.w) || !posInt(r.h)) throw new Error(CAPTURE_FAILED);
+        const r = await source.peek({ screenId: given, maxSide, quality });
+        if (!r || typeof r.jpeg !== 'string' || !r.jpeg.startsWith(JPEG_PREFIX) || r.jpeg.length > MAX_IMAGE_CHARS
+          || !BASE64.test(r.jpeg.slice(JPEG_PREFIX.length)) || !posInt(r.w) || !posInt(r.h)) throw new CaptureError('badresult');
         return { jpeg: r.jpeg, w: r.w, h: r.h, at: now() };
+      }).catch((e) => {
+        cache = null; // the screens may have changed (a monitor unplugged): list again next time
+        if ((e as CaptureError)?.stage === 'noscreen') throw new Error('Which screen?');
+        throw fail('screen.peek', e);
       }).finally(() => { running.delete(key); });
       running.set(key, p);
       return p;
@@ -83,9 +98,10 @@ const FAKE_SCREENS: ScreenInfo[] = [
 export function fakeScreenSource(): ScreenSource {
   return {
     async list() { return FAKE_SCREENS.map((s) => ({ ...s })); },
-    async peek({ screenId, maxSide, quality }) {
+    async peek({ screenId: asked, maxSide, quality }) {
+      const screenId = asked ?? 0;
       const s = FAKE_SCREENS.find((x) => x.id === screenId);
-      if (!s) throw new Error('no such screen');
+      if (!s) throw new CaptureError('noscreen');
       const k = Math.min(1, maxSide / Math.max(s.w, s.h));
       const text = Buffer.from(`dashy-fake screenId=${screenId} maxSide=${maxSide} quality=${quality}`, 'latin1');
       const com = Buffer.alloc(4 + text.length);

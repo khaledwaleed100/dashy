@@ -13,7 +13,7 @@ export type RecorderDeps = {
 };
 
 const EVERY = 15_000, EVERY_SAVING = 30_000; // saving: on battery with no phone open
-const BUSY = 50, TOP_EVERY = 60_000, HANG = 20_000;
+const BUSY = 50, TOP_EVERY = 60_000, TOP_EARLY = 1_000, HANG = 20_000; // TOP_EARLY: a timer is never exactly on time
 
 export function createRecorder(deps: Pick<RecorderDeps, 'light' | 'topProgram' | 'phones'> & Partial<RecorderDeps>) {
   const d: RecorderDeps = {
@@ -22,7 +22,7 @@ export function createRecorder(deps: Pick<RecorderDeps, 'light' | 'topProgram' |
     clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
     ...deps,
   };
-  const listeners = new Set<ReadingListener>(), complained = new Set<unknown>();
+  const listeners = new Set<ReadingListener>(), complained = new Set<unknown>(), hung = new Set<unknown>();
   let run = 0, running = false, timer: unknown, onBattery = false, lookedUp = -Infinity;
 
   const complain = (who: unknown, what: string, e: unknown) => {
@@ -33,10 +33,17 @@ export function createRecorder(deps: Pick<RecorderDeps, 'light' | 'topProgram' |
 
   // undefined when fn fails or takes too long: a hung reading must not stop the later ones
   const attempt = <T>(fn: () => Promise<T>) => new Promise<T | undefined>((resolve) => {
-    const limit = d.setTimer(() => resolve(undefined), HANG);
+    let abandoned = false;
+    const limit = d.setTimer(() => {
+      abandoned = true;
+      if (!hung.has(fn)) console.warn(`[${new Date().toLocaleTimeString()}] a reading did not answer in ${HANG / 1000} s and was skipped`);
+      hung.add(fn);
+      resolve(undefined);
+    }, HANG);
+    const answered = () => { d.clearTimer(limit); if (!abandoned) hung.delete(fn); }; // a late answer is no recovery
     Promise.resolve().then(fn).then(
-      (v) => { d.clearTimer(limit); resolve(v); },
-      (e) => { d.clearTimer(limit); complain(fn, 'could not take a reading', e); resolve(undefined); },
+      (v) => { answered(); resolve(v); },
+      (e) => { answered(); complain(fn, 'could not take a reading', e); resolve(undefined); },
     );
   });
   const light = () => d.light({ gpu: !saving() });
@@ -61,8 +68,9 @@ export function createRecorder(deps: Pick<RecorderDeps, 'light' | 'topProgram' |
     if (r) {
       onBattery = r.battery ? !r.battery.plugged : false;
       let program: string | null = null;
-      if (r.cpu >= BUSY && d.now() - lookedUp >= TOP_EVERY) {
-        lookedUp = d.now();
+      // stamped with the reading's start: how long light() takes must not push the next lookup back a reading
+      if (r.cpu >= BUSY && started - lookedUp >= TOP_EVERY - TOP_EARLY) {
+        lookedUp = started;
         program = (await attempt(top)) ?? null;
         if (mine !== run) return;
       }

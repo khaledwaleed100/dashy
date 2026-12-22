@@ -147,3 +147,26 @@ test('the default timers do not keep the agent alive', async () => {
   assert.equal(process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length, before);
   rec.stop();
 });
+
+test('uneven reading times do not push the program lookup past a minute', async () => {
+  const r: ReturnType<typeof rig> = rig({ light: (n) => { r.jump(n === 1 ? 900 : 100); return reading({ cpu: 80 }); } });
+  r.rec.start();
+  await r.advance(190_000);
+  assert.equal(r.tops.length, 4);
+  assert.ok(r.tops.slice(1).every((t, i) => t - r.tops[i] < 61_000), `${r.tops}`);
+});
+
+test('an abandoned reading is logged once, and again only after one that answered', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  let hang = true;
+  const r = rig({ light: () => (hang ? new Promise<Reading>(() => {}) : reading()) });
+  r.rec.start();
+  await r.advance(120_000);
+  assert.equal(warn.mock.callCount(), 1);
+  hang = false;
+  await r.advance(60_000);
+  assert.equal(warn.mock.callCount(), 1);
+  hang = true;
+  await r.advance(120_000);
+  assert.equal(warn.mock.callCount(), 2);
+});

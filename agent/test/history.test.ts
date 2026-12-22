@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, writeFile, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, open, readFile, readdir, writeFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHistory, fileHistoryStore, type Point } from '../src/history.ts';
@@ -175,4 +175,92 @@ test('FAKE history: a day, a 3-hour sleep, a hot spell, named programs, the same
   assert.ok(new Set(a.map((p) => p[7]).filter(Boolean)).size >= 3);
   assert.ok(a.every((p) => p[7] === null || p[1] >= 50));
   assert.equal(createHistory({ now: () => T0, load: () => ({ v: 1, points: a }) }).get(24).points.length <= 360, true);
+});
+
+test('a 24-hour bucket whose busiest minute has no program takes the busiest one that has', () => {
+  const c = clock(), h = createHistory({ now: c.now });
+  feed(h, c, T0, { cpu: 60 }, 'chrome');
+  feed(h, c, T0 + MIN, { cpu: 99 });
+  feed(h, c, T0 + 2 * MIN, { cpu: 70 }, 'ffmpeg');
+  assert.equal(h.get(24).points[0][7], 'ffmpeg');
+});
+
+// a saved day, and an agent that starts with its clock at `boot`
+const YEAR2000 = Date.UTC(2000, 0, 1);
+const savedDay = (n: number) => Array.from({ length: n }, (_, i) => point(T0 - (n - 1 - i) * MIN));
+function booted(boot: number, saved: Point[]) {
+  let wall = boot, mono = 0, file: Point[] | null = null;
+  const h = createHistory({ now: () => wall, mono: () => mono, load: () => ({ v: 1, points: saved }), save: async (p) => { file = p; } });
+  return {
+    h,
+    file: () => file,
+    pass: (ms: number) => { wall += ms; mono += ms; },
+    set: (t: number) => { wall = t; },
+    record: (o: Partial<Reading> = {}) => h.add(reading(wall, o)),
+  };
+}
+const ordered = (p: Point[]) => p.every((x, i) => i === 0 || x[0] > p[i - 1][0]);
+
+test('a wrong clock at start does not erase the saved day, and what it recorded is moved to the right time', async () => {
+  const b = booted(YEAR2000, savedDay(600));
+  for (let i = 0; i < 10; i++) { b.record({ cpu: 30 }); b.pass(MIN); }
+  await b.h.flush();
+  assert.equal(b.file(), null, 'the file is not overwritten while the clock looks wrong');
+  b.set(T0 + 30 * MIN);
+  b.record({ cpu: 30 });
+  await b.h.flush();
+  const p = b.file()!;
+  assert.equal(p.length, 611);
+  assert.ok(ordered(p));
+  assert.equal(p[0][0], T0 - 599 * MIN);
+  assert.equal(p[599][0], T0);
+  assert.equal(p[600][0], T0 + 20 * MIN);
+  assert.equal(p[610][0], T0 + 30 * MIN);
+  assert.equal(b.h.get(24).points.at(-1)![0] >= T0 + 28 * MIN, true);
+});
+
+test('a clock corrected just before a save is noticed by the save itself', async () => {
+  const b = booted(YEAR2000, savedDay(600));
+  for (let i = 0; i < 10; i++) { b.record(); b.pass(MIN); }
+  b.set(T0 + 30 * MIN);
+  await b.h.flush();
+  assert.equal(b.file()!.length, 610);
+  assert.ok(ordered(b.file()!));
+});
+
+test('saved points still in the future after 24 hours of running are given up, and saving starts again', async () => {
+  const b = booted(T0, [point(T0 - MIN), point(T0 + 400 * 24 * HOUR)]);
+  b.record();
+  assert.equal(b.h.get(1).points.length, 2, 'the saved minutes that are not in the future are shown');
+  b.pass(23 * HOUR);
+  await b.h.flush();
+  assert.equal(b.file(), null);
+  b.pass(HOUR);
+  b.record();
+  await b.h.flush();
+  assert.ok(b.file()!.length >= 1 && b.file()!.every((p) => p[0] <= T0 + 24 * HOUR));
+  assert.ok(ordered(b.file()!));
+});
+
+test('a history file over 5 MB is not loaded, and one line says so', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const path = join(await mkdtemp(join(tmpdir(), 'dashy-h-')), 'history.json');
+  await writeFile(path, '{"v":1,"points":[]}' + ' '.repeat(5 * 1024 * 1024));
+  assert.equal(fileHistoryStore(path).load(), null);
+  assert.equal(warn.mock.callCount(), 1);
+});
+
+test('the temporary file is on disk before it takes the name', async (t) => {
+  const path = join(await mkdtemp(join(tmpdir(), 'dashy-h-')), 'history.json');
+  await writeFile(path, 'old');
+  const probe = await open(path, 'r');
+  const proto = Object.getPrototypeOf(probe);
+  await probe.close();
+  const real = proto.sync, seen: string[] = [];
+  t.mock.method(proto, 'sync', async function (this: unknown) {
+    seen.push(await readFile(path, 'utf8'), await readFile(`${path}.tmp`, 'utf8'));
+    return real.call(this);
+  });
+  await fileHistoryStore(path).save([point(T0)]);
+  assert.deepEqual(seen, ['old', JSON.stringify({ v: 1, points: [point(T0)] })]);
 });

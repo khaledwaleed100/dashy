@@ -68,6 +68,36 @@ Each command times out after 5 s with an error reply, except `pc.boost` (35 s), 
 - **Limits.** No new timeouts: every Round B command goes through the shared helper and uses the default (laptop 5 s, phone 6 s). The phone polls `mixer.list` every 2 s while Controls is open, quietly (no error toast), and stops when the page closes, the link drops or the laptop says it can't (`null`). It reads `power.get` when the link comes up and after every change, and follows the values read back.
 - **Phone messages.** "Nothing is making sound right now." (no rows), "Closing the lid still puts the laptop to sleep." (Keep awake help text). A Windows-only failure removes a card instead of showing an error.
 
+## Round D: Remote input (presentation remote, touchpad, keyboard)
+Fast path, no reply, accepted only after login (before login an `in` message is ignored, like any other message that isn't `hello`):
+
+| message | fields | limits |
+|---|---|---|
+| `{type:'in', k:'move', dx, dy}` | whole numbers, pixels | each of `dx`, `dy` is rounded and clamped to ±1000 |
+| `{type:'in', k:'scroll', dx, dy}` | whole wheel notches (`dy` positive scrolls the page down, `dx` positive scrolls right) | clamped to ±50 |
+| `{type:'in', k:'btn', b:'left'\|'right', down:boolean}` | press or release a mouse button | |
+
+- A message that fails validation is ignored: no error reply, no disconnect.
+- **Size and rate.** After login an `in` message longer than 4096 characters is dropped (the other post-login messages may be up to 16 MB). Per socket, more than 300 `in` messages in one second are ignored (the excess only). Typed text is a command, never an `in` message, so the cap never touches it.
+- **Ordering.** Only `move` and `scroll` may be coalesced (their deltas are summed) before they reach Windows. Button events, key presses and typed text are never dropped, merged or reordered. A button event waits for the movement before it.
+
+Commands (reply as usual, default timeouts: laptop 5 s, phone 6 s):
+
+| cmd | args | data |
+|---|---|---|
+| `input.key` | `key` (an id from the list below), `mods` (optional array of `ctrl`, `alt`, `shift`, `win`; no duplicates) | Presses the key with those modifiers held, then lets go |
+| `input.text` | `text` (string, 1 to 500 characters, counted in UTF-16 units) | Types the text as Unicode, so any language, emoji and newlines work. Surrogate pairs are kept together; the phone splits longer text at a safe place and sends the pieces in order |
+| `input.click` | `b` (`'left'` or `'right'`), `double` (boolean, optional) | One click, or a double click |
+| `input.release` | none | Lets go of every key and mouse button the helper holds |
+
+- **Key ids (exact):** `a` to `z`, `0` to `9`, `Space`, `Enter`, `Tab`, `Esc`, `Backspace`, `Delete`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `F1` to `F12`. Anything else is refused.
+- **Presentation remote mapping:** Next = `Right`, Previous = `Left`, Black screen = `b`, Start show = `F5`, End show = `Esc`.
+- **Errors:** "Which key?" (missing or bad `key`), "That key isn't allowed." (not in the list), "Which modifier keys?" (bad `mods`), "Type something first." (empty `text`), "That's too much to type at once." (more than 500 characters), "Which button?" (bad `b`), "The laptop can't keep up with typing — wait a moment." (more than 200 key or text operations waiting), "Remote input isn't available on this laptop." (no input sink). Also "Typing was cancelled." (an `input.release` arrived first) and "The laptop input is restarting — try again."
+- **Order.** `input.key`, `input.text` and `input.click` run one after another in the order they arrive; a failure only fails its own reply. The 200-operation cap is on those still waiting. An operation that the helper never answers fails after 4.5 s.
+- **Never stuck.** The agent lets go of everything held (`releaseAll`) when the last logged-in phone disconnects, when `input.release` arrives (it also cancels typing still queued behind it), and when the input helper restarts. The phone sends `input.release` when the Touchpad or Remote page is closed, when the app goes to the background and when the link goes offline, and clears its own held state (sticky modifiers, held buttons).
+- **The input helper.** Windows input goes through a second PowerShell helper, separate from the one used by volume, media and the rest, so typing can never delay them and a problem in it never breaks them. It starts on the first input and closes after 2 minutes without any, so the first use after a long pause takes about half a second longer. If it dies, the next one is released first before anything else is written to it.
+- **Limits.** Elevated programs, the lock screen and UAC prompts do not receive injected input (Windows blocks it). Some games and remote-desktop windows ignore Unicode typing.
+
 ### `ytAccount` (server push)
 `{"type":"ytAccount","account":{"signedIn":bool,"avatar":string|null,"name":string|null},"timedOut":bool}`. After `yt.signin` the agent checks every 1 s for up to 5 minutes and pushes this once: when the sign-in is seen (`timedOut:false`) or at the timeout (`timedOut:true`). When you are already signed in and tap **Switch account**, the watcher waits for the account to really change; if it doesn't within 5 minutes it ends with `signedIn:true, timedOut:true`.
 

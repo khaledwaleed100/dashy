@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { PresentationTimer } from '../presentation-timer';
+import { SECTIONS } from '../sections';
 import { CONNECTION, Session } from '../session';
 import { RemotePage } from './remote.page';
 
@@ -28,16 +28,21 @@ describe('RemotePage', () => {
   }
   const keys = () => send.mock.calls.filter((c) => c[0] === 'input.key').map((c) => c[1]);
 
+  it('is called Slides and has exactly three buttons: Next, Previous, Black screen', () => {
+    const { el } = render();
+    expect([...el.querySelectorAll('button')].map((b) => b.textContent!.trim())).toEqual(['Next', 'Previous', 'Black screen']);
+    expect(el.querySelector('h1')!.textContent).toBe('Slides');
+    expect(SECTIONS.remote.label).toBe('Slides');
+    expect(SECTIONS.remote.path).toBe('/remote');
+  });
+
   it('maps each button to its key', async () => {
     const { btn } = render();
     btn('[data-act="next"]').click();
     btn('[data-act="prev"]').click();
     btn('[data-act="black"]').click();
-    btn('[data-act="start"]').click();
-    btn('[data-act="start-browser"]').click();
-    btn('[data-act="end"]').click();
     await vi.advanceTimersByTimeAsync(0);
-    expect(keys()).toEqual([{ key: 'Right' }, { key: 'Left' }, { key: 'b' }, { key: 'F5' }, { key: 'F5', mods: ['ctrl'] }, { key: 'Esc' }]);
+    expect(keys()).toEqual([{ key: 'Right' }, { key: 'Left' }, { key: 'b' }]);
   });
 
   it('Previous and Next carry the big-target class and are labelled', () => {
@@ -107,26 +112,89 @@ describe('RemotePage', () => {
     expect(el.textContent).toContain('Click the slide window on the laptop first if nothing happens.');
   });
 
-  it('timer shows and Start/Pause/Reset work, and keeps running after the page is destroyed', async () => {
-    const { f, el, btn } = render();
-    const t = TestBed.inject(PresentationTimer);
-    expect(el.querySelector('.time')?.textContent).toContain('0:00');
-    btn('[data-act="timer"]').click();
-    await vi.advanceTimersByTimeAsync(2000);
-    f.detectChanges();
-    expect(el.querySelector('.time')?.textContent).toContain('0:02');
-    expect(btn('[data-act="timer"]').textContent).toContain('Pause');
-    f.destroy();
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(t.elapsed()).toBe(4);
-    const g = render();
-    expect(g.btn('[data-act="timer"]').textContent).toContain('Pause');
-    g.btn('[data-act="timer"]').click();
-    g.f.detectChanges();
-    expect(g.btn('[data-act="timer"]').textContent).toContain('Start');
-    g.btn('[data-act="reset"]').click();
-    g.f.detectChanges();
-    expect(g.el.querySelector('.time')?.textContent).toContain('0:00');
+  describe('keeping the phone awake', () => {
+    let locks: { released: boolean; release: ReturnType<typeof vi.fn> }[];
+    let request: ReturnType<typeof vi.fn>;
+    const lock = () => {
+      const l = { released: false, release: vi.fn(async () => { l.released = true; }) };
+      locks.push(l);
+      return l;
+    };
+    const flush = () => vi.advanceTimersByTimeAsync(0);
+    const see = async (v: 'hidden' | 'visible') => {
+      Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+      if (v === 'hidden') locks.forEach((l) => { l.released = true; }); // the browser drops it itself
+      document.dispatchEvent(new Event('visibilitychange'));
+      await flush();
+    };
+    beforeEach(() => {
+      locks = [];
+      request = vi.fn(async () => lock());
+      Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });
+    });
+    afterEach(() => {
+      delete (navigator as unknown as Record<string, unknown>)['wakeLock'];
+      delete (document as unknown as Record<string, unknown>)['visibilityState'];
+    });
+
+    it('asks for the screen on opening and lets go on leaving', async () => {
+      const { f } = render();
+      await flush();
+      expect(request.mock.calls).toEqual([['screen']]);
+      f.destroy();
+      expect(locks[0].release).toHaveBeenCalled();
+    });
+
+    it('takes it again when the page is visible again, and not after leaving', async () => {
+      const { f } = render();
+      await flush();
+      await see('hidden');
+      expect(request).toHaveBeenCalledTimes(1);
+      await see('visible');
+      expect(request).toHaveBeenCalledTimes(2);
+      f.destroy();
+      await see('hidden');
+      await see('visible');
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+
+    it('never leaves a lock behind when it arrives after leaving', async () => {
+      let arrive!: () => void;
+      request.mockImplementationOnce(() => new Promise((r) => { arrive = () => r(lock()); }));
+      const { f } = render();
+      f.destroy();
+      arrive();
+      await flush();
+      expect(locks[0].release).toHaveBeenCalled();
+    });
+
+    it('keeps one lock when two requests answer', async () => {
+      const arrive: (() => void)[] = [];
+      request.mockImplementation(() => new Promise((r) => { arrive.push(() => r(lock())); }));
+      const { f } = render();
+      await see('visible');
+      arrive.forEach((a) => a());
+      await flush();
+      expect(locks.filter((l) => !l.released)).toHaveLength(1);
+      f.destroy();
+      expect(locks.filter((l) => !l.released)).toHaveLength(0);
+    });
+
+    it('says nothing when refused', async () => {
+      request.mockRejectedValue(new Error('refused'));
+      const { f, session } = render();
+      await flush();
+      expect(session.notice()).toBeNull();
+      expect(() => f.destroy()).not.toThrow();
+    });
+
+    it('works on a phone without it', async () => {
+      delete (navigator as unknown as Record<string, unknown>)['wakeLock'];
+      const { f, session } = render();
+      await flush();
+      expect(session.notice()).toBeNull();
+      expect(() => f.destroy()).not.toThrow();
+    });
   });
 
   it('leaving the page sends input.release; hidden and offline do too, without a toast', async () => {

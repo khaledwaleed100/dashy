@@ -1,27 +1,27 @@
-# Round D checklist: Presentation remote, Touchpad and Keyboard
+# Round D checklist: Slides, Touchpad and Keyboard
 
 For you, on your real phone and laptop. It takes about 40 minutes. For each step, do the first part and check you see what comes after "You should see". If something is different, note the step number and what happened. You need a PowerPoint (or LibreOffice) file, a Google Slides deck, a web page that scrolls, and a text editor (Notepad is fine).
 
 ## A. Install the test build
 
 1. On the phone, download the app file (named like **dashy-v0.10.0-beta.1.apk**, with the version you are testing) from the newest **Pre-release** on GitHub Releases and install it over the current Dashy. On the laptop, close Dashy, extract the new laptop file (named like **dashy-windows-v0.10.0-beta.1.zip**) into the folder that contains your Dashy folder (not into the Dashy folder itself), choose "Replace the files in the destination" so `agent\config.json` stays, then start **Start Dashy.bat**.
-   You should see: the app installs as an update and opens on Home, still paired. Home now has **Remote** and **Touchpad** cards.
+   You should see: the app installs as an update and opens on Home, still paired. Home now has **Slides** and **Touchpad** cards.
 2. **First, before anything new:** open **Controls** and change the volume, tap mute twice, change the brightness, then open **Media** and tap play/pause and next.
    You should see: all of them still work exactly as before. (Dashy adds a second PowerShell helper just for input; the old one is untouched. If these fail, stop here and tell me.)
 
-## B. Presentation remote
+## B. Slides
 
-3. Open your PowerPoint file in a slide show (or open the Google Slides deck and start Present). Then on the phone open **Remote** and tap **Next** three times, then **Previous** once.
-   You should see: the slides move forward three and back one. The two big buttons fill a good part of the screen and are easy to hit without looking.
-4. Exit the show. Open the file normally (not a show) and tap **Start show**. Then open the Google Slides deck in a browser and tap **Start in browser**.
-   You should see: the PowerPoint show starts from the first slide (F5). In the browser, Start in browser (Ctrl+F5) presents the deck; plain Start show only reloads the tab there. Either may need the slide window to be the front window: click it once on the laptop first.
+3. Open your PowerPoint file in a slide show (or open the Google Slides deck and start Present). Then on the phone open **Slides** and tap **Next** three times, then **Previous** once.
+   You should see: the slides move forward three and back one.
+4. Look at the page.
+   You should see: three buttons, **Next** on top, then **Previous**, then **Black screen**. Next and Previous fill a good part of the screen and are easy to hit without looking.
 5. Tap **Black screen**, then tap it again.
    You should see: the show goes black, then comes back. The button shows as on while black.
-6. Tap **End show**.
-   You should see: the show closes.
-7. Tap the timer's **Start**, go to **Home**, wait 15 seconds, and come back to **Remote**.
-   You should see: the timer kept counting while you were away. **Pause** stops it, **Reset** sets it to 0:00.
-8. Click somewhere else on the laptop so the slides are not the front window, then tap **Next**.
+6. Stay on **Slides** and don't touch the phone for longer than it usually takes to turn its screen off.
+   You should see: the phone's screen stays on. Then switch to another app, come back, and wait again: it still stays on.
+7. Go to **Home** and don't touch the phone.
+   You should see: the screen turns off as usual.
+8. Click somewhere else on the laptop so the slides are not the front window, then tap **Next** on **Slides**.
    You should see: nothing happens in the slides (the keys go to whatever is in front). The page's hint says to click the slide window first.
 
 ## C. Touchpad: the feel
@@ -123,7 +123,7 @@ These are Windows rules, not bugs. Check that Dashy fails quietly (no crash, no 
 - **Restart and release:** after a restart, a crash of the helper (end its `powershell.exe` in Task Manager while **Left** is held on the phone and you are dragging; an armed Ctrl proves nothing) or the phone vanishing, nothing stays held down.
 - **Swapped mouse buttons:** if your Windows is set to "primary button: right", check that the phone's Left still clicks and that nothing stays stuck after leaving the page (the release asks Windows which buttons are physically down; how that pairs with swapped buttons is unverified).
 - **Lock while dragging:** hold **Left** on the phone, lock the laptop (Win+L or Controls, Lock), unlock it and check nothing is dragging and the real mouse is normal.
-- **Arabic layout:** switch the laptop's keyboard layout to Arabic, start a slide show and tap **Black screen** (the `b` key): it must still go black. Check that Previous, Next and Start show also work with that layout active.
+- **Arabic layout:** switch the laptop's keyboard layout to Arabic, start a slide show and tap **Black screen** (the `b` key): it must still go black. Check that Previous and Next also work with that layout active.
 - **Gboard and Samsung typing:** repeat the typing checks (28 to 30) once more with a long sentence of 10 or more words and suggestions on, and tap Enter or an arrow while a word is half typed: the word must appear first, then the key (the key must not jump ahead).
 - **Thumb drift on Left/Right** (step 17): while holding the on-screen **Left** button with one thumb and dragging with another finger, watch whether the holding thumb drifting slightly sideways lets the button go too early; note it if it does.
 - **Typing speed:** type quickly (a long sentence in one go). Nothing should be dropped, reordered or doubled. If the laptop falls behind you may see "The laptop can't keep up with typing — wait a moment."; note when.

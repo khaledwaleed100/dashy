@@ -1,0 +1,143 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { PresentationTimer } from '../presentation-timer';
+import { CONNECTION, Session } from '../session';
+import { RemotePage } from './remote.page';
+
+describe('RemotePage', () => {
+  const state = signal<string>('online');
+  let send: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    state.set('online');
+    send = vi.fn(async () => ({}));
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), { provide: CONNECTION, useValue: { state, send, sendFast: vi.fn(), stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }],
+    });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function render() {
+    const f = TestBed.createComponent(RemotePage);
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    const btn = (sel: string) => el.querySelector(sel) as HTMLButtonElement;
+    return { f, el, btn, session: TestBed.inject(Session) };
+  }
+  const keys = () => send.mock.calls.filter((c) => c[0] === 'input.key').map((c) => c[1]);
+
+  it('maps each button to its key', async () => {
+    const { btn } = render();
+    btn('[data-act="next"]').click();
+    btn('[data-act="prev"]').click();
+    btn('[data-act="black"]').click();
+    btn('[data-act="start"]').click();
+    btn('[data-act="end"]').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(keys()).toEqual([{ key: 'Right' }, { key: 'Left' }, { key: 'b' }, { key: 'F5' }, { key: 'Esc' }]);
+  });
+
+  it('Previous and Next carry the big-target class and are labelled', () => {
+    const { btn } = render();
+    for (const a of ['next', 'prev']) {
+      expect(btn(`[data-act="${a}"]`).classList.contains('nav')).toBe(true);
+    }
+    expect(btn('[data-act="next"]').getAttribute('aria-label')).toBe('Next slide');
+    expect(btn('[data-act="prev"]').getAttribute('aria-label')).toBe('Previous slide');
+  });
+
+  it('the nav class guarantees 22dvh and 48px', () => {
+    render();
+    const css = (RemotePage as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('');
+    expect(css).toMatch(/\.nav(\[_ngcontent-%COMP%\])?\s*\{[^}]*min-height:\s*max\(22dvh,\s*48px\)/);
+    expect(css).not.toMatch(/touch-action:\s*none/);
+    expect(css).not.toMatch(/overscroll-behavior/);
+  });
+
+  it('a rapid triple tap on Next sends three keys in order', async () => {
+    const { btn } = render();
+    const n = btn('[data-act="next"]');
+    n.click(); n.click(); n.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(keys()).toEqual([{ key: 'Right' }, { key: 'Right' }, { key: 'Right' }]);
+  });
+
+  it('a failed key toasts the agent message and the buttons keep working', async () => {
+    send.mockRejectedValueOnce(new Error('That key isn\'t allowed.'));
+    const { btn, session } = render();
+    btn('[data-act="next"]').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.notice()?.text).toBe('That key isn\'t allowed.');
+    expect(btn('[data-act="next"]').disabled).toBe(false);
+    btn('[data-act="next"]').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(keys().length).toBe(2);
+  });
+
+  it('Black screen is a switch whose state toggles locally', async () => {
+    const { btn, f } = render();
+    const b = btn('[data-act="black"]');
+    expect(b.getAttribute('role')).toBe('switch');
+    expect(b.getAttribute('aria-checked')).toBe('false');
+    b.click(); f.detectChanges();
+    expect(b.getAttribute('aria-checked')).toBe('true');
+    b.click(); f.detectChanges();
+    expect(b.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('Black screen goes back if the key failed', async () => {
+    send.mockRejectedValueOnce(new Error('nope'));
+    const { btn, f } = render();
+    const b = btn('[data-act="black"]');
+    b.click();
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(b.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('shows the help text', () => {
+    const { el } = render();
+    expect(el.textContent).toContain('Click the slide window on the laptop first if nothing happens.');
+  });
+
+  it('timer shows and Start/Pause/Reset work, and keeps running after the page is destroyed', async () => {
+    const { f, el, btn } = render();
+    const t = TestBed.inject(PresentationTimer);
+    expect(el.querySelector('.time')?.textContent).toContain('0:00');
+    btn('[data-act="timer"]').click();
+    await vi.advanceTimersByTimeAsync(2000);
+    f.detectChanges();
+    expect(el.querySelector('.time')?.textContent).toContain('0:02');
+    expect(btn('[data-act="timer"]').textContent).toContain('Pause');
+    f.destroy();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.elapsed()).toBe(4);
+    const g = render();
+    expect(g.btn('[data-act="timer"]').textContent).toContain('Pause');
+    g.btn('[data-act="timer"]').click();
+    g.f.detectChanges();
+    expect(g.btn('[data-act="timer"]').textContent).toContain('Start');
+    g.btn('[data-act="reset"]').click();
+    g.f.detectChanges();
+    expect(g.el.querySelector('.time')?.textContent).toContain('0:00');
+  });
+
+  it('leaving the page sends input.release; hidden and offline do too, without a toast', async () => {
+    const { f, session } = render();
+    f.destroy();
+    expect(send.mock.calls.filter((c) => c[0] === 'input.release').length).toBe(1);
+    const g = render();
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    expect(send.mock.calls.filter((c) => c[0] === 'input.release').length).toBe(2);
+    send.mockRejectedValueOnce(new Error('offline'));
+    state.set('offline');
+    g.f.detectChanges();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send.mock.calls.filter((c) => c[0] === 'input.release').length).toBe(3);
+    expect(session.notice()).toBeNull();
+  });
+});

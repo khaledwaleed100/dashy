@@ -34,9 +34,10 @@ describe('RemotePage', () => {
     btn('[data-act="prev"]').click();
     btn('[data-act="black"]').click();
     btn('[data-act="start"]').click();
+    btn('[data-act="start-browser"]').click();
     btn('[data-act="end"]').click();
     await vi.advanceTimersByTimeAsync(0);
-    expect(keys()).toEqual([{ key: 'Right' }, { key: 'Left' }, { key: 'b' }, { key: 'F5' }, { key: 'Esc' }]);
+    expect(keys()).toEqual([{ key: 'Right' }, { key: 'Left' }, { key: 'b' }, { key: 'F5' }, { key: 'F5', mods: ['ctrl'] }, { key: 'Esc' }]);
   });
 
   it('Previous and Next carry the big-target class and are labelled', () => {
@@ -48,10 +49,10 @@ describe('RemotePage', () => {
     expect(btn('[data-act="prev"]').getAttribute('aria-label')).toBe('Previous slide');
   });
 
-  it('the nav class guarantees 22dvh and 48px', () => {
+  it('the nav class guarantees 25dvh and 48px', () => {
     render();
     const css = (RemotePage as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('');
-    expect(css).toMatch(/\.nav(\[_ngcontent-%COMP%\])?\s*\{[^}]*min-height:\s*max\(22dvh,\s*48px\)/);
+    expect(css).toMatch(/\.nav(\[_ngcontent-%COMP%\])?\s*\{[^}]*min-height:\s*max\(25dvh,\s*48px\)/);
     const rules = css.split('}').map((r) => r.split('{')).filter((r) => r.length === 2);
     const minH = rules.filter(([sel, body]) => /min-height/.test(body) && /\.(btn|nav)\b/.test(sel));
     expect(minH.length).toBe(1); // only .nav sets min-height; no later .btn rule can shrink it
@@ -69,8 +70,8 @@ describe('RemotePage', () => {
   });
 
   it('a failed key toasts the agent message and the buttons keep working', async () => {
-    send.mockRejectedValueOnce(new Error('That key isn\'t allowed.'));
     const { btn, session } = render();
+    send.mockRejectedValueOnce(new Error('That key isn\'t allowed.'));
     btn('[data-act="next"]').click();
     await vi.advanceTimersByTimeAsync(0);
     expect(session.notice()?.text).toBe('That key isn\'t allowed.');
@@ -92,8 +93,8 @@ describe('RemotePage', () => {
   });
 
   it('Black screen goes back if the key failed', async () => {
-    send.mockRejectedValueOnce(new Error('nope'));
     const { btn, f } = render();
+    send.mockRejectedValueOnce(new Error('nope'));
     const b = btn('[data-act="black"]');
     b.click();
     await vi.advanceTimersByTimeAsync(0);
@@ -130,25 +131,37 @@ describe('RemotePage', () => {
 
   it('leaving the page sends input.release; hidden and offline do too, without a toast', async () => {
     const { f, session } = render();
+    send.mockClear();
     f.destroy();
     expect(send.mock.calls.filter((c) => c[0] === 'input.release').length).toBe(1);
     const g = render();
+    send.mockClear();
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
     document.dispatchEvent(new Event('visibilitychange'));
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-    expect(send.mock.calls.filter((c) => c[0] === 'input.release').length).toBe(2);
+    expect(send.mock.calls.filter((c) => c[0] === 'input.release').length).toBe(1);
     send.mockRejectedValueOnce(new Error('offline'));
     state.set('offline');
     g.f.detectChanges();
     await vi.advanceTimersByTimeAsync(0);
-    expect(send.mock.calls.filter((c) => c[0] === 'input.release').length).toBe(3);
+    expect(send.mock.calls.filter((c) => c[0] === 'input.release').length).toBe(2);
     expect(session.notice()).toBeNull();
+  });
+
+  it('C1c: opening the page while online, and coming back online after a drop, each send input.release', async () => {
+    const { f } = render();
+    const n = () => send.mock.calls.filter((c) => c[0] === 'input.release').length;
+    expect(n()).toBe(1);
+    state.set('reconnecting'); f.detectChanges(); await vi.advanceTimersByTimeAsync(0);
+    const afterDrop = n();
+    state.set('online'); f.detectChanges(); await vi.advanceTimersByTimeAsync(0);
+    expect(n()).toBe(afterDrop + 1);
   });
 
   it('a newer Black screen tap wins over an older failure', async () => {
     let rej!: (e: Error) => void;
-    send.mockImplementationOnce(() => new Promise((_, r) => { rej = r; }));
     const { btn, f } = render();
+    send.mockImplementationOnce(() => new Promise((_, r) => { rej = r; }));
     const b = btn('[data-act="black"]');
     b.click(); b.click(); // on, then off; the first is still pending
     f.detectChanges();

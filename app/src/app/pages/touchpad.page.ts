@@ -56,7 +56,7 @@ function loadSpeed(): SpeedId {
       <section #kbpanel class="kb glass" aria-label="Keyboard">
         <div class="kbhead">
           <textarea #kbin class="kbin" rows="1" aria-label="Type on the laptop" placeholder="Type here" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-            (input)="typed($event)" (compositionstart)="composing = true" (compositionend)="composed($event)" (keydown)="fieldKey($event)"></textarea>
+            (input)="typed($event)" (compositionstart)="composing = true" (blur)="composing = false" (compositionend)="composed($event)" (keydown)="fieldKey($event)"></textarea>
           <button class="k kbhide" aria-label="Hide keyboard" (click)="toggleKb()">Hide</button>
         </div>
         <div class="keys" (mousedown)="$event.preventDefault()">
@@ -118,6 +118,8 @@ export class TouchpadPage {
   private readonly held = new Map<number, 'left' | 'right'>(); // owning pointer id (-1: keyboard) -> button
   private heldLeft = () => [...this.held.values()].includes('left');
   private curT = 0;
+  private sendTail: Promise<unknown> | null = null; // while a long paste is still going out, later typing waits behind it
+  private showT: ReturnType<typeof setTimeout> | null = null;
 
   private readonly batcher = createBatcher({
     send: (dx, dy) => { this.conn.sendFast({ type: 'in', k: 'move', dx, dy }); },
@@ -141,6 +143,10 @@ export class TouchpadPage {
       if (!vv) return;
       this.avail.set(vv.height);
       this.lift.set(this.kbOpen() ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0);
+      if (this.kbOpen()) { // the screen got shorter after the panel opened (the phone keyboard rose): keep the pad clear of the strip again
+        if (this.showT !== null) clearTimeout(this.showT);
+        this.showT = setTimeout(() => { this.showT = null; this.showPad(); }, 60);
+      }
     };
     vv?.addEventListener('resize', onVv);
     vv?.addEventListener('scroll', onVv);
@@ -148,10 +154,12 @@ export class TouchpadPage {
       document.removeEventListener('visibilitychange', onVis);
       vv?.removeEventListener('resize', onVv);
       vv?.removeEventListener('scroll', onVv);
+      if (this.showT !== null) clearTimeout(this.showT);
       this.release();
     });
-    // the link going down must never leave a button or a drag held on the laptop's side
-    effect(() => { if (this.conn.state() !== 'online') untracked(() => this.release()); });
+    // the link going down must never leave a button or a drag held on the laptop's side; and when it is up again (also after a drop the
+    // laptop has not noticed yet) the laptop is told to let go of everything, so a button held by the dead connection cannot stay down
+    effect(() => { this.conn.state(); untracked(() => this.release()); });
     // keep the page's bottom padding equal to the strip's real height, so the pad and the Hide button are never covered
     effect((onCleanup) => {
       const el = this.kbpanel()?.nativeElement;
@@ -174,6 +182,9 @@ export class TouchpadPage {
     this.held.clear();
     this.sticky.clear();
     this.syncMods();
+    this.composing = false; // a composition cut short by hiding the page or a drop never ends with compositionend
+    const field = this.kbin()?.nativeElement;
+    if (field) field.value = '';
     try { void Promise.resolve(this.conn.send('input.release')).catch(() => {}); } catch { /* best effort, never a toast */ }
   }
 
@@ -258,8 +269,23 @@ export class TouchpadPage {
 
   /** One call per committed input: while an IME is composing nothing is sent or cleared; the final text goes out once on compositionend. */
   protected typed(e: Event): void {
-    if (this.composing || (e as InputEvent).isComposing) return;
-    this.commit(e.target as HTMLTextAreaElement);
+    const el = e.target as HTMLTextAreaElement;
+    if (this.composing || (e as InputEvent).isComposing) {
+      // a shortcut such as Ctrl+C must not wait for the word to end: with a modifier armed one composed letter or digit goes out at once
+      const low = el.value.toLowerCase();
+      if (/^[a-z0-9]$/.test(low) && Object.values(this.sticky.state).some(Boolean)) {
+        el.value = '';
+        this.composing = false;
+        this.send('input.key', { key: low, mods: this.sticky.consume() });
+        this.syncMods();
+        this.restartField(el); // ends the composition so the keyboard starts the next word fresh
+      }
+      return;
+    }
+    this.commit(el);
+  }
+  private restartField(el: HTMLTextAreaElement): void {
+    try { el.blur(); el.focus({ preventScroll: true }); } catch { /* not focusable here */ }
   }
   protected composed(e: Event): void {
     this.composing = false;
@@ -272,8 +298,20 @@ export class TouchpadPage {
     const mods = this.sticky.consume();
     this.syncMods();
     const low = text.toLowerCase();
-    if (mods.length && SIMPLE.test(low)) { void this.session.run('input.key', { key: low === ' ' ? 'Space' : low, mods }); return; }
-    for (const piece of chunkText(text)) void this.session.run('input.text', { text: piece });
+    if (mods.length && SIMPLE.test(low)) { this.send('input.key', { key: low === ' ' ? 'Space' : low, mods }); return; }
+    const pieces = chunkText(text);
+    if (pieces.length === 1) { this.send('input.text', { text: pieces[0] }); return; }
+    // a long paste goes out one piece at a time, each after the laptop answered the one before (a flood would hit its queue limit)
+    this.chain(async () => { for (const piece of pieces) if (!(await this.session.run('input.text', { text: piece })).ok) break; });
+  }
+  /** Sends now, or behind a long paste that is still going out, so the order the user typed in is kept. */
+  private send(cmd: string, args: Record<string, unknown>): void {
+    if (this.sendTail) this.chain(async () => { await this.session.run(cmd, args); });
+    else void this.session.run(cmd, args);
+  }
+  private chain(job: () => Promise<void>): void {
+    const mine: Promise<unknown> = (this.sendTail ?? Promise.resolve()).then(job).finally(() => { if (this.sendTail === mine) this.sendTail = null; });
+    this.sendTail = mine;
   }
   protected fieldKey(e: KeyboardEvent): void {
     if (e.isComposing || this.composing || e.keyCode === 229) return;
@@ -282,8 +320,17 @@ export class TouchpadPage {
   }
 
   protected key(key: string): void {
+    this.commitPending(); // a word still being composed goes out first, so the key never overtakes it
     const mods = this.sticky.consume();
     this.syncMods();
-    void this.session.run('input.key', mods.length ? { key, mods } : { key });
+    this.send('input.key', mods.length ? { key, mods } : { key });
+  }
+  /** Ends a composition in progress: blurring and focusing again makes the IME commit its word. */
+  private commitPending(): void {
+    const el = this.kbin()?.nativeElement;
+    if (!el || !this.composing) return;
+    this.restartField(el); // normally fires compositionend, which sends the word through composed()
+    this.composing = false;
+    if (el.value) this.commit(el); // the keyboard did not commit by itself: send what is in the field
   }
 }

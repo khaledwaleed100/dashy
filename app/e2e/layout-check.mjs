@@ -395,6 +395,21 @@ async function checkTouchInput(browser, base, pairing, fail) {
     }
   });
 
+  // the panel opens on a tall screen and the viewport then shrinks (the phone keyboard rose): the pad must still keep 160 px above the strip
+  await scenario('keyboard-panel-shrink', async ({ page }) => {
+    await page.locator('.kbtoggle').tap();
+    await page.locator('.kb').waitFor({ timeout: 3000 });
+    await settle(page, 400);
+    await page.setViewportSize({ width: VIEWPORT.width, height: 480 });
+    await settle(page, 700);
+    const m = await page.evaluate(() => {
+      const pad = document.querySelector('.pad').getBoundingClientRect(), kb = document.querySelector('.kb').getBoundingClientRect();
+      return { padTop: pad.top, padBottom: pad.bottom, kbTop: kb.top, ih: innerHeight };
+    });
+    const visible = Math.min(m.padBottom, m.kbTop, m.ih) - Math.max(m.padTop, 0);
+    if (visible < 159.5) fail(route, 'keyboard-panel-shrink', `after the viewport shrank to ${m.ih} px only ${visible.toFixed(1)} px of the pad are visible above the strip (needs 160)`);
+  });
+
   // panel layout with the keyboard strip open: at the phone's size and at a short ~480 px viewport
   for (const vp of [VIEWPORT, { width: VIEWPORT.width, height: 480 }]) {
     await scenario(`keyboard-panel-${vp.height}`, async ({ page }) => {
@@ -473,12 +488,12 @@ async function checkRoute(page, route, fail) {
     for (const g of gaps.out) if (g.gap < 4) fail(route, 'card-gap', `${g.between} are ${g.gap.toFixed(1)} px apart`);
   }
 
-  // Remote: Previous/Next are big (>= 22 % of the viewport height, measured: a CSS cascade bug once made them 48 px) and clear of the dock.
+  // Remote: Previous/Next are big (>= 25 % of the viewport height, measured: a CSS cascade bug once made them 48 px) and clear of the dock.
   if (route === 'remote' && dock) {
     const nav = await page.evaluate(() => [...document.querySelectorAll('.nav')].map((el) => { const r = el.getBoundingClientRect(); return { h: r.height, bottom: r.bottom, label: window.__label(el), ih: innerHeight }; }));
     if (nav.length !== 2) fail(route, 'remote-nav', `expected Previous and Next, found ${nav.length} buttons`);
     for (const n of nav) {
-      if (n.h < n.ih * 0.22 - 1) fail(route, 'remote-nav', `${n.label} is ${n.h.toFixed(1)} px tall, needs at least ${(n.ih * 0.22).toFixed(1)} px (22 % of ${n.ih})`);
+      if (n.h < n.ih * 0.25 - 1) fail(route, 'remote-nav', `${n.label} is ${n.h.toFixed(1)} px tall, needs at least ${(n.ih * 0.25).toFixed(1)} px (25 % of ${n.ih})`);
       if (n.bottom > dock.top - 8) fail(route, 'remote-nav', `${n.label} ends at ${n.bottom.toFixed(1)}, dock top is ${dock.top.toFixed(1)}`);
     }
   }

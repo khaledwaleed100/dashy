@@ -231,7 +231,7 @@ describe('TouchpadPage', () => {
     expect(calls('input.text')).toEqual([{ text: 'a' }, { text: 'م' }, { text: '😀' }, { text: 'x\ny' }]);
   });
 
-  it('a long paste is chunked at 500 units without splitting a surrogate pair', () => {
+  it('a long paste is chunked at 500 units without splitting a surrogate pair', async () => {
     const { f, el } = render();
     (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
     f.detectChanges();
@@ -239,9 +239,44 @@ describe('TouchpadPage', () => {
     const text = 'a'.repeat(499) + '😀' + 'b'.repeat(30);
     input.value = text;
     input.dispatchEvent(new Event('input'));
+    await tick();
     const parts = calls('input.text').map((c) => c.text as string);
     expect(parts.join('')).toBe(text);
     expect(parts.every((p) => p.length <= 500)).toBe(true);
+  });
+
+  it('a 5000-character paste goes out one piece at a time, each after the laptop answered the one before, and a key typed after it waits its turn', async () => {
+    const { f, el } = render();
+    (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
+    f.detectChanges();
+    let inFlight = 0, maxInFlight = 0;
+    send.mockImplementation(async (cmd: string) => {
+      log.push(cmd); inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 30));
+      inFlight--; return {};
+    });
+    const input = el.querySelector('.kbin') as HTMLTextAreaElement;
+    const text = 'x'.repeat(5000);
+    input.value = text;
+    input.dispatchEvent(new Event('input'));
+    (el.querySelector('[data-key="Enter"]') as HTMLButtonElement).click();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(maxInFlight).toBe(1);
+    expect(calls('input.text').map((c) => c.text as string).join('')).toBe(text);
+    expect(calls('input.text').length).toBe(10);
+    expect(log.filter((c) => c === 'input.key' || c === 'input.text').at(-1)).toBe('input.key');
+  });
+
+  it('a failed piece of a long paste stops the rest', async () => {
+    const { f, el } = render();
+    (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
+    f.detectChanges();
+    send.mockImplementation(async (cmd: string) => { log.push(cmd); if (cmd === 'input.text') throw new Error('busy'); return {}; });
+    const input = el.querySelector('.kbin') as HTMLTextAreaElement;
+    input.value = 'y'.repeat(2000);
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(calls('input.text').length).toBe(1);
   });
 
   it('special keys send input.key; an armed modifier applies to exactly one key', () => {
@@ -380,6 +415,7 @@ describe('TouchpadPage', () => {
     it('Enter and Space on a focused button press it once and release on key up', () => {
       const { left } = btns();
       const key = (type: string, k: string, repeat = false) => { const e = new KeyboardEvent(type, { key: k, repeat, bubbles: true, cancelable: true }); left.dispatchEvent(e); };
+      log.length = 0; // the release sent when the page opened
       key('keydown', 'Enter');
       key('keydown', 'Enter', true);
       key('keyup', 'Enter');
@@ -455,6 +491,101 @@ describe('TouchpadPage', () => {
     });
   });
 
+  describe('special keys while composing (I5)', () => {
+    function open() {
+      const r = render();
+      (r.el.querySelector('.kbtoggle') as HTMLButtonElement).click();
+      r.f.detectChanges();
+      const input = r.el.querySelector('.kbin') as HTMLTextAreaElement;
+      const input_ = (v: string, composing: boolean) => {
+        input.value = v;
+        const e = new Event('input', { bubbles: true });
+        Object.defineProperty(e, 'isComposing', { value: composing });
+        input.dispatchEvent(e);
+      };
+      return { ...r, input, input_ };
+    }
+    const order = () => send.mock.calls.map((c) => c[0]).filter((c) => c === 'input.text' || c === 'input.key');
+    it('composing "hello" then tapping Enter sends the text first, then the key', async () => {
+      const { input, input_, el } = open();
+      input.dispatchEvent(new Event('compositionstart'));
+      input_('hello', true);
+      (el.querySelector('[data-key="Enter"]') as HTMLButtonElement).click();
+      await tick();
+      expect(order()).toEqual(['input.text', 'input.key']);
+      expect(calls('input.text')).toEqual([{ text: 'hello' }]);
+      expect(calls('input.key')).toEqual([{ key: 'Enter' }]);
+      expect(input.value).toBe('');
+      input.dispatchEvent(new Event('compositionend')); // the keyboard's own late end must not send it again
+      await tick();
+      expect(calls('input.text')).toEqual([{ text: 'hello' }]);
+    });
+    it('when the blur makes the keyboard commit by itself the word is still sent once, before the key', async () => {
+      const { input, input_, el } = open();
+      input.dispatchEvent(new Event('compositionstart'));
+      input_('word', true);
+      input.addEventListener('blur', () => { input.dispatchEvent(new Event('compositionend')); }, { once: true });
+      (el.querySelector('[data-key="Tab"]') as HTMLButtonElement).click();
+      await tick();
+      expect(order()).toEqual(['input.text', 'input.key']);
+      expect(calls('input.text')).toEqual([{ text: 'word' }]);
+    });
+    it('Ctrl armed and one composed letter: input.key with ctrl at once, the modifier consumed, nothing else sent at the composition end', async () => {
+      const { f, input, input_, el } = open();
+      (el.querySelector('[data-mod="ctrl"]') as HTMLButtonElement).click();
+      input.dispatchEvent(new Event('compositionstart'));
+      input_('a', true);
+      f.detectChanges();
+      await tick();
+      expect(calls('input.key')).toEqual([{ key: 'a', mods: ['ctrl'] }]);
+      expect(el.querySelector('[data-mod="ctrl"]')!.getAttribute('aria-pressed')).toBe('false');
+      input.dispatchEvent(new Event('compositionend'));
+      await tick();
+      expect(calls('input.text')).toEqual([]);
+    });
+    it('without a modifier a composed letter still waits for the end of the word', async () => {
+      const { input, input_ } = open();
+      input.dispatchEvent(new Event('compositionstart'));
+      input_('a', true);
+      await tick();
+      expect(send.mock.calls.filter((c) => /^input\.(key|text)$/.test(c[0])).length).toBe(0);
+    });
+    it('composing and then the page being hidden resets composing: the next typed text is sent', async () => {
+      const { input, input_ } = open();
+      input.dispatchEvent(new Event('compositionstart'));
+      input_('he', true);
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      expect(input.value).toBe('');
+      input_('x', false);
+      await tick();
+      expect(calls('input.text')).toEqual([{ text: 'x' }]);
+    });
+    it('a blur resets composing', async () => {
+      const { input, input_ } = open();
+      input.dispatchEvent(new Event('compositionstart'));
+      input_('he', true);
+      input.dispatchEvent(new Event('blur'));
+      input_('y', false);
+      await tick();
+      expect(calls('input.text')).toEqual([{ text: 'y' }]);
+    });
+  });
+
+  describe('connection online release (C1c)', () => {
+    it('rendering while online, and coming back online after a drop, each send input.release; going offline sends one too', async () => {
+      const { f } = render();
+      await tick();
+      const n = () => send.mock.calls.filter((c) => c[0] === 'input.release').length;
+      expect(n()).toBe(1);
+      state.set('reconnecting'); f.detectChanges(); await tick();
+      const afterDrop = n();
+      state.set('online'); f.detectChanges(); await tick();
+      expect(n()).toBe(afterDrop + 1);
+    });
+  });
+
   describe('keyboard strip layout', () => {
     afterEach(() => { delete (window as { visualViewport?: unknown }).visualViewport; vi.restoreAllMocks(); });
     function fakeVv(height: number) {
@@ -496,6 +627,32 @@ describe('TouchpadPage', () => {
       vv.dispatchEvent(new Event('resize'));
       f.detectChanges();
       expect(kbBottom(el)).toContain('--sab');
+    });
+
+    it('the panel opens at 780 and the viewport then shrinks to 480: the page scrolls again so at least 160 px of pad stay above the strip', async () => {
+      const vv = fakeVv(780);
+      Object.defineProperty(window, 'innerHeight', { value: 780, configurable: true });
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+      const scrollBy = vi.fn();
+      vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      (window as unknown as { scrollBy: unknown }).scrollBy = scrollBy;
+      // pad top at 100; the strip sits on the bottom of the (visual) viewport, 300 px tall including the phone keyboard
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const top = this.classList.contains('kb') ? vv.height - 300 : this.classList.contains('pad') ? 100 : 0;
+        return { top, bottom: top + 100, left: 0, right: 360, width: 360, height: 100, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+      });
+      const { f, el } = render();
+      (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
+      f.detectChanges();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(scrollBy).not.toHaveBeenCalled(); // 100 + 160 < 480: nothing to do at 780
+      vv.height = 480;
+      vv.dispatchEvent(new Event('resize'));
+      f.detectChanges();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(scrollBy).toHaveBeenCalledTimes(1);
+      expect(scrollBy).toHaveBeenCalledWith(0, 80); // pad top 100 + 160 - strip top 180
+      delete (window as { scrollBy?: unknown }).scrollBy;
     });
 
     it('the strip is one scrolling row of keys that are at least 48 px, every control outside the pad too', () => {

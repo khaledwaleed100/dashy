@@ -16,7 +16,7 @@ For you, on your real phone and laptop. It takes about 25 minutes. For each step
 4. Back in **Clipboard**, tap **Copy to phone** on the picture, then paste it somewhere (for example a chat).
    You should see: "Copied to this phone." and the full-size picture, not the small preview.
 5. Tap **Save** on the same card.
-   You should see: the full picture saved to your phone (check your gallery or Files).
+   You should see: "Saved in Documents/Dashy". The full picture is in the phone's **Files** app under **Internal storage → Documents → Dashy** (the gallery may show it too). Android 10 or older may ask for permission first: choose **Allow**.
 6. Tap **Send a photo**, choose a photo. Then tap **Put on laptop** on the card that appears (**From this phone**) and press Ctrl+V in a document or Paint on the laptop.
    You should see: "Photo sent. Ready to paste on your laptop.", then "Copied on your laptop." after Put on laptop, and the photo pastes.
 

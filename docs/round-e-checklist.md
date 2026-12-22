@@ -30,7 +30,8 @@ With a picture showing, a finger on the picture moves the picture, not the page.
 10. Play a video in a video player, then tap **Refresh**.
     You should see: the screen. Some video windows show up black: that is a limit of screen capture.
 11. Tap **Save** (scroll down to it if needed).
-    You should see: the phone's share sheet or a saved picture, and you can find the picture afterwards. **If nothing appears and you cannot find the file, tell me** (see section E).
+    On Android 10 or older the phone may first ask whether Dashy may access files: choose **Allow**. Android 11 and newer should not ask.
+    You should see: "Saved in Documents/Dashy". Open the phone's **Files** app (on Samsung **My Files**), then **Internal storage → Documents → Dashy**. The picture `screen-(date and time).jpg` is there and opens. **If it is not there, tell me** (see section F).
 
 **If Peek fails while the laptop is unlocked:** look in the black Dashy window for a line like `screen.peek failed (capture/…)` and copy that whole line into your report.
 
@@ -58,9 +59,11 @@ With a picture showing, a finger on the picture moves the picture, not the page.
 20. On the laptop, open the folder from step 1, then **To phone**, and copy a few files into it. Keep **Files** open on the phone.
     You should see: they appear under **From your laptop** within about 5 seconds.
 21. Tap **Save** on one.
-    You should see: "Getting… %", then "Ready to save". Tap **Save** a second time (the extra tap is on purpose). Then the share sheet opens or the file is saved, and the row says "Saved".
+    You should see: "Getting… %", then "Ready to save". Tap **Save** a second time (the extra tap is on purpose). The row says "Saving…" (a big file takes some seconds), then "Saved in Documents/Dashy".
 22. **Now find that file on the phone and open it.**
-    You should see: the same file as on the laptop. This is the step I am least sure about: if the row says "Saved" but you cannot find the file anywhere, tell me.
+    Open the phone's **Files** app (on Samsung **My Files**), then **Internal storage → Documents → Dashy**.
+    You should see: the same file as on the laptop. Then save the same file again (tap **Clear finished** first): a second copy named `name (2)` appears and the first is unchanged. Try a file close to 200 MB too. This is the step I am least sure about: if the row says "Saved in Documents/Dashy" but the file is not there, tell me your Android version.
+    If the share sheet opens instead, the phone refused that folder (for example you chose **Don't allow**): pick an app to keep the file. Closing the sheet leaves the row on "Ready to save".
 23. Put a file larger than 200 MB into **To phone**.
     You should see: "Too big to save on the phone (200 MB limit)." and its Save button is greyed out.
 
@@ -77,7 +80,7 @@ Everything above was tested with a pretend laptop in a browser. Not tested:
 
 - **The screen capture itself.** It has never run on Windows. If it fails, only Screen peek is affected; copy the `screen.peek failed (…)` line.
 - **Sharpness and size** with display scaling and several monitors (different scales, a monitor left of or above the main one).
-- **Saving on the Android phone** (Screen, Files and Clipboard use the same method). The app may not be allowed to share or download from inside itself, and could then do nothing while still saying it saved.
+- **Saving on the Android phone** (Screen, Files and Clipboard use the same method). The app writes into **Documents/Dashy** itself, and opens the share sheet only when the phone refuses. Neither has run on a real phone yet. If saving fails, note the message and your Android version.
 - **The phone's file picker** choosing several files.
 - **Free disk space, saving without overwriting and antivirus** on your disk. Note any "The laptop couldn't save that file." or a `.part` file that stays longer than 12 minutes.
 - **What happens when the phone screen turns off or you switch apps mid-send.** Android may pause the send; it should carry on or show a clear message when you return.

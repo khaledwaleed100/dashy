@@ -142,7 +142,7 @@ All are ordinary commands (`{type:'cmd', id, cmd, args}` -> `result`). `id` is t
 
 - Only ordinary files directly in the folder are listed: no subfolders or links, no names starting with a dot, no `desktop.ini` or `Thumbs.db`. `file.read` serves only a listed name.
 - **Errors:** "Which file?" (no `name`), "That file isn't in the To phone folder any more.", "That part of the file isn't valid." (bad `offset` or `length`), "Couldn't read the To phone folder." (`file.list` and `file.read`).
-- **Phone.** It polls `file.list` every 5 s while the Files page is open. It saves files up to 209,715,200 bytes (200 MB), 2 at a time, fails if the size changes on the way, and when all bytes are in waits for a tap on **Save** before handing the file to Android.
+- **Phone.** It polls `file.list` every 5 s while the Files page is open. It saves files up to 209,715,200 bytes (200 MB), 2 at a time, fails if the size changes on the way, and when all bytes are in waits for a tap on **Save**. The Android app then writes the file to `Documents/Dashy` in 786,432-byte pieces under the temporary name `dashy-<16 hex>.part`, checks its size and renames it (`name (2).ext` when the name is taken; names are cut to 255 bytes). If Android refuses that folder, the file goes to the app's cache and the share sheet opens. A browser uses its own share sheet or download.
 
 ### Big replies and live links
 

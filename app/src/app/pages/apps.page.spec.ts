@@ -1,8 +1,12 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { CONNECTION, Session } from '../session';
+import { contrast } from '../accent';
 import type { AppEntry } from '../protocol';
+import { QuickActions } from '../quick-actions';
+import { THEMES, applyPhotoTheme, applyTheme, type ThemeId } from '../themes';
 import { AppsPage } from './apps.page';
 
 const many = (n: number): AppEntry[] => Array.from({ length: n }, (_, i) => ({ id: `id${String(i).padStart(3, '0')}`, name: `App ${String(i).padStart(3, '0')}` }));
@@ -10,9 +14,11 @@ const many = (n: number): AppEntry[] => Array.from({ length: n }, (_, i) => ({ i
 describe('AppsPage', () => {
   let send: ReturnType<typeof vi.fn>;
   let list: AppEntry[];
+  let state: ReturnType<typeof signal<string>>;
 
   beforeEach(() => {
     localStorage.clear();
+    state = signal('online');
     vi.useFakeTimers();
     list = [{ id: 'z', name: 'Zoom' }, { id: 'c', name: 'calculator' }, { id: 'n', name: 'Notepad' }];
     send = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
@@ -21,32 +27,49 @@ describe('AppsPage', () => {
       return {};
     });
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: CONNECTION, useValue: { state: signal('online'), send, stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }],
+      providers: [provideRouter([{ path: 'apps', component: AppsPage }, { path: 'home', children: [] }]), { provide: CONNECTION, useValue: { state, send, stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }],
     });
   });
   afterEach(() => vi.useRealTimers());
 
-  async function render() {
-    const f = TestBed.createComponent(AppsPage);
-    document.body.appendChild(f.nativeElement);
+  afterEach(() => { document.body.replaceChildren(); document.documentElement.removeAttribute('style'); });
+
+  async function render(url = '/apps') {
+    const f = await RouterTestingHarness.create(url);
+    const el = f.routeNativeElement as HTMLElement;
+    document.body.appendChild(f.fixture.nativeElement);
     f.detectChanges();
     await vi.advanceTimersByTimeAsync(0);
     f.detectChanges();
-    return { f, el: f.nativeElement as HTMLElement, session: TestBed.inject(Session) };
+    return { f, el, session: TestBed.inject(Session) };
   }
   const tiles = (el: HTMLElement) => [...el.querySelectorAll('.app')] as HTMLElement[];
   const names = (el: HTMLElement) => tiles(el).map((t) => t.querySelector('.nm')!.textContent!.trim());
   const calls = (cmd: string) => send.mock.calls.filter((c) => c[0] === cmd);
-  const ptr = (t: HTMLElement, type: string) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: 1, clientY: 1 }));
-  const tap = (t: HTMLElement) => { ptr(t, 'pointerdown'); ptr(t, 'pointerup'); };
+  const ptr = (t: HTMLElement, type: string, detail = 0) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: 1, clientY: 1, pointerId: 5, detail }));
+  /** What a finger does: press, lift, and the click the browser makes of it. */
+  const tap = (t: HTMLElement) => { ptr(t, 'pointerdown'); ptr(t, 'pointerup'); ptr(t, 'click', 1); };
+  /** What Enter, Space or a screen reader does: a click with no finger. */
+  const keyClick = (t: HTMLElement) => t.click();
+  const field = (el: HTMLElement) => el.querySelector('input[aria-label="Search your apps"]') as HTMLInputElement;
+  const type = (f: { detectChanges(): void }, el: HTMLElement, text: string) => { const i = field(el); i.value = text; i.dispatchEvent(new Event('input')); f.detectChanges(); };
+  /** Enter in the field: the browser submits the form. */
+  const enter = async (f: { detectChanges(): void }, el: HTMLElement) => {
+    const e = new Event('submit', { bubbles: true, cancelable: true });
+    el.querySelector('form')!.dispatchEvent(e);
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    return e;
+  };
+  const pins = (el: HTMLElement) => [...el.querySelectorAll('.pin')] as HTMLElement[];
+  const saved = () => (JSON.parse(localStorage.getItem('quick-actions-v1') ?? '[]') as { id: string }[]).map((a) => a.id);
+  const settle = async (f: { detectChanges(): void }) => { await vi.advanceTimersByTimeAsync(0); f.detectChanges(); };
 
   it('loads the list with a 20 s timeout and shows it sorted; search filters it', async () => {
     const { f, el } = await render();
     expect(send).toHaveBeenCalledWith('apps.list', undefined, 20000);
     expect(names(el)).toEqual(['calculator', 'Notepad', 'Zoom']);
-    const input = el.querySelector('input[aria-label="Search apps"]') as HTMLInputElement;
-    input.value = 'NOTE'; input.dispatchEvent(new Event('input'));
-    f.detectChanges();
+    type(f, el, 'NOTE');
     expect(names(el)).toEqual(['Notepad']);
   });
 
@@ -63,9 +86,7 @@ describe('AppsPage', () => {
     expect(first.length).toBe(1);
     expect((first[0][1] as { appIds: string[] }).appIds.length).toBe(24);
     expect(first[0][2]).toBe(20000);
-    const input = el.querySelector('input[aria-label="Search apps"]') as HTMLInputElement;
-    input.value = 'app 00'; input.dispatchEvent(new Event('input'));
-    f.detectChanges();
+    type(f, el, 'app 00');
     await vi.advanceTimersByTimeAsync(0);
     const asked = calls('apps.icons').flatMap((c) => (c[1] as { appIds: string[] }).appIds);
     expect(new Set(asked).size).toBe(asked.length);
@@ -83,9 +104,10 @@ describe('AppsPage', () => {
       return Object.fromEntries((args!['appIds'] as string[]).map((id) => [id, null]));
     });
     const { f, el } = await render();
-    const area = el.querySelector('.scroll-area') as HTMLElement | null;
-    for (let y = 0; y <= 4000; y += 400) { if (area) { area.scrollTop = y; area.dispatchEvent(new Event('scroll')); } f.detectChanges(); await vi.advanceTimersByTimeAsync(5); }
+    const rows = el.querySelector('.rows-list')!;
+    for (let y = 0; y <= 7000; y += 700) { rows.getBoundingClientRect = () => ({ top: 200 - y, height: 120 * 64 }) as DOMRect; window.dispatchEvent(new Event('scroll')); f.detectChanges(); await vi.advanceTimersByTimeAsync(5); }
     await vi.advanceTimersByTimeAsync(1000);
+    expect(calls('apps.icons').flatMap((c) => (c[1] as { appIds: string[] }).appIds)).toContain('id119'); // the ones on screen, not a queue from the top
     expect(peak).toBe(1);
     const asked = calls('apps.icons').flatMap((c) => (c[1] as { appIds: string[] }).appIds);
     expect(new Set(asked).size).toBe(asked.length);
@@ -120,35 +142,146 @@ describe('AppsPage', () => {
     expect(session.notice()).toEqual({ text: "That program isn't in the list. Refresh and try again.", bad: true });
   });
 
-  it('long-press opens the sheet; Add to Quick actions adds, and a second add says it is already there', async () => {
-    const { f, el, session } = await render();
-    ptr(tiles(el)[1], 'pointerdown');
-    await vi.advanceTimersByTimeAsync(500);
-    f.detectChanges();
+  it('+ adds to Quick actions and turns into a tick, a second tap takes it out again; nothing opens', async () => {
+    const { f, el } = await render();
+    const pin = pins(el)[2];
+    expect(pin.getAttribute('aria-label')).toBe('Zoom in Quick actions');
+    expect(pin.getAttribute('aria-pressed')).toBe('false');
+    tap(pin); await settle(f);
+    expect(saved()).toEqual(['z']);
+    expect(pins(el)[2].getAttribute('aria-pressed')).toBe('true');
+    expect(pins(el)[1].getAttribute('aria-pressed')).toBe('false');
+    expect(TestBed.inject(QuickActions).icons()['z']).toBe('data:image/png;base64,AAA'); // Home shows it at once
+    keyClick(pins(el)[2]); await settle(f);
+    expect(saved()).toEqual([]);
+    expect(pins(el)[2].getAttribute('aria-pressed')).toBe('false');
     expect(calls('apps.open').length).toBe(0);
-    const sheet = el.querySelector('[role="dialog"]')!;
-    expect(sheet.getAttribute('aria-label')).toBe('Notepad');
-    ptr(tiles(el)[1], 'pointerup');
-    const add = () => [...el.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent!.includes('Add to Quick actions')) as HTMLButtonElement;
-    add().click(); f.detectChanges();
-    expect(session.notice()).toEqual({ text: 'Added to Quick actions.', bad: false });
-    expect(JSON.parse(localStorage.getItem('quick-actions-v1')!)).toEqual([{ id: 'n', name: 'Notepad' }]);
-    expect(el.querySelector('[role="dialog"]')).toBeNull();
-    ptr(tiles(el)[1], 'pointerdown');
-    await vi.advanceTimersByTimeAsync(500);
-    f.detectChanges();
-    add().click(); f.detectChanges();
-    expect(session.notice()).toEqual({ text: 'Already in Quick actions.', bad: true });
   });
 
   it('a full Quick actions says so', async () => {
     localStorage.setItem('quick-actions-v1', JSON.stringify(many(8)));
     const { f, el, session } = await render();
-    ptr(tiles(el)[0], 'pointerdown');
-    await vi.advanceTimersByTimeAsync(500);
-    f.detectChanges();
-    ([...el.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent!.includes('Add to')) as HTMLButtonElement).click();
+    tap(pins(el)[0]); await settle(f);
     expect(session.notice()).toEqual({ text: 'Quick actions holds 8. Remove one first.', bad: true });
+    expect(saved().length).toBe(8);
+    expect(pins(el)[0].getAttribute('aria-pressed')).toBe('false');
+  });
+
+  describe('adding to Quick actions (/apps?add=1)', () => {
+    it('says what it is for, and a tap, Enter or a screen-reader click on a row adds and never opens', async () => {
+      const { f, el } = await render('/apps?add=1');
+      expect(el.querySelector('h1')!.textContent!.trim()).toBe('Add to Quick actions');
+      expect(el.querySelector('app-page-head')).toBeNull();
+      tap(tiles(el)[0]); await settle(f);
+      keyClick(tiles(el)[1]); await settle(f);
+      expect(saved()).toEqual(['c', 'n']);
+      expect(tiles(el).map((t) => t.getAttribute('aria-pressed'))).toEqual(['true', 'true', 'false']);
+      expect(el.textContent).toContain('2 of 8 chosen');
+      tap(tiles(el)[0]); await settle(f);
+      expect(saved()).toEqual(['n']);
+      expect(calls('apps.open').length).toBe(0);
+    });
+
+    it('Enter in the field adds the first result; again, it says it is there and does not take it out', async () => {
+      const { f, el, session } = await render('/apps?add=1');
+      type(f, el, 'zo');
+      await enter(f, el);
+      expect(saved()).toEqual(['z']);
+      await enter(f, el);
+      expect(saved()).toEqual(['z']);
+      expect(session.notice()).toEqual({ text: 'Zoom is already in Quick actions.', bad: false });
+      expect(calls('apps.open').length).toBe(0);
+    });
+
+    it('a full Quick actions refuses a row tap and Enter too', async () => {
+      localStorage.setItem('quick-actions-v1', JSON.stringify(many(8)));
+      const { f, el, session } = await render('/apps?add=1');
+      tap(tiles(el)[0]); await settle(f);
+      expect(session.notice()).toEqual({ text: 'Quick actions holds 8. Remove one first.', bad: true });
+      session.say('');
+      type(f, el, 'zo'); await enter(f, el);
+      expect(session.notice()).toEqual({ text: 'Quick actions holds 8. Remove one first.', bad: true });
+      expect(saved().length).toBe(8);
+      expect(calls('apps.open').length).toBe(0);
+    });
+
+    it('Done goes Home, and the next normal visit opens programs again', async () => {
+      const { f, el } = await render('/apps?add=1');
+      ([...el.querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Done') as HTMLButtonElement).click();
+      await settle(f);
+      expect(TestBed.inject(Router).url).toBe('/home');
+      const page = await f.navigateByUrl('/apps', AppsPage).then(() => f.routeNativeElement as HTMLElement);
+      await settle(f);
+      expect(page.querySelector('app-page-head')).toBeTruthy();
+      tap(tiles(page)[0]); await settle(f);
+      expect(calls('apps.open').length).toBe(1);
+      expect(saved()).toEqual([]);
+    });
+
+    it('is only the address: going to /apps without leaving the page ends it, and only add=1 starts it', async () => {
+      const { f, el } = await render('/apps?add=1');
+      await TestBed.inject(Router).navigateByUrl('/apps'); await settle(f);
+      expect(el.querySelector('app-page-head')).toBeTruthy();
+      tap(tiles(el)[0]); await settle(f);
+      expect(calls('apps.open').length).toBe(1);
+      await TestBed.inject(Router).navigateByUrl('/apps?add=0'); await settle(f);
+      expect(el.querySelector('app-page-head')).toBeTruthy();
+    });
+  });
+
+  describe('search field', () => {
+    it('Enter opens the first result; with nothing typed or nothing found it does nothing', async () => {
+      const { f, el } = await render();
+      expect((await enter(f, el)).defaultPrevented).toBe(true); // or the page would reload
+      type(f, el, 'qqqq'); await enter(f, el);
+      expect(calls('apps.open').length).toBe(0);
+      expect(el.querySelector('[role="status"]')!.textContent).toContain('No app called “qqqq”');
+      type(f, el, 'o'); await enter(f, el);
+      expect(calls('apps.open')).toEqual([['apps.open', { appId: 'c' }, 20000]]); // calculator, Notepad, Zoom: all contain it
+    });
+
+    it('has a search icon, and a clear button only while there is text; clearing empties it and keeps the keyboard', async () => {
+      const { f, el } = await render();
+      expect(el.querySelector('.field svg')).toBeTruthy();
+      expect(el.querySelector('.clear')).toBeNull();
+      type(f, el, 'zoom');
+      const clear = el.querySelector('.clear') as HTMLButtonElement;
+      expect(clear.getAttribute('aria-label')).toBe('Clear search');
+      const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      clear.dispatchEvent(down);
+      expect(down.defaultPrevented).toBe(true); // the field never loses focus, so the keyboard stays
+      clear.click(); f.detectChanges();
+      expect(field(el).value).toBe('');
+      expect(document.activeElement).toBe(field(el));
+      expect(names(el).length).toBe(3);
+      expect(el.querySelector('.clear')).toBeNull();
+    });
+
+    it('marks the matched letters and never reads a name as HTML', async () => {
+      list = [{ id: 'x', name: '<img src=x onerror=alert(1)> Word' }, { id: 'v', name: 'Visual Studio Code' }];
+      const { f, el } = await render();
+      type(f, el, 'vsc');
+      expect([...el.querySelectorAll('.nm u')].map((u) => u.textContent)).toEqual(['V', 'S', 'C']);
+      expect(names(el)).toEqual(['Visual Studio Code']);
+      type(f, el, 'word');
+      expect(el.querySelector('.nm img')).toBeNull();
+      expect(names(el)).toEqual(['<img src=x onerror=alert(1)> Word']);
+      expect(el.querySelector('.nm u')!.textContent).toBe('Word');
+    });
+
+    it('keeps dark text on white in every theme and over a photo', async () => {
+      const { el } = await render();
+      const hex = (c: string) => '#' + c.match(/\d+/g)!.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('');
+      const all: (() => void)[] = [...(Object.keys(THEMES) as ThemeId[]).map((t) => () => applyTheme(t)), () => applyPhotoTheme({ mint: '#ffffff', sky: '#ffffff' }, 'sand')];
+      for (const apply of all) {
+        apply();
+        const c = getComputedStyle(field(el));
+        expect(hex(c.backgroundColor)).toBe('#ffffff');
+        expect(contrast(hex(c.color), '#ffffff')).toBeGreaterThan(12);
+        expect(hex(c.caretColor)).toBe(hex(c.color));
+        expect(c.fontSize).toBe('18px');
+      }
+    });
   });
 
   it('Refresh asks for a new scan', async () => {
@@ -165,10 +298,23 @@ describe('AppsPage', () => {
     expect(el.textContent).toContain("Couldn't read the program list");
   });
 
+  it('opened before the laptop answers, it waits and then fills in by itself; a reconnect does not read a list it already has', async () => {
+    state.set('connecting');
+    const { f, el } = await render();
+    expect(calls('apps.list').length).toBe(0);
+    expect(el.querySelector('app-skeleton')).toBeTruthy();
+    state.set('online'); await settle(f); await settle(f);
+    expect(names(el).length).toBe(3);
+    state.set('reconnecting'); await settle(f);
+    state.set('online'); await settle(f);
+    expect(calls('apps.list').length).toBe(1);
+  });
+
   it('a touch right after a scroll (stopping a fling) or one that moved the list does not open a program', async () => {
     const { el } = await render();
-    const area = el.querySelector('.scroll-area') as HTMLElement;
-    area.dispatchEvent(new Event('scroll'));
+    let y = 0;
+    vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => y);
+    window.dispatchEvent(new Event('scroll'));
     await vi.advanceTimersByTimeAsync(50);
     tap(tiles(el)[1]);
     await vi.advanceTimersByTimeAsync(0);
@@ -178,25 +324,18 @@ describe('AppsPage', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(calls('apps.open').length).toBe(1);
     ptr(tiles(el)[1], 'pointerdown');
-    area.scrollTop = 40; area.dispatchEvent(new Event('scroll'));
-    ptr(tiles(el)[1], 'pointerup');
+    y = 40; window.dispatchEvent(new Event('scroll'));
+    ptr(tiles(el)[1], 'pointerup'); ptr(tiles(el)[1], 'click', 1);
     await vi.advanceTimersByTimeAsync(0);
     expect(calls('apps.open').length).toBe(1);
   });
 
-  it('the Menu key or Shift+F10 on a focused tile opens the sheet without opening the program', async () => {
-    const { f, el } = await render();
-    tiles(el)[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }));
-    f.detectChanges();
-    expect(el.querySelector('[role="dialog"]')!.getAttribute('aria-label')).toBe('Notepad');
-    expect(calls('apps.open').length).toBe(0);
-    (el.querySelector('.backdrop') as HTMLElement).click();
-    f.detectChanges();
-    expect(el.querySelector('[role="dialog"]')).toBeNull();
-    const ev = new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true });
-    tiles(el)[0].dispatchEvent(ev);
-    f.detectChanges();
-    expect(ev.defaultPrevented).toBe(true);
-    expect(el.querySelector('[role="dialog"]')!.getAttribute('aria-label')).toBe('calculator');
+  it('a stopped fling does not swallow a later screen-reader click', async () => {
+    const { el } = await render();
+    window.dispatchEvent(new Event('scroll'));
+    ptr(tiles(el)[1], 'pointerdown');
+    keyClick(tiles(el)[1]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('apps.open').length).toBe(1);
   });
 });

@@ -68,11 +68,19 @@ export class QuickActions {
     return 'ok';
   }
 
-  remove(id: string): void { this.set(this._items().filter((a) => a.id !== id)); }
+  remove(id: string): void {
+    this.set(this._items().filter((a) => a.id !== id));
+    const { [id]: _, ...rest } = this._icons();
+    this.saveIcons(rest);
+  }
+
   move(from: number, to: number): void { this.set(moveItem(this._items(), from, to)); }
 
   setIcons(map: Record<string, string | null>): void {
-    const next = { ...this._icons(), ...map };
+    this.saveIcons({ ...this._icons(), ...map });
+  }
+
+  private saveIcons(next: Record<string, string | null>): void {
     this._icons.set(next);
     try { localStorage.setItem(ICONS_KEY, JSON.stringify(next)); } catch { /* storage full: icons just aren't remembered */ }
   }

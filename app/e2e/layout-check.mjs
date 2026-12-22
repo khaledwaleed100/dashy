@@ -746,6 +746,61 @@ async function checkFiles(browser, base, pairing, fail) {
   } finally { await context.close(); }
 }
 
+// Apps with a real finger: adding to Quick actions never opens anything, a normal visit does, and the search field can be read and stays put.
+async function checkApps(browser, base, pairing, fail) {
+  const route = 'apps';
+  const { context, page, wire } = await wiredPhone(browser, base, pairing, 'apps?add=1');
+  wire.error = (m) => fail(route, 'apps-e2e', m);
+  try {
+    const cdp = await context.newCDPSession(page);
+    const opened = () => wire.sent.filter((m) => m.cmd === 'apps.open').map((m) => m.args.appId);
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('quick-actions-v1') ?? '[]').map((a) => a.name));
+    const fingerTap = async (loc) => { const b = await loc.boundingBox(); await touch(cdp, 'touchStart', [{ id: 1, x: b.x + b.width / 2, y: b.y + b.height / 2 }]); await sleep(50); await touch(cdp, 'touchEnd', []); await sleep(400); };
+    const row = (name) => page.locator('.app').filter({ hasText: name });
+    const field = page.getByRole('searchbox', { name: 'Search your apps' });
+
+    await page.getByRole('heading', { name: 'Add to Quick actions' }).waitFor({ timeout: 5000 });
+    await checkRoute(page, route, fail, 'apps-add');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page, 300);
+    await fingerTap(row('Calculator'));
+    if ((await saved()).join() !== 'Calculator') fail(route, 'add-tap', `one tap on Calculator saved ${JSON.stringify(await saved())}`);
+    await field.fill('exel');
+    await field.press('Enter');
+    await row('Discord').waitFor({ state: 'detached', timeout: 3000 }).catch(() => fail(route, 'search', '"exel" still lists Discord'));
+    if ((await saved()).join() !== 'Calculator,Excel') fail(route, 'add-enter', `Enter on "exel" left ${JSON.stringify(await saved())}`);
+    await page.getByRole('button', { name: 'Clear search' }).tap();
+    if (!(await field.evaluate((el) => el === document.activeElement && el.value === ''))) fail(route, 'clear', 'Clear did not empty the field and keep it active');
+    await row('Discord').focus();
+    await page.keyboard.press('Enter');
+    await sleep(300);
+    if (!(await saved()).includes('Discord')) fail(route, 'add-key', 'Enter on a row did not add it');
+    if (opened().length) fail(route, 'add-opens', `adding opened ${JSON.stringify(opened())} on the laptop`);
+    await fingerTap(page.getByRole('button', { name: 'Done', exact: true }));
+    await page.locator('app-home-page').waitFor({ timeout: 5000 }).catch(() => fail(route, 'done', 'Done did not go Home'));
+
+    await page.evaluate(() => { location.hash = '#/apps'; });
+    await row('Notepad').waitFor({ timeout: 5000 });
+    await settle(page, 400);
+    const look = await field.evaluate((el) => { const c = getComputedStyle(el); return { w: el.getBoundingClientRect().width, color: c.webkitTextFillColor, bg: c.backgroundColor, size: c.fontSize }; });
+    if (look.w < 300) fail(route, 'field-width', `the search field is only ${look.w.toFixed(1)} px wide`);
+    if (look.color !== 'rgb(22, 32, 43)' || look.bg !== 'rgb(255, 255, 255)' || look.size !== '18px') fail(route, 'field-look', JSON.stringify(look));
+    await fingerTap(row('Chrome'));
+    if (opened().join() !== 'fake.chrome') fail(route, 'open-tap', `one tap on Chrome opened ${JSON.stringify(opened())}`);
+    // a finger scrolls the page (no list inside a list); the field stays at the top and on top
+    await dragTouch(cdp, { x: 150, y: 560 }, { x: 150, y: 160 }, 10, 16);
+    await touch(cdp, 'touchEnd', []);
+    await sleep(900);
+    const at = await field.evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, y: scrollY, hit: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el }; });
+    if (at.y < 100) fail(route, 'touch-scroll', `a finger swipe over the list moved the page only ${at.y} px`);
+    if (at.top < INSET_TOP || at.top > INSET_TOP + 24 || !at.hit) fail(route, 'sticky-field', `after scrolling ${at.y} px the field is at ${at.top.toFixed(1)} px${at.hit ? '' : ' and covered'}`);
+    if (opened().length !== 1) fail(route, 'scroll-opens', `a swipe opened ${JSON.stringify(opened().slice(1))}`);
+    await page.screenshot({ path: join(SHOTS, 'apps-scrolled.png') });
+  } catch (e) {
+    fail(route, 'apps-e2e', `error: ${e.message}`);
+  } finally { await context.close(); }
+}
+
 async function checkScreen(browser, base, pairing, fail) {
   const route = 'screen';
   const { context, page, wire } = await wiredPhone(browser, base, pairing, route);
@@ -951,8 +1006,9 @@ async function main() {
       if (route === 'settings') await checkSheet(page, route, fail);
       await page.close();
     }
-    for (const route of ['home', 'files', 'screen']) await checkTouchScroll(browser, base, pairing, fail, route);
+    for (const route of ['home', 'files', 'screen', 'apps']) await checkTouchScroll(browser, base, pairing, fail, route);
     await checkFiles(browser, base, pairing, fail);
+    await checkApps(browser, base, pairing, fail);
     await checkScreen(browser, base, pairing, fail);
     await checkTouchInput(browser, base, pairing, fail);
     if (agent.exitCode !== null) throw new Error(`the agent stopped during the run:\n${agentLog()}`);

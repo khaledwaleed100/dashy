@@ -51,6 +51,15 @@ describe('quick actions', () => {
     expect(JSON.parse(localStorage.getItem('quick-icons-v1')!)).toEqual({ a: 'data:x', b: null });
   });
 
+  it('removing a program forgets its icon, so trying many programs cannot fill the phone\'s storage', () => {
+    const s = TestBed.inject(QuickActions);
+    s.add(q(1)); s.add(q(2));
+    s.setIcons({ id1: 'data:x', id2: 'data:y' });
+    s.remove('id1');
+    expect(s.icons()).toEqual({ id2: 'data:y' });
+    expect(JSON.parse(localStorage.getItem('quick-icons-v1')!)).toEqual({ id2: 'data:y' });
+  });
+
   it('batches splits into groups of at most 24', () => {
     const items = Array.from({ length: 50 }, (_, i) => i);
     expect(batches(items, 24).map((b) => b.length)).toEqual([24, 24, 2]);

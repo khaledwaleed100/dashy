@@ -302,6 +302,52 @@ describe('Connection', () => {
         c.disconnect();
       });
     });
+    describe('dead link with ordinary commands in flight', () => {
+      const silent = (stale = 8000) => {
+        FakeSocket.all = [];
+        const c = new Connection((u) => new FakeSocket(u) as unknown as WebSocket, () => 60_000, 6000, stale);
+        c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+        return c;
+      };
+      for (const every of [2000, 3000, 5000]) for (const offset of [0, 700, 1900]) {
+        it(`a poll/tap every ${every} ms (start offset ${offset}) cannot keep a silent link alive`, () => {
+          vi.useFakeTimers();
+          const c = silent();
+          vi.advanceTimersByTime(offset);
+          let dropped = -1;
+          for (let t = 0; t < 40_000 && dropped < 0; t += every) {
+            if (c.state() === 'online') c.send('tasks.list').catch(() => undefined);
+            vi.advanceTimersByTime(every);
+            if (c.state() !== 'online') dropped = t + every + offset;
+          }
+          expect(dropped).toBeGreaterThan(0);
+          expect(dropped).toBeLessThanOrEqual(8000 + 1000 + every + offset); // the 8 s rule (+ one watchdog tick) still fires
+          c.disconnect();
+        });
+      }
+      it('two uploads on a silent link end up waiting, not failed', async () => {
+        vi.useFakeTimers();
+        const c = silent();
+        const { createUploader } = await import('./transfer-engine');
+        const sender = { send: (cmd: string, a?: Record<string, unknown>, t?: number) => c.send(cmd, a, t), online: () => c.state() === 'online', whenOnline: () => new Promise<void>(() => undefined) };
+        const up = createUploader({ sender, read: async (_f, a, b) => new Uint8Array(b - a), onChange: () => undefined });
+        up.add([{ name: 'a', size: 600_000 } as File, { name: 'b', size: 600_000 } as File]);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(c.state()).not.toBe('online');
+        expect(up.list().map((u) => u.state)).toEqual(['waiting', 'waiting']);
+        up.stopAll(); c.disconnect();
+      });
+      it('a 30 s command holds a silent link until its own deadline, then it drops', () => {
+        vi.useFakeTimers();
+        const c = silent();
+        c.send('clip.get', {}, 30_000).catch(() => undefined);
+        vi.advanceTimersByTime(29_000);
+        expect(c.state()).toBe('online');
+        vi.advanceTimersByTime(2500);
+        expect(c.state()).toBe('reconnecting');
+        c.disconnect();
+      });
+    });
     it('retryNow reconnects immediately instead of waiting out the backoff', () => {
       vi.useFakeTimers();
       FakeSocket.all = [];

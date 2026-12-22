@@ -42,7 +42,7 @@ export class Connection {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('The laptop took too long to respond.')); }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer, deadline: Date.now() + timeoutMs });
+      this.pending.set(id, { resolve, reject, timer, deadline: timeoutMs > this.staleMs ? Date.now() + timeoutMs : 0 });
       ws.send(JSON.stringify({ type: 'cmd', id, cmd, args }));
     });
   }
@@ -58,7 +58,8 @@ export class Connection {
   }
 
   // A big reply (a clipboard picture, a screen capture) arrives as one message and is queued behind it: while a command
-  // is still within its own timeout, silence is expected. Ordinary 6 s commands never extend the 8 s rule.
+  // whose OWN timeout is longer than staleMs is still within that timeout, silence is expected. Commands with an
+  // ordinary timeout (<= staleMs) store no deadline, so they never hold a dead link open.
   private latestDeadline(): number {
     let d = 0;
     for (const p of this.pending.values()) if (p.deadline > d) d = p.deadline;

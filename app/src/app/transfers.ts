@@ -57,7 +57,11 @@ export class Transfers implements OnDestroy {
       untracked(() => {
         const prev = this.lastPairing;
         this.lastPairing = id;
-        if (prev && id && id !== prev) { this.stopAll(); this.session.say(MSG.stopped, true); }
+        if (prev && id && id !== prev) {
+          const active = this.uploads().length > 0 || this.downloads().length > 0;
+          this.stopAll();
+          if (active) this.session.say(MSG.stopped, true);
+        }
       });
     });
     effect(() => {

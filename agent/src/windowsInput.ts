@@ -2,6 +2,7 @@ import type { InputSink } from './input.ts';
 import type { Worker } from './worker.ts';
 
 type Timers = { setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void; now?: () => number };
+type Motion = { kind: 'm' | 's'; c: Worker; dx: number; dy: number };
 const QUIET_MS = 8;
 
 // The Windows input sink: one lazily started, input-only helper (its own process, never the shared one).
@@ -34,9 +35,13 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owes
   let flushT: unknown = null, idleT: unknown = null;
   let mx = 0, my = 0, sx = 0, sy = 0;
   let last = -Infinity; // when input was last written, or queued behind the gate
-  // Writes and calls still waiting for a release. The gate is cleared a moment before they go on; until they have,
-  // a new one goes behind them (a move is written at once now, so it could otherwise overtake a waiting click).
+  // Writes and calls still waiting for a release. The gate is cleared a few microtasks before they go on; a write or call made in
+  // between waits too, so after a release that succeeded it goes behind them. After a FAILED release it starts the next release and
+  // may then go ahead of older ones, which start waiting for that release a moment later.
   let waiting = 0;
+  // The movement that is the newest thing waiting, if it is: more of the same kind is added to it, so a slow release does not end in
+  // a burst of thousands of lines. Anything else that starts waiting ends it, so nothing changes places.
+  let tail: Motion | null = null;
   const held = { left: false, right: false }; // mouse buttons believed down; the helper is not closed while one is
   const anyHeld = () => held.left || held.right;
   const RESTARTING = 'The laptop input is restarting — try again.';
@@ -75,18 +80,31 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owes
   };
   // Usable only if still the current helper, alive, and nothing is owed.
   const usable = (c: Worker): boolean => { if (w !== c) return false; noteDeath(); return !owesRelease && (!started || c.alive()); }; // before its first write a helper is not running yet
-  const write = (put: (c: Worker) => void) => {
+  const write = (put: (c: Worker) => void, e: Motion | null = null) => {
     const c = touch();
     last = now();
     const send = () => { put(c); started = true; last = now(); };
-    if (gate || waiting > 0) void (async () => { waiting++; do await gate; while (gate); waiting--; if (usable(c)) send(); })(); else send();
+    if (!gate && waiting === 0) { send(); return; }
+    tail = e; waiting++;
+    void (async () => {
+      do await gate; while (gate);
+      waiting--;
+      if (e && tail === e) tail = null; // written or dropped now: nothing may be added to it any more
+      if ((!e || e.dx !== 0 || e.dy !== 0) && usable(c)) send();
+    })();
+  };
+  const motion = (kind: Motion['kind'], dx: number, dy: number) => {
+    if (dx === 0 && dy === 0) return;
+    const c = touch();
+    if (tail && tail.kind === kind && tail.c === c) { tail.dx += dx; tail.dy += dy; last = now(); return; }
+    const e: Motion = { kind, c, dx, dy };
+    write((to) => to.line(`${kind} ${e.dx} ${e.dy}`), e);
   };
   const flush = () => {
     if (flushT !== null) { clearTimer(flushT); flushT = null; }
     const [dx, dy, ex, ey] = [mx, my, sx, sy];
     mx = my = sx = sy = 0;
-    if (dx !== 0 || dy !== 0) write((c) => c.line(`m ${dx} ${dy}`));
-    if (ex !== 0 || ey !== 0) write((c) => c.line(`s ${ex} ${ey}`));
+    motion('m', dx, dy); motion('s', ex, ey);
   };
   // Compares the time itself as well: Windows timers can be several ms late, and an overdue movement goes out with the next move.
   const moved = () => {
@@ -96,7 +114,7 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owes
   const call = async (op: string, extra: Record<string, unknown>): Promise<void> => {
     flush();
     const c = touch();
-    if (gate || waiting > 0) { waiting++; do await gate; while (gate); waiting--; }
+    if (gate || waiting > 0) { tail = null; waiting++; do await gate; while (gate); waiting--; }
     if (!usable(c)) throw new Error(RESTARTING); // never typed into a helper that has not been released, never retried
     started = true; last = now();
     await callOn(c, op, extra);
@@ -113,14 +131,14 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owes
     // Stops the helper and every timer (agent shutdown, tests). Pending movement is dropped.
     close() {
       for (const h of [flushT, idleT]) if (h !== null) clearTimer(h);
-      flushT = idleT = null; mx = my = sx = sy = 0; gate = null;
+      flushT = idleT = null; mx = my = sx = sy = 0; gate = null; tail = null;
       const c = w; w = null; started = false; c?.close();
     },
     key: (key, mods) => call('key', { key, mods }),
     text: (text) => call('text', { text }),
     async releaseAll() {
       if (flushT !== null) { clearTimer(flushT); flushT = null; }
-      mx = my = sx = sy = 0; // movement that was never written is dropped
+      mx = my = sx = sy = 0; tail = null; // movement that was never written is dropped; later movement is not added to a line that was waiting before this release
       noteDeath();
       if (!w && !anyHeld() && !owesRelease) return; // no helper, nothing held, nothing owed
       const had = gate !== null;

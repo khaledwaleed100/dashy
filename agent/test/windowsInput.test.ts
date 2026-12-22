@@ -130,7 +130,63 @@ test('a move at once after a quiet helper died: release first, then the move, th
   s.move(1, 0); s.button('left', true); s.button('left', false);
   assert.deepEqual(f.log.map((l) => l[2]), [undefined, 'release'], 'nothing before the release has succeeded');
   await flushPromises();
-  assert.deepEqual(f.log.slice(2).map((l) => [l[2], l[3]]), [['move', { dx: 4, dy: 4 }], ['move', { dx: 1, dy: 0 }], ['btn', { b: 'left', down: true }], ['btn', { b: 'left', down: false }]]);
+  assert.deepEqual(f.log.slice(2).map((l) => [l[2], l[3]]), [['move', { dx: 5, dy: 4 }], ['btn', { b: 'left', down: true }], ['btn', { b: 'left', down: false }]]);
+});
+
+test('movement during a slow release is summed into the last waiting line of its kind, never across another operation; order and totals are kept', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  await s.key('a', []); f.log.length = 0;
+  let open!: () => void; f.made[0].hold = new Promise<void>((r) => { open = r; });
+  const rel = s.releaseAll(); await flushPromises(); // the release is running now
+  const many = (fn: () => void) => { for (let i = 0; i < 1000; i++) { fn(); c.advance(8); } };
+  many(() => s.move(1, -1));
+  s.button('left', true);
+  many(() => s.move(2, 0));
+  const k = s.key('b', []);
+  many(() => s.move(3, 0));
+  many(() => s.scroll(0, 1));
+  many(() => s.move(0, 4));
+  s.button('left', false);
+  s.move(5, 5); c.advance(8); s.move(-5, -5); c.advance(8); // cancels out: nothing to write
+  open(); await rel; await k; await flushPromises();
+  assert.deepEqual(f.log.map((l) => [l[2], l[3]]), [
+    ['release', undefined], ['move', { dx: 1000, dy: -1000 }], ['btn', { b: 'left', down: true }], ['move', { dx: 2000, dy: 0 }], ['key', { key: 'b', mods: [] }],
+    ['move', { dx: 3000, dy: 0 }], ['scroll', { dx: 0, dy: 1000 }], ['move', { dx: 0, dy: 4000 }], ['btn', { b: 'left', down: false }],
+  ]);
+  c.advance(8); s.move(7, 7);
+  assert.equal(f.raw.at(-1), 'm 7 7', 'after the gate a move is written at once again');
+});
+
+test('movement waiting for a helper that was replaced is not added to the movement for the new one', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  await s.key('a', []); f.made[0].dead = true; c.advance(50);
+  let open!: () => void; f.made[0].hold = new Promise<void>((r) => { open = r; });
+  s.move(100, 100); // waits behind the release of the first helper
+  s.close();
+  c.advance(50); s.move(1, 2);
+  open(); await flushPromises();
+  assert.deepEqual(f.raw, ['m 1 2']);
+});
+
+test('movement dropped with a failed release takes nothing later with it', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  await s.key('a', []); c.advance(50); f.made[0].dead = true; f.made[0].failRelease = 1;
+  s.move(100, 100); await flushPromises(); // its release fails: dropped, as before
+  c.advance(50); s.move(1, 2); c.advance(8); s.move(3, 3); await flushPromises();
+  assert.deepEqual(f.raw, ['m 4 5']);
+});
+
+test('a first move followed by releaseAll: one helper, one release, and later movement dropped', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  s.move(1, 1); s.move(2, 2);
+  await s.releaseAll();
+  c.advance(100);
+  assert.equal(f.count(), 1);
+  assert.deepEqual(f.log, [[1, 'fire', 'move', { dx: 1, dy: 1 }], [1, 'call', 'release', undefined]]);
 });
 
 test('a move made the moment a release finishes does not overtake a click and a key that waited for it', async () => {

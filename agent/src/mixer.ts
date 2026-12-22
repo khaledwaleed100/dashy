@@ -33,7 +33,7 @@ export function createMixer(o: { source: MixerSource }): MixerHub {
 // In-memory stand-in for development and non-Windows machines.
 export function fakeMixerSource(): MixerSource {
   const rows: MixerApp[] = [
-    { app: 'chrome', name: 'Chrome', volume: 80, muted: false, active: true },
+    { app: 'chrome', name: 'Google Chrome Canary (Developer Preview Build)', volume: 80, muted: false, active: true },
     { app: 'spotify', name: 'Spotify', volume: 55, muted: false, active: true },
     { app: 'discord', name: 'Discord', volume: 100, muted: false, active: false },
   ];

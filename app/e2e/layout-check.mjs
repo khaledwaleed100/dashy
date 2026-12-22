@@ -36,6 +36,24 @@ function loadPlaywright() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Round B: the agent's FAKE mode answers mixer.list (Chrome with a long name, Spotify, an inactive Discord), mixer.set/mute,
+// power.get (mode 'balanced') and power.keepAwake/power.mode. It starts with Keep awake off, so switch it on (1 hour) from a side
+// connection: the Controls page then renders the "until" line and the length chips too.
+async function primeAgent(port, token) {
+  const WebSocket = createRequire(join(AGENT, 'package.json'))('ws');
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
+  ws.send(JSON.stringify({ type: 'hello', token }));
+  const reply = new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error('power.keepAwake got no reply')), 8000);
+    ws.on('message', (d) => { const m = JSON.parse(String(d)); if (m.type === 'result' && m.id === 1) { clearTimeout(t); res(m); } });
+  });
+  ws.send(JSON.stringify({ type: 'cmd', id: 1, cmd: 'power.keepAwake', args: { on: true, minutes: 60, screen: false } }));
+  const m = await reply;
+  ws.close();
+  if (!m.ok) throw new Error(`power.keepAwake failed: ${m.error}`);
+}
+
 // ---------- fake agent ----------
 // The agent refuses to start without a LAN address (it puts one in the pairing QR). A sandbox or CI box may have
 // none (only a public or test address), so when there isn't a private one, hand it a stand-in; the check connects over 127.0.0.1 either way.
@@ -337,6 +355,7 @@ async function main() {
   try {
     const { token, port } = await readConfig();
     await waitForPort(port);
+    await primeAgent(port, token);
     server = await serve();
     const base = `http://127.0.0.1:${server.address().port}/`;
     const pairing = JSON.stringify({ url: `ws://127.0.0.1:${port}`, token });

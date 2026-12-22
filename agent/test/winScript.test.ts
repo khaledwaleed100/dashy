@@ -73,3 +73,21 @@ test('worker script has a focus op that restores a minimised window, taps Alt an
   assert.match(b, /try \{[\s\S]*\} catch \{ \$data = \$false \}/);
   assert.match(b, /\$data = \[bool\]\[Win\]::SetForegroundWindow\(\$h\)/);
 });
+
+test('worker script has the Core Audio session interfaces, the mixer ops, and leaves Vol and the master ops alone', () => {
+  for (const g of ['77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F', 'E2F5BB11-0570-40CA-ACDD-3AA01277DEE8', 'F4B1A599-7266-4319-A8CA-E70ACB11E8CD', 'BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D', '87CE5498-68D6-44E5-9215-6DA47EF883D8']) assert.ok(WORKER_PS1.includes(g), g);
+  for (const op of ["'mixerList'", "'mixerSet'", "'mixerMute'"]) assert.ok(WORKER_PS1.includes(op), op);
+  assert.ok(WORKER_PS1.includes('IsSystemSoundsSession'));
+  assert.ok(WORKER_PS1.includes('public static class Vol {') && WORKER_PS1.includes('GetMasterVolumeLevelScalar(out l)'));
+  assert.ok(WORKER_PS1.includes("'volume'     { [Vol]::Set([float]($r.level / 100.0)) }"));
+  assert.ok(WORKER_PS1.includes("'mute'       { $m = -not [Vol]::GetMute(); [Vol]::SetMute($m); $data = $m }"));
+});
+
+test('mixer ops: a program with many sessions is handled as one (all muted -> unmute, else mute all; set reaches every session)', () => {
+  assert.match(block('mixerMute'), /\[Mix\]::Mute\(/);
+  assert.match(block('mixerSet'), /\[Mix\]::Set\(/);
+  assert.match(block('mixerList'), /catch \{ \$data = \$null \}/);
+  const cs = WORKER_PS1.slice(WORKER_PS1.indexOf('public static class Mix'));
+  assert.match(cs, /allMuted/);
+  assert.match(cs, /Math\.Max/);
+});

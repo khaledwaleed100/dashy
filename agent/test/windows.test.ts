@@ -15,3 +15,15 @@ test('importPicture: WebP stays "not supported"; a helper failure becomes a plai
   assert.equal(ok.preview, 'data:image/png;base64,PREVIEW');
   await (await import('node:fs/promises')).rm(ok.file, { force: true });
 });
+
+import { normaliseMixer } from '../src/windows.ts';
+
+test('normaliseMixer: a bare object becomes a list, empty stays empty, null stays null', () => {
+  const r = { app: 'chrome', name: 'Chrome', volume: 40, muted: false, active: true };
+  assert.deepEqual(normaliseMixer(r), [r]);
+  assert.deepEqual(normaliseMixer([r, r]), [r, r]);
+  assert.deepEqual(normaliseMixer([]), []);
+  assert.deepEqual(normaliseMixer(''), []);
+  assert.equal(normaliseMixer(null), null);
+  assert.equal(normaliseMixer(undefined), null);
+});

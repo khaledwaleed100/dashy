@@ -13,6 +13,8 @@ import { createWorker, type Worker } from './worker.ts';
 import { WORKER_PS1 } from './winScript.ts';
 import si from 'systeminformation';
 import type { TaskSource } from './tasks.ts';
+import type { MixerSource } from './mixer.ts';
+import type { MixerApp } from './protocol.ts';
 import { windowsTaskSource } from './windowsTasks.ts';
 
 // Where clipboard pictures live; the helper uses the same folder (%TEMP%\dashy-clips).
@@ -41,7 +43,14 @@ export async function importPicture(w: Pick<Worker, 'call'>, dataUrl: string): P
   }
 }
 
-export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource } {
+// PowerShell turns a one-item list into a bare object and an empty one into nothing; null (API could not start) stays null.
+export function normaliseMixer(r: unknown): MixerApp[] | null {
+  if (r === null || r === undefined) return null;
+  if (Array.isArray(r)) return r as MixerApp[];
+  return typeof r === 'object' ? [r as MixerApp] : [];
+}
+
+export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource } {
   const w = createWindowsWorker();
   return {
     // Reading is systeminformation (no helper work); ending is process.kill; only bringing to front uses the helper.
@@ -49,6 +58,11 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
       processes: async () => (await si.processes()).list,
       focus: async (pids) => (await w.call('focus', undefined, { pids })) === true,
     }),
+    mixer: {
+      list: async () => normaliseMixer(await w.call('mixerList')),
+      set: async (app, level) => (await w.call('mixerSet', level, { app })) === true,
+      mute: async (app) => { const r = await w.call('mixerMute', undefined, { app }); return typeof r === 'boolean' ? r : null; },
+    },
     controls: {
       get: () => w.call('get'),
       setVolume: (l) => w.call('volume', l).then(() => {}),

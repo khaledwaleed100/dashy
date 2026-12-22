@@ -20,6 +20,7 @@ import { fakeYouTube } from './fakeYouTube.ts';
 import { createYouTube } from './youtube.ts';
 import { createTasks, fakeTaskSource } from './tasks.ts';
 import { createApps, fakeAppSource } from './apps.ts';
+import { createMixer, fakeMixerSource } from './mixer.ts';
 import { windowsAppSource } from './windowsApps.ts';
 import type { ServerMsg } from './protocol.ts';
 
@@ -53,6 +54,7 @@ const fake = createFakeMedia();
 const fakeClip = createFakeClipboard();
 const tasks = createTasks({ source: win ? win.tasks : fakeTaskSource() });
 const apps = createApps({ source: win ? windowsAppSource() : fakeAppSource() });
+const mixer = createMixer({ source: win ? win.mixer : fakeMixerSource() });
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
 server = await startServer({
   port, token, info,
@@ -64,6 +66,7 @@ server = await startServer({
     clipboard,
     tasks,
     apps,
+    mixer,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async (t) => fakeLyrics(t),

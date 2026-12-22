@@ -39,6 +39,111 @@ public static class Vol {
   public static bool GetMute() { bool m; Ep().GetMute(out m); return m; }
   public static void SetMute(bool m) { Ep().SetMute(m, Guid.Empty); }
 }
+// Sound by app (per-program volume). Vtable order follows audioclient / audiopolicy.h; every slot before the methods we call is a placeholder.
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceAS { [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+// IAudioSessionManager2 : IAudioSessionManager { GetAudioSessionControl, GetSimpleAudioVolume } then GetSessionEnumerator.
+[Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionManager2 {
+  [PreserveSig] int _0(); [PreserveSig] int _1();
+  [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator e);
+}
+[Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionEnumerator {
+  [PreserveSig] int GetCount(out int n);
+  [PreserveSig] int GetSession(int i, out IAudioSessionControl c);
+}
+// IAudioSessionControl: GetState, GetDisplayName, SetDisplayName, GetIconPath, SetIconPath, GetGroupingParam, SetGroupingParam, Register/UnregisterAudioSessionNotification.
+[Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionControl {
+  [PreserveSig] int GetState(out int state);
+  [PreserveSig] int _1(); [PreserveSig] int _2(); [PreserveSig] int _3(); [PreserveSig] int _4(); [PreserveSig] int _5(); [PreserveSig] int _6(); [PreserveSig] int _7(); [PreserveSig] int _8();
+}
+// IAudioSessionControl2 : IAudioSessionControl (9 methods), then GetSessionIdentifier, GetSessionInstanceIdentifier, GetProcessId, IsSystemSoundsSession, SetDuckingPreference.
+[Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionControl2 {
+  [PreserveSig] int _0(); [PreserveSig] int _1(); [PreserveSig] int _2(); [PreserveSig] int _3(); [PreserveSig] int _4(); [PreserveSig] int _5(); [PreserveSig] int _6(); [PreserveSig] int _7(); [PreserveSig] int _8();
+  [PreserveSig] int _9(); [PreserveSig] int _10();
+  [PreserveSig] int GetProcessId(out uint pid);
+  [PreserveSig] int IsSystemSoundsSession(); // S_OK (0) = this is the system-sounds session
+}
+[Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface ISimpleAudioVolume {
+  [PreserveSig] int SetMasterVolume(float level, ref Guid ctx);
+  [PreserveSig] int GetMasterVolume(out float level);
+  [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+  [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+}
+public class MixApp { public string Key; public string Name; public float Volume; public bool Muted; public bool Active; }
+public static class Mix {
+  class Sess { public string Key; public string Name; public int State; public ISimpleAudioVolume Svc; }
+  static IAudioSessionManager2 Mgr() {
+    var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+    IMMDevice dev; en.GetDefaultAudioEndpoint(0, 1, out dev);
+    var d2 = (IMMDeviceAS)(object)dev;
+    Guid iid = typeof(IAudioSessionManager2).GUID; object o;
+    Marshal.ThrowExceptionForHR(d2.Activate(ref iid, 23, IntPtr.Zero, out o));
+    return (IAudioSessionManager2)o;
+  }
+  // Program key = lowercase process name of the session's pid; the system-sounds session and sessions of finished processes are left out.
+  static System.Collections.Generic.List<Sess> All() {
+    IAudioSessionEnumerator e; Marshal.ThrowExceptionForHR(Mgr().GetSessionEnumerator(out e));
+    int n; Marshal.ThrowExceptionForHR(e.GetCount(out n));
+    var names = new System.Collections.Generic.Dictionary<int, string[]>();
+    var list = new System.Collections.Generic.List<Sess>();
+    for (int i = 0; i < n; i++) {
+      try {
+        IAudioSessionControl c; if (e.GetSession(i, out c) != 0 || c == null) continue;
+        var c2 = (IAudioSessionControl2)c;
+        if (c2.IsSystemSoundsSession() == 0) continue;
+        uint pid; if (c2.GetProcessId(out pid) != 0 || pid == 0) continue;
+        if (!names.ContainsKey((int)pid)) {
+          string[] nm = null;
+          try {
+            var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            string disp = p.ProcessName;
+            try { string d = p.MainModule.FileVersionInfo.FileDescription; if (!string.IsNullOrWhiteSpace(d)) disp = d.Trim(); } catch { }
+            nm = new string[] { p.ProcessName.ToLowerInvariant(), disp };
+          } catch { }
+          names[(int)pid] = nm;
+        }
+        var info = names[(int)pid]; if (info == null) continue;
+        int st; c.GetState(out st);
+        list.Add(new Sess { Key = info[0], Name = info[1], State = st, Svc = (ISimpleAudioVolume)c });
+      } catch { }
+    }
+    return list;
+  }
+  // One row per program: highest session volume, muted only when every session is muted, active when any session is playing (state 1).
+  public static MixApp[] List() {
+    var rows = new System.Collections.Generic.Dictionary<string, MixApp>(); var allMuted = new System.Collections.Generic.Dictionary<string, bool>();
+    foreach (var s in All()) {
+      float v = 0; bool m = false; s.Svc.GetMasterVolume(out v); s.Svc.GetMute(out m);
+      MixApp a;
+      if (!rows.TryGetValue(s.Key, out a)) { a = new MixApp { Key = s.Key, Name = s.Name, Volume = v, Active = s.State == 1 }; rows[s.Key] = a; allMuted[s.Key] = m; }
+      else { a.Volume = Math.Max(a.Volume, v); a.Active = a.Active || s.State == 1; allMuted[s.Key] = allMuted[s.Key] && m; }
+    }
+    var res = new System.Collections.Generic.List<MixApp>();
+    foreach (var kv in rows) { kv.Value.Muted = allMuted[kv.Key]; res.Add(kv.Value); }
+    return res.ToArray();
+  }
+  public static bool Set(string key, float level) {
+    bool found = false; Guid g = Guid.Empty;
+    foreach (var s in All()) { if (s.Key == key) { s.Svc.SetMasterVolume(level, ref g); found = true; } }
+    return found;
+  }
+  // Unmute every session when all are muted, otherwise mute every session. Returns the new state, null when no session of that program exists.
+  public static bool? Mute(string key) {
+    var mine = new System.Collections.Generic.List<Sess>();
+    foreach (var s in All()) { if (s.Key == key) mine.Add(s); }
+    if (mine.Count == 0) return null;
+    bool allMuted = true; Guid g = Guid.Empty;
+    foreach (var s in mine) { bool m; s.Svc.GetMute(out m); if (!m) allMuted = false; }
+    bool now = !allMuted;
+    foreach (var s in mine) s.Svc.SetMute(now, ref g);
+    return now;
+  }
+}
 public static class Keys {
   [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
@@ -141,6 +246,16 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'get'        { $data = @{ volume = [int][math]::Round([Vol]::Get() * 100); muted = [Vol]::GetMute(); brightness = (Get-Bright) } }
       'volume'     { [Vol]::Set([float]($r.level / 100.0)) }
       'mute'       { $m = -not [Vol]::GetMute(); [Vol]::SetMute($m); $data = $m }
+      'mixerList'  {
+        # $null (not an empty list) when the audio API could not start, so the phone can hide the card
+        try {
+          $rows = @()
+          foreach ($a in [Mix]::List()) { $rows += @{ app = [string]$a.Key; name = [string]$a.Name; volume = [int][math]::Round($a.Volume * 100); muted = [bool]$a.Muted; active = [bool]$a.Active } }
+          $data = $rows
+        } catch { $data = $null }
+      }
+      'mixerSet'   { try { $data = [bool][Mix]::Set([string]$r.app, [float]($r.level / 100.0)) } catch { $data = $false } }
+      'mixerMute'  { try { $data = [Mix]::Mute([string]$r.app) } catch { $data = $null } }
       'brightness' { Set-Bright $r.level }
       'playPause'  { [Keys]::Tap(0xB3) }
       'next'       { [Keys]::Tap(0xB0) }

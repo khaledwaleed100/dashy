@@ -2,6 +2,7 @@ import type { Cmd, CmdArgs, ControlsState } from './protocol.ts';
 import type { ClipboardHub } from './clipboard.ts';
 import type { AppsHub } from './apps.ts';
 import type { TasksHub } from './tasks.ts';
+import type { MixerHub } from './mixer.ts';
 import type { YouTube } from './youtube.ts';
 import { isBrowserId } from './browsers.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
@@ -44,8 +45,10 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer } = opts;
+  const mixHub = () => { if (!mixer) throw new Error("Sound by app isn't available on this laptop."); return mixer; };
+  const mixApp = (a?: CmdArgs) => { if (typeof a?.app !== 'string' || a.app.length < 1 || a.app.length > 200) throw new Error('Which program?'); return a.app; };
   const appHub = () => { if (!apps) throw new Error('Apps are not available on this laptop.'); return apps; };
   const appStr = (v: unknown) => typeof v === 'string' && v.length >= 1 && v.length <= 300;
   const taskHub = () => { if (!tasks) throw new Error('Tasks are not available on this laptop.'); return tasks; };
@@ -114,6 +117,9 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
         if (!appStr(args?.appId)) throw new Error('Which program?');
         return h.open(args!.appId!);
       }
+      case 'mixer.list': return mixHub().list();
+      case 'mixer.set': { const h = mixHub(), a = mixApp(args); return h.set(a, level(args)); }
+      case 'mixer.mute': { const h = mixHub(); return h.mute(mixApp(args)); }
       case 'yt.state': return yt().state();
       case 'yt.playPause': return yt().playPause();
       case 'yt.fullscreen': return yt().fullscreen();

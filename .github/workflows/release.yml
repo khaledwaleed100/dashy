@@ -1,6 +1,9 @@
 name: Release
-# Publishes dashy.apk and dashy-windows.zip under fixed names, so
-# https://github.com/OWNER/REPO/releases/latest/download/dashy.apk always points at the newest version.
+# Publishes the phone app and the laptop zip with the VERSION IN THEIR FILE NAMES (dashy-v0.9.0-beta.1.apk,
+# dashy-windows-v0.9.0-beta.1.zip), so two downloads can never be mixed up.
+# A normal release ALSO carries the fixed names dashy.apk and dashy-windows.zip, so
+# https://github.com/OWNER/REPO/releases/latest/download/dashy.apk always points at the newest stable version.
+# A test build (tag with a hyphen, a pre-release) carries only the versioned names.
 # Run it by pushing a tag (git tag v0.1.0 && git push origin v0.1.0) or from the Actions tab.
 on:
   push:
@@ -83,10 +86,15 @@ jobs:
           # A tag with a hyphen (v0.5.0-beta.1) is a test build: publish it as a pre-release.
           PRE=""; HEAD=""
           case "$TAG" in *-*) PRE="--prerelease"; HEAD="**Test build (pre-release)**"$'\n\n';; esac
-          gh release create "$TAG" dashy.apk dashy-windows.zip --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
+          APK="dashy-$TAG.apk"; ZIP="dashy-windows-$TAG.zip"
+          cp dashy.apk "$APK"; cp dashy-windows.zip "$ZIP"
+          FILES=("$APK" "$ZIP")
+          # fixed names only on a normal release: the README's "latest" links point at them
+          if [ -z "$PRE" ]; then FILES+=(dashy.apk dashy-windows.zip); fi
+          gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
           **Install in 3 steps**
-          1. Phone: download `dashy.apk` and install it (allow "Install unknown apps" if asked).
-          2. Laptop: download `dashy-windows.zip`, unzip it, double-click **Start Dashy.bat**.
+          1. Phone: download the `.apk` file and install it (allow "Install unknown apps" if asked).
+          2. Laptop: download the `dashy-windows-…zip` file, unzip it, double-click **Start Dashy.bat**.
           3. Scan the QR code that opens in your browser with the app. Both devices on the same Wi-Fi.
 
           See the README for troubleshooting.

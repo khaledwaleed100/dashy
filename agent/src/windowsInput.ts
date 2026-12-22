@@ -1,12 +1,13 @@
 import type { InputSink } from './input.ts';
 import type { Worker } from './worker.ts';
 
-type Timers = { setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void };
-const COALESCE_MS = 16;
+type Timers = { setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void; now?: () => number };
+const QUIET_MS = 8;
 
 // The Windows input sink: one lazily started, input-only helper (its own process, never the shared one).
-// - move/scroll are summed and written at most once per ~16 ms (nothing lost; a sum of 0 writes nothing);
-//   any button, key or text call first writes whatever is pending, so order against clicks is kept.
+// - move/scroll go out at once when nothing was written for 8 ms; otherwise they are summed and written when those 8 ms are over
+//   (nothing lost; a sum of 0 writes nothing). They are plain lines, "m <dx> <dy>" and "s <dx> <dy>"; everything else is JSON.
+//   Any button, key or text call first writes whatever is pending, so order against clicks is kept.
 // - The helper is closed after idleMs without input and started again on the next call.
 // - If the helper died, the new one gets a release as its very first line; typed text and key presses from before
 //   the death are never replayed.
@@ -14,7 +15,7 @@ const COALESCE_MS = 16;
 //   retried after a failure (it could be typed twice). Known limit: an abandoned operation may still be performed
 //   late by a slow helper.
 export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owesRelease?: boolean; firstCallMs?: number } & Timers): InputSink & { close(): void } {
-  const { spawn, idleMs = 120_000, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) } = o;
+  const { spawn, idleMs = 120_000, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>), now = () => performance.now() } = o;
   let w: Worker | null = null, started = false, gate: Promise<void> | null = null;
   // A helper that has answered nothing yet may still be starting (PowerShell compiling its C# can take well over the worker's 5 s):
   // its first call gets a longer limit so a slow start is waited for instead of killed and restarted from zero.
@@ -32,6 +33,10 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owes
   let owesRelease = o.owesRelease === true;
   let flushT: unknown = null, idleT: unknown = null;
   let mx = 0, my = 0, sx = 0, sy = 0;
+  let last = -Infinity; // when input was last written, or queued behind the gate
+  // Writes and calls still waiting for a release. The gate is cleared a moment before they go on; until they have,
+  // a new one goes behind them (a move is written at once now, so it could otherwise overtake a waiting click).
+  let waiting = 0;
   const held = { left: false, right: false }; // mouse buttons believed down; the helper is not closed while one is
   const anyHeld = () => held.left || held.right;
   const RESTARTING = 'The laptop input is restarting — try again.';
@@ -70,34 +75,39 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owes
   };
   // Usable only if still the current helper, alive, and nothing is owed.
   const usable = (c: Worker): boolean => { if (w !== c) return false; noteDeath(); return !owesRelease && (!started || c.alive()); }; // before its first write a helper is not running yet
-  const write = (op: string, extra: Record<string, unknown>) => {
+  const write = (put: (c: Worker) => void) => {
     const c = touch();
-    const send = () => { c.fire(op, extra); started = true; };
-    if (gate) void (async () => { while (gate) await gate; if (usable(c)) send(); })(); else send();
+    last = now();
+    const send = () => { put(c); started = true; last = now(); };
+    if (gate || waiting > 0) void (async () => { waiting++; do await gate; while (gate); waiting--; if (usable(c)) send(); })(); else send();
   };
   const flush = () => {
     if (flushT !== null) { clearTimer(flushT); flushT = null; }
     const [dx, dy, ex, ey] = [mx, my, sx, sy];
     mx = my = sx = sy = 0;
-    if (dx !== 0 || dy !== 0) write('move', { dx, dy });
-    if (ex !== 0 || ey !== 0) write('scroll', { dx: ex, dy: ey });
+    if (dx !== 0 || dy !== 0) write((c) => c.line(`m ${dx} ${dy}`));
+    if (ex !== 0 || ey !== 0) write((c) => c.line(`s ${ex} ${ey}`));
   };
-  const arm = () => { if (flushT === null) flushT = setTimer(flush, COALESCE_MS); };
+  // Compares the time itself as well: Windows timers can be several ms late, and an overdue movement goes out with the next move.
+  const moved = () => {
+    const left = last + QUIET_MS - now();
+    if (left <= 0) flush(); else if (flushT === null) flushT = setTimer(flush, left);
+  };
   const call = async (op: string, extra: Record<string, unknown>): Promise<void> => {
     flush();
     const c = touch();
-    while (gate) await gate;
+    if (gate || waiting > 0) { waiting++; do await gate; while (gate); waiting--; }
     if (!usable(c)) throw new Error(RESTARTING); // never typed into a helper that has not been released, never retried
-    started = true;
+    started = true; last = now();
     await callOn(c, op, extra);
   };
 
   return {
-    move(dx, dy) { mx += dx; my += dy; arm(); },
-    scroll(dx, dy) { sx += dx; sy += dy; arm(); },
+    move(dx, dy) { mx += dx; my += dy; moved(); },
+    scroll(dx, dy) { sx += dx; sy += dy; moved(); },
     button(b, down) {
       flush();
-      write('btn', { b, down });
+      write((c) => c.fire('btn', { b, down }));
       held[b] = down; // after write(): touch() may have found a dead helper and reset what was held
     },
     // Stops the helper and every timer (agent shutdown, tests). Pending movement is dropped.

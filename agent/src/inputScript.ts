@@ -1,5 +1,6 @@
-// Input-only PowerShell helper (mouse, keys, typed text) for Windows. Reads one JSON command per line.
-// move / scroll / btn write NO reply; key / text / release reply { id, ok } or { id, ok:false, error }.
+// Input-only PowerShell helper (mouse, keys, typed text) for Windows. Reads one command per line: pointer movement as
+// "m <dx> <dy>" and wheel notches as "s <dx> <dy>" (whole numbers, parsed in C# because ConvertFrom-Json is slow), the rest as JSON.
+// movement and btn write NO reply; key / text / release reply { id, ok } or { id, ok:false, error }.
 // UNVERIFIED on real hardware: written from the documented SendInput API, not run here. It is a separate
 // process and script from WORKER_PS1 so a compile error here can never break the existing helper.
 // The C# targets Windows PowerShell 5.1 (C# 5): no dollar signs or backticks inside it, and the closing quote-at sits at column 0.
@@ -61,6 +62,19 @@ public static class Inp {
   public static void Scroll(int dx, int dy) {
     if (dy != 0) Send(new INPUT[] { Mouse(0, 0, unchecked((uint)(-dy * 120)), MOUSEEVENTF_WHEEL) });
     if (dx != 0) Send(new INPUT[] { Mouse(0, 0, unchecked((uint)(dx * 120)), MOUSEEVENTF_HWHEEL) });
+  }
+  // The two plain lines, "m <dx> <dy>" (move) and "s <dx> <dy>" (scroll). False: not one of them, so it is JSON.
+  // A malformed or overflowing one is ignored, and so is a blocked move: this never throws.
+  public static bool Line(string s) {
+    if (s.Length == 0 || (s[0] != 'm' && s[0] != 's')) return false;
+    string[] p = s.Split(' ');
+    if (p.Length != 3 || p[0].Length != 1) return true;
+    int dx, dy;
+    System.Globalization.NumberStyles sign = System.Globalization.NumberStyles.AllowLeadingSign;
+    System.Globalization.CultureInfo plain = System.Globalization.CultureInfo.InvariantCulture;
+    if (!int.TryParse(p[1], sign, plain, out dx) || !int.TryParse(p[2], sign, plain, out dy)) return true;
+    try { if (s[0] == 'm') Move(dx, dy); else Scroll(dx, dy); } catch (InvalidOperationException) { }
+    return true;
   }
   public static void Button(bool right, bool down) {
     uint f = right ? (down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP) : (down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP);
@@ -124,11 +138,10 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   $id = 0
   $reply = $false
   try {
+    if ([Inp]::Line($line)) { continue }
     $r = $line | ConvertFrom-Json
     $id = $r.id
     switch ($r.op) {
-      'move'    { [Inp]::Move([int]$r.dx, [int]$r.dy) }
-      'scroll'  { [Inp]::Scroll([int]$r.dx, [int]$r.dy) }
       'btn'     { [Inp]::Button(([string]$r.b -eq 'right'), ([bool]$r.down)) }
       'key'     {
         $reply = $true

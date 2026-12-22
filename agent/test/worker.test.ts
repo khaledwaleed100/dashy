@@ -45,6 +45,7 @@ test('writing to a helper that closed its input does not crash the agent', async
 test('fire writes one line, never rejects and adds no pending entry; a later call still gets its own reply', async () => {
   const w = mk();
   assert.equal(w.fire('move', { dx: 1, dy: 2 }), undefined);
+  assert.equal(w.line('{"op":"plain"}'), undefined);
   assert.deepEqual(await w.call('volume', 7), { op: 'volume', level: 7 });
   w.close();
 });

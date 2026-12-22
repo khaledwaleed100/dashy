@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
-export type Worker = { call(op: string, level?: number, extra?: Record<string, unknown>, timeoutMs?: number): Promise<any>; fire(op: string, extra?: Record<string, unknown>): void; alive(): boolean; close(): void };
+export type Worker = { call(op: string, level?: number, extra?: Record<string, unknown>, timeoutMs?: number): Promise<any>; fire(op: string, extra?: Record<string, unknown>): void; line(text: string): void; alive(): boolean; close(): void };
 
 // One long-lived child process speaking JSON lines: {id, op, level} in, {id, ok, data|error} out.
 // Keeping it alive avoids ~300 ms PowerShell startup on every button press.
@@ -34,6 +34,9 @@ export function createWorker(cmd: string, args: string[], opts: { timeoutMs?: nu
     return c;
   };
 
+  // One line, no reply, no timeout. A dead helper is restarted; write errors are swallowed.
+  const line = (text: string): void => { try { (child ?? start()).stdin!.write(text + '\n'); } catch { /* helper gone */ } };
+
   return {
     call(op, level, extra, limitMs) {
       const c = child ?? start();
@@ -44,10 +47,8 @@ export function createWorker(cmd: string, args: string[], opts: { timeoutMs?: nu
         c.stdin!.write(JSON.stringify({ id, op, level, ...extra }) + '\n');
       });
     },
-    // One line, no id, no reply, no timeout: for fire-and-forget input. A dead helper is restarted; write errors are swallowed.
-    fire(op, extra) {
-      try { (child ?? start()).stdin!.write(JSON.stringify({ op, ...extra }) + '\n'); } catch { /* helper gone */ }
-    },
+    line, // a plain text line, for helpers that take one (pointer movement)
+    fire(op, extra) { line(JSON.stringify({ op, ...extra })); }, // the same as JSON, without an id: for fire-and-forget input
     alive() { return child !== null; },
     close() { const c = child; child = null; c?.kill(); },
   };

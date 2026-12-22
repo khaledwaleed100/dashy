@@ -23,10 +23,12 @@ function fakeClock() {
       t = end;
     },
     pending: () => q.size,
+    now: () => t,
   };
 }
 function fakeWorkers() {
   const log: unknown[][] = []; // [workerNo, kind, op, extra]
+  const raw: string[] = []; // the plain lines exactly as written; they are also logged as a 'fire' of move or scroll
   let count = 0;
   const made: { dead: boolean; closed: boolean; failRelease: number; timeoutRelease: number; hold: Promise<void> | null }[] = [];
   const spawn = (): Worker => {
@@ -42,11 +44,17 @@ function fakeWorkers() {
         if (op === 'release' && st.failRelease > 0) { st.failRelease--; st.dead = true; throw new Error('The helper process stopped unexpectedly.'); }
       },
       fire: (op, extra) => { revive(); log.push([no, 'fire', op, extra]); },
+      line: (text) => {
+        revive(); raw.push(text);
+        const m = /^([ms]) (-?\d+) (-?\d+)$/.exec(text);
+        assert.ok(m, `not a move or scroll line: ${text}`);
+        log.push([no, 'fire', m[1] === 'm' ? 'move' : 'scroll', { dx: Number(m[2]), dy: Number(m[3]) }]);
+      },
       alive: () => !st.dead && !st.closed,
       close: () => { st.closed = true; log.push([no, 'close']); },
     };
   };
-  return { spawn, log, made, count: () => count };
+  return { spawn, log, raw, made, count: () => count };
 }
 const flushPromises = () => new Promise((r) => setImmediate(r));
 
@@ -59,17 +67,87 @@ test('lazy start: no helper before the first call; one helper is reused', async 
   assert.deepEqual(f.log, [[1, 'call', 'key', { key: 'a', mods: [] }], [1, 'call', 'text', { text: 'hi' }], [1, 'call', 'key', { key: 'b', mods: ['ctrl'] }]]);
 });
 
-test('100 moves inside one interval become one line with the summed delta; scroll is summed separately; zero sums write nothing', () => {
+test('the first move is written in the same tick; 99 more inside 8 ms become one summed line; scroll is summed separately; zero sums write nothing', () => {
   const f = fakeWorkers(), c = fakeClock();
   const s = windowsInputSink({ spawn: f.spawn, ...c });
   for (let i = 0; i < 100; i++) { s.move(2, -1); s.scroll(0, 1); }
-  assert.deepEqual(f.log, [], 'nothing yet');
-  c.advance(16);
-  assert.deepEqual(f.log, [[1, 'fire', 'move', { dx: 200, dy: -100 }], [1, 'fire', 'scroll', { dx: 0, dy: 100 }]]);
+  assert.deepEqual(f.log, [[1, 'fire', 'move', { dx: 2, dy: -1 }]], 'only the first, without any timer');
+  c.advance(7); assert.equal(f.log.length, 1, 'not before 8 ms');
+  c.advance(1);
+  assert.deepEqual(f.log.slice(1), [[1, 'fire', 'move', { dx: 198, dy: -99 }], [1, 'fire', 'scroll', { dx: 0, dy: 100 }]]);
   f.log.length = 0;
   s.move(5, 5); s.move(-5, -5); s.scroll(3, 0); s.scroll(-3, 0);
   c.advance(16);
   assert.deepEqual(f.log, [], 'cancelling moves write nothing');
+});
+
+test('a move after 8 quiet ms is written at once, also when the timer for an earlier one is late', () => {
+  const f = fakeWorkers(), c = fakeClock();
+  let late = 0; // Windows timers can fire several ms late: here they never fire, only the clock moves on
+  const s = windowsInputSink({ spawn: f.spawn, ...c, now: () => c.now() + late });
+  s.scroll(0, 1);
+  assert.deepEqual(f.raw, ['s 0 1'], 'scroll too');
+  c.advance(8); s.move(1, 1);
+  assert.deepEqual(f.raw, ['s 0 1', 'm 1 1']);
+  s.move(2, 2); late = 8; s.move(3, 3);
+  assert.deepEqual(f.raw, ['s 0 1', 'm 1 1', 'm 5 5'], 'the overdue movement goes with it');
+  c.advance(100);
+  assert.equal(f.raw.length, 3, 'the late timer was cancelled: nothing twice');
+});
+
+test('a steady stream: at most one move line per 8 ms and the total is exact', () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  const at: number[] = []; let seen = 0;
+  for (let i = 0; i < 400; i++) { s.move(1, -2); if (f.raw.length > seen) { seen = f.raw.length; at.push(c.now()); } c.advance(1); if (f.raw.length > seen) { seen = f.raw.length; at.push(c.now()); } }
+  c.advance(8);
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 8, `${at[i - 1]} -> ${at[i]}`);
+  const sum = f.raw.map((l) => l.split(' ').slice(1).map(Number)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]]);
+  assert.deepEqual(sum, [400, -800]);
+});
+
+test('move and scroll go out as plain integer lines; a button stays a JSON operation', () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  s.move(-12, 0); s.scroll(0, -3); s.button('left', true);
+  assert.deepEqual(f.raw, ['m -12 0', 's 0 -3']);
+  assert.deepEqual(f.log.at(-1), [1, 'fire', 'btn', { b: 'left', down: true }]);
+});
+
+test('close() drops the movement that was not written yet', () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  s.move(1, 1); s.move(9, 9); s.close(); c.advance(100);
+  assert.deepEqual(f.raw, ['m 1 1']);
+  assert.equal(f.count(), 1); assert.equal(c.pending(), 0);
+});
+
+test('a move at once after a quiet helper died: release first, then the move, then the click', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  await s.key('a', []); c.advance(50); f.log.length = 0; f.made[0].dead = true;
+  s.move(4, 4); // no timer involved
+  s.move(1, 0); s.button('left', true); s.button('left', false);
+  assert.deepEqual(f.log.map((l) => l[2]), [undefined, 'release'], 'nothing before the release has succeeded');
+  await flushPromises();
+  assert.deepEqual(f.log.slice(2).map((l) => [l[2], l[3]]), [['move', { dx: 4, dy: 4 }], ['move', { dx: 1, dy: 0 }], ['btn', { b: 'left', down: true }], ['btn', { b: 'left', down: false }]]);
+});
+
+test('a move made the moment a release finishes does not overtake a click and a key that waited for it', async () => {
+  for (const wait of ['button', 'key'] as const) {
+    const f = fakeWorkers(), c = fakeClock();
+    const s = windowsInputSink({ spawn: f.spawn, ...c });
+    await s.key('a', []); f.log.length = 0;
+    let open!: () => void; f.made[0].hold = new Promise<void>((r) => { open = r; });
+    const rel = s.releaseAll(); await flushPromises(); // the release is running now
+    const k = wait === 'key' ? s.key('b', []) : s.button('left', true);
+    c.advance(50);
+    // try every microtask around the end of the release
+    const moves = (async () => { await rel; for (let i = 0; i < 6; i++) { s.move(1, 0); c.advance(8); await null; } })();
+    open(); await moves; await k; await flushPromises();
+    assert.deepEqual(f.log.map((l) => l[2]).slice(0, 3), ['release', wait === 'key' ? 'key' : 'btn', 'move'], wait);
+    assert.equal(f.raw.map((l) => Number(l.split(' ')[1])).reduce((a, b) => a + b), 6, 'nothing lost');
+  }
 });
 
 test('a button after pending moves writes the moves first; so do key and text', async () => {
@@ -115,8 +193,6 @@ test('releaseAll: nothing to release and no helper -> no process; with a helper 
   const f = fakeWorkers(), c = fakeClock();
   const s = windowsInputSink({ spawn: f.spawn, ...c });
   await s.releaseAll(); assert.equal(f.count(), 0);
-  s.move(1, 1); await s.releaseAll();
-  assert.equal(f.count(), 0, 'a pending move alone does not start a helper');
   await s.key('a', []); f.log.length = 0;
   s.move(1, 1); await s.releaseAll();
   assert.deepEqual(f.log, [[1, 'call', 'release', undefined]]);
@@ -147,7 +223,7 @@ const fixture = 'test/fixtures/input-worker.mjs';
 function real(timeoutMs = 400, idleMs?: number, clock?: ReturnType<typeof fakeClock>, extra: { firstCallMs?: number; owesRelease?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'dashy-in-')), file = join(dir, 'log.jsonl');
   const sink = windowsInputSink({ spawn: () => createWorker(process.execPath, [fixture, file], { timeoutMs }), idleMs, firstCallMs: timeoutMs, ...extra, ...(clock ?? {}) });
-  const lines = () => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { pid: number; msg: Record<string, unknown> }) : []);
+  const lines = () => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { pid: number; raw?: string; msg: Record<string, unknown> }) : []);
   return { sink, lines, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms));
@@ -184,16 +260,17 @@ test('real helper process: a helper that never replies rejects within the worker
   await r.sink.releaseAll(); r.sink.close(); r.done();
 });
 
-test('real helper process: moves reach the helper as summed lines without ids; idle close then restart keeps the delta', async () => {
+test('real helper process: moves reach the helper as plain summed lines; idle close then restart keeps the delta', async () => {
   const c = fakeClock();
   const r = real(400, 1000, c);
-  r.sink.move(1, 1); r.sink.move(2, 2); c.advance(16);
+  r.sink.move(1, 1); r.sink.move(2, 2); r.sink.move(3, 3); c.advance(16);
   await settle();
   c.advance(1000); // idle close
   r.sink.move(5, 6); c.advance(16);
   await settle();
   const l = r.lines();
-  assert.deepEqual(l.map((x) => x.msg), [{ op: 'move', dx: 3, dy: 3 }, { op: 'move', dx: 5, dy: 6 }]);
+  assert.deepEqual(l.map((x) => x.msg), [{ op: 'move', dx: 1, dy: 1 }, { op: 'move', dx: 5, dy: 5 }, { op: 'move', dx: 5, dy: 6 }]);
+  assert.deepEqual(l.map((x) => x.raw), ['m 1 1', 'm 5 5', 'm 5 6'], 'the exact lines');
   assert.equal(new Set(l.map((x) => x.pid)).size, 2);
   c.advance(1000); r.sink.close(); r.done();
 });

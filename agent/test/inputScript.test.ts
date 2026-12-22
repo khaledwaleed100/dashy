@@ -24,8 +24,8 @@ test('input script: a virtual-key code for every allow-listed key id', () => {
 });
 
 test('input script: ops, and which of them reply', () => {
-  for (const op of ['move', 'scroll', 'btn', 'key', 'text', 'release']) assert.ok(INPUT_PS1.includes(`'${op}'`), op);
-  for (const op of ['move', 'scroll', 'btn']) {
+  for (const op of ['btn', 'key', 'text', 'release']) assert.ok(INPUT_PS1.includes(`'${op}'`), op);
+  for (const op of ['btn']) {
     const line = INPUT_PS1.split('\n').find((l) => l.trimStart().startsWith(`'${op}'`))!;
     assert.ok(!line.includes('$reply = $true'), `${op} writes no reply`);
   }
@@ -80,4 +80,25 @@ test('input script: typed text fails loudly when SendInput reports nothing sent;
   const t = cs().slice(cs().indexOf('public static void TypeText'), cs().indexOf('public static void ReleaseAll'));
   assert.ok(!/UnicodeUnit\(/.test(t), 'TypeText only goes through the throwing TypeUnit');
   assert.match(INPUT_PS1, /^}\n# stdin closed[^\n]*\ntry \{ \[Inp\]::ReleaseAll\(\) \} catch \{ \}$/m);
+});
+
+test('input script: the plain move and scroll lines are taken in C# before the JSON parsing, and answer nothing', () => {
+  const loop = INPUT_PS1.slice(INPUT_PS1.indexOf('while ($null -ne ($line'));
+  const fast = loop.indexOf('if ([Inp]::Line($line)) { continue }');
+  assert.ok(fast > -1 && fast < loop.indexOf('ConvertFrom-Json'), 'handled first');
+  assert.ok(fast > loop.indexOf('try {'), 'inside the try: nothing it could throw ends the loop');
+  assert.ok(!loop.slice(0, fast).includes('WriteLine') && !loop.slice(0, fast).includes('$reply = $true'), 'no reply');
+  assert.ok(!/'move'|'scroll'/.test(INPUT_PS1), 'one way in for movement');
+});
+
+test('input script C#: Line takes only m/s lines, ignores malformed and overflowing numbers and never throws', () => {
+  const at = cs().indexOf('public static bool Line(string s)');
+  assert.ok(at > -1);
+  const l = cs().slice(at, cs().indexOf('\n  }', at));
+  assert.match(l, /s\.Length == 0 \|\| \(s\[0\] != 'm' && s\[0\] != 's'\)\) return false;/, 'JSON goes on to the JSON parser');
+  assert.match(l, /p\.Length != 3 \|\| p\[0\]\.Length != 1/);
+  assert.equal(l.split('int.TryParse(').length, 3, 'TryParse: an overflow or a bad number is false, not an exception');
+  assert.match(l, /AllowLeadingSign[\s\S]*InvariantCulture/);
+  assert.ok(!/int\.Parse|Convert\.|throw/.test(l));
+  assert.match(l, /try \{[^}]*Move\(dx, dy\)[^}]*Scroll\(dx, dy\)[^}]*\}\s*catch \(InvalidOperationException\) \{ \}/, 'a blocked move is ignored');
 });

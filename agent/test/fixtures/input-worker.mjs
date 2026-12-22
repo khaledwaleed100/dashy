@@ -10,8 +10,10 @@ if (startMs) {
   await new Promise((r) => setTimeout(r, startMs));
 }
 for await (const line of createInterface({ input: process.stdin })) {
-  appendFileSync(file, JSON.stringify({ pid: process.pid, msg: JSON.parse(line) }) + '\n');
-  const r = JSON.parse(line);
+  // "m <dx> <dy>" and "s <dx> <dy>" are the two plain lines; everything else is JSON
+  const m = /^([ms]) (-?\d+) (-?\d+)$/.exec(line);
+  const r = m ? { op: m[1] === 'm' ? 'move' : 'scroll', dx: Number(m[2]), dy: Number(m[3]) } : JSON.parse(line);
+  appendFileSync(file, JSON.stringify({ pid: process.pid, ...(m ? { raw: line } : {}), msg: r }) + '\n');
   if (r.op === 'key' && r.key === 'die') process.exit(1);
   if (r.op === 'key' && r.key === 'hang') continue;
   if (r.op === 'key' || r.op === 'text' || r.op === 'release') console.log(JSON.stringify({ id: r.id, ok: true }));

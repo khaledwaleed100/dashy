@@ -26,6 +26,8 @@ import { installShutdownRelease } from './shutdown.ts';
 import { createPower, fakePowerSource } from './power.ts';
 import { windowsAppSource } from './windowsApps.ts';
 import { createFiles } from './files.ts';
+import { createScreen, fakeScreenSource } from './screen.ts';
+import { windowsScreenSource } from './windowsScreen.ts';
 import { nodeFileStore } from './nodeFileStore.ts';
 import type { ServerMsg } from './protocol.ts';
 
@@ -64,6 +66,7 @@ const power = createPower({ source: win ? win.power : fakePowerSource() });
 const inputWin = win?.input;
 const fakeSink = fakeInputSink();
 const input = createInput({ sink: inputWin ?? (process.env.FAKE && process.env.DASHY_FAKE_INPUT_LOG ? loggingSink(fakeSink, process.env.DASHY_FAKE_INPUT_LOG) : fakeSink) });
+const screen = createScreen({ source: win ? windowsScreenSource() : fakeScreenSource() });
 const filesDir = real ? join(homedir(), 'Downloads', 'Dashy') : (process.env.DASHY_FAKE_FILES_DIR || join(tmpdir(), 'dashy-fake-files'));
 const fileStore = nodeFileStore({ dir: filesDir });
 const files = createFiles({ store: fileStore });
@@ -86,6 +89,7 @@ server = await startServer({
     power,
     input,
     files,
+    screen,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async (t) => fakeLyrics(t),

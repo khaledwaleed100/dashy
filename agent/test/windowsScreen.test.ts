@@ -1,0 +1,120 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { windowsScreenSource, parseScreens, MAX_OUTPUT_BYTES, CAPTURE_TIMEOUT_MS, type SpawnFn } from '../src/windowsScreen.ts';
+import { SCREEN_PS1 } from '../src/screenScript.ts';
+
+const fixture = fileURLToPath(new URL('./fixtures/capture-fixture.mjs', import.meta.url));
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function harness(mode: string, o: { timeoutMs?: number; maxBytes?: number } = {}) {
+  const seen: { command: string; args: string[]; options: any }[] = [], kids: ChildProcess[] = [];
+  const spawn: SpawnFn = (command, args, options) => {
+    seen.push({ command, args, options });
+    const c = nodeSpawn(process.execPath, [fixture, mode], { stdio: options.stdio as any, windowsHide: options.windowsHide });
+    kids.push(c);
+    return c;
+  };
+  return { seen, kids, source: windowsScreenSource({ spawn, ...o }) };
+}
+const alive = (c: ChildProcess) => c.exitCode === null && c.signalCode === null;
+const untilDead = async (c: ChildProcess) => { for (let i = 0; i < 100 && alive(c); i++) await wait(20); return !alive(c); };
+const plain = (e: unknown) => e instanceof Error && !/secret|path\.ps1|wrong/.test(e.message);
+
+test('defaults: a 9 s kill timer and an 8 MB output cap', () => {
+  assert.equal(CAPTURE_TIMEOUT_MS, 9000);
+  assert.equal(MAX_OUTPUT_BYTES, 8 * 1024 * 1024);
+});
+
+test('list and peek work through the process; the request goes on stdin, never into the command line', async () => {
+  const h = harness('ok');
+  const list = await h.source.list();
+  assert.deepEqual(list, [{ id: 0, name: 'Screen 1', w: 1920, h: 1080, primary: true }, { id: 1, name: 'Screen 2', w: 2560, h: 1440, primary: false }], 'bad entries are dropped');
+  const shot = await h.source.peek({ screenId: 1, maxSide: 800, quality: 55 });
+  assert.equal(shot.w, 800, 'maxSide reached the process through stdin');
+  assert.equal(shot.h, 2, 'so did screenId');
+  assert.match(shot.jpeg, /^data:image\/jpeg;base64,/);
+  assert.equal(h.seen.length, 2, 'two calls in a row spawn two processes');
+  assert.notEqual(h.kids[0].pid, h.kids[1].pid);
+  for (const s of h.seen) {
+    assert.equal(s.command, 'powershell.exe');
+    assert.deepEqual(s.args.slice(0, 6), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command']);
+    assert.equal(s.args[6], SCREEN_PS1);
+    assert.equal(s.args.length, 7);
+    const line = s.args.join(' ');
+    for (const secret of ['maxSide', '800', 'screenId', Buffer.from(JSON.stringify({ op: 'peek', screenId: 1, maxSide: 800, quality: 55 })).toString('base64')]) assert.ok(!line.replace(SCREEN_PS1, '').includes(secret), secret);
+    assert.equal(s.options.windowsHide, true);
+    assert.deepEqual(s.options.stdio, ['pipe', 'pipe', 'ignore'], 'stderr is ignored');
+  }
+});
+
+test('a bare screen object, a leading BOM and warnings before the JSON line are all fine', async () => {
+  assert.deepEqual(await harness('one').source.list(), [{ id: 0, name: 'Screen 1', w: 1920, h: 1080, primary: true }]);
+  assert.equal((await harness('bom').source.peek({ screenId: 0, maxSide: 500, quality: 50 })).w, 500);
+  assert.equal((await harness('noisy').source.peek({ screenId: 0, maxSide: 500, quality: 50 })).w, 500);
+});
+
+test('a hang is killed at the timeout: a plain failure, no zombie, and the next call works', async () => {
+  const h = harness('hang', { timeoutMs: 250 });
+  const t0 = Date.now();
+  await assert.rejects(h.source.peek({ screenId: 0, maxSide: 800, quality: 50 }), plain);
+  const took = Date.now() - t0;
+  assert.ok(took >= 240 && took < 1500, `failed at the limit (${took} ms)`);
+  assert.ok(await untilDead(h.kids[0]), 'the process is gone');
+  assert.equal(h.kids[0].signalCode, 'SIGKILL');
+  const ok = windowsScreenSource({ spawn: (c, a, o) => nodeSpawn(process.execPath, [fixture, 'ok'], { stdio: o.stdio as any }) });
+  assert.equal((await ok.list()).length, 2);
+});
+
+test('garbage output, no output, ok:false, a non-zero exit (even with ok:true) and a bad picture are all plain failures', async () => {
+  for (const mode of ['garbage', 'empty', 'okfalse', 'exit1', 'exit1ok', 'badjpeg']) {
+    const h = harness(mode);
+    await assert.rejects(mode === 'exit1ok' ? h.source.list() : h.source.peek({ screenId: 0, maxSide: 800, quality: 50 }), plain, mode);
+    assert.ok(await untilDead(h.kids[0]), `${mode}: no process left behind`);
+  }
+});
+
+test('a process that cannot start (spawn throws, or emits an error) is a plain failure and the source stays usable', async () => {
+  let n = 0;
+  const source = windowsScreenSource({ spawn: (c, a, o) => { if (n++ === 0) throw new Error('spawn powershell.exe ENOENT C:\\secret'); return nodeSpawn('definitely-not-a-program-xyz', [], { stdio: o.stdio as any }); } });
+  await assert.rejects(source.list(), plain);
+  await assert.rejects(source.list(), plain);
+  const ok = windowsScreenSource({ spawn: (c, a, o) => nodeSpawn(process.execPath, [fixture, 'ok'], { stdio: o.stdio as any }) });
+  assert.equal((await ok.list()).length, 2);
+});
+
+test('output over the cap is refused at once and the process is killed', async () => {
+  const h = harness('big', { maxBytes: 2 * 1024 * 1024, timeoutMs: 8000 });
+  const t0 = Date.now();
+  await assert.rejects(h.source.peek({ screenId: 0, maxSide: 800, quality: 50 }), plain);
+  assert.ok(Date.now() - t0 < 4000, 'did not wait for the process to finish');
+  assert.ok(await untilDead(h.kids[0]));
+});
+
+test('a second call while one is running is refused cleanly; the first still finishes and the source is free again', async () => {
+  const h = harness('slow:250');
+  const first = h.source.peek({ screenId: 0, maxSide: 700, quality: 50 });
+  await assert.rejects(h.source.peek({ screenId: 0, maxSide: 800, quality: 50 }), plain);
+  await assert.rejects(h.source.list(), plain);
+  assert.equal(h.seen.length, 1, 'no second process');
+  assert.equal((await first).w, 700);
+  assert.equal((await h.source.list()).length, 2);
+  assert.equal(h.seen.length, 2);
+});
+
+test('a killed capture frees the source for the next call at once', async () => {
+  let n = 0;
+  const kids: ChildProcess[] = [];
+  const source = windowsScreenSource({ timeoutMs: 150, spawn: (c, a, o) => { const k = nodeSpawn(process.execPath, [fixture, n++ === 0 ? 'hang' : 'ok'], { stdio: o.stdio as any }); kids.push(k); return k; } });
+  await assert.rejects(source.list(), plain);
+  assert.equal((await source.list()).length, 2);
+  assert.ok(await untilDead(kids[0]));
+});
+
+test('parseScreens keeps only well-formed screens', () => {
+  assert.deepEqual(parseScreens({ screens: [{ id: 0, name: ' A ', w: 3, h: 4, primary: true }, { id: 1.5, w: 1, h: 1 }, { id: 2, w: 1, h: 1 }, null, 'x'] }),
+    [{ id: 0, name: 'A', w: 3, h: 4, primary: true }, { id: 2, name: 'Screen 3', w: 1, h: 1, primary: false }]);
+  assert.deepEqual(parseScreens(null), []);
+  assert.deepEqual(parseScreens({ screens: 5 }), []);
+});

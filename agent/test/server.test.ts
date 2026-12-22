@@ -148,9 +148,9 @@ test('an ordinary command is still cut off at the normal timeout', async () => {
   await s.close();
 });
 
-test('COMMAND_TIMEOUTS_MS pins apps.list, apps.icons and apps.open to 15000, with the earlier limits unchanged', async () => {
+test('COMMAND_TIMEOUTS_MS pins apps.* to 15000 and screen.list / screen.peek to 10000, with the earlier limits unchanged', async () => {
   const { COMMAND_TIMEOUTS_MS } = await import('../src/server.ts');
-  assert.deepEqual(COMMAND_TIMEOUTS_MS, { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000, 'apps.list': 15_000, 'apps.icons': 15_000, 'apps.open': 15_000 });
+  assert.deepEqual(COMMAND_TIMEOUTS_MS, { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000, 'apps.list': 15_000, 'apps.icons': 15_000, 'apps.open': 15_000, 'screen.list': 10_000, 'screen.peek': 10_000 });
 });
 
 for (const cmd of ['apps.list', 'apps.icons']) {
@@ -448,4 +448,45 @@ test('loggingSink truncates a stale log at start', () => {
   loggingSink(fakeInputSink(), f);
   assert.equal(readFileSync(f, 'utf8'), '');
   rmSync(dir, { recursive: true });
+});
+
+// --- screen.peek has its own 10 s limit and never blocks other commands (real server, injected slow source, small limits) ---
+test('server: a slow screen.peek is not cut off at the normal limit, is cut off at its own, and volume.set is answered at once meanwhile', async () => {
+  const { createScreen } = await import('../src/screen.ts');
+  const { createDispatcher, fakeControls } = await import('../src/controls.ts');
+  const { COMMAND_TIMEOUTS_MS } = await import('../src/server.ts');
+  assert.equal(COMMAND_TIMEOUTS_MS['screen.peek'], 10_000, 'the real limits the scaled test below stands in for');
+  // 1 s of test time = 1 s of real time / 1000 * 1000: normal 5 s -> 500 ms, peek 10 s -> 1000 ms, a 6 s capture -> 600 ms, an 11 s one -> 1100 ms
+  const sourceTaking = (ms: number) => ({
+    list: async () => [{ id: 0, name: 'Screen 1', w: 10, h: 10, primary: true }],
+    peek: async () => { await wait(ms); return { jpeg: 'data:image/jpeg;base64,AAAA', w: 10, h: 10 }; },
+  });
+  const timeouts = { normalMs: 500, perCommandMs: { 'screen.peek': 1000, 'screen.list': 1000 } };
+  const make = (ms: number) => startServer({ ...opts, timeouts, dispatchFor: () => createDispatcher(fakeControls(), { screen: createScreen({ source: sourceTaking(ms) }) }) });
+  const send = async (s: { port: number }, cmd: string, args?: unknown) => {
+    const c = await open(s.port);
+    c.ws.send(JSON.stringify({ type: 'hello', token: 'secret' }));
+    return { c, start: Date.now(), ask: (id: number, cmd: string, args?: unknown) => { c.ws.send(JSON.stringify({ type: 'cmd', id, cmd, args })); return (async () => { for (let i = 0; i < 400 && !c.msgs.some((m) => m.type === 'result' && m.id === id); i++) await wait(10); return { r: c.msgs.find((m) => m.type === 'result' && m.id === id), at: Date.now() }; })(); } };
+  };
+  const ok = await make(600);
+  const p = await send(ok, 'screen.peek');
+  const slow = p.ask(1, 'screen.peek');
+  await wait(50);
+  const t0 = Date.now();
+  const vol = await p.ask(2, 'volume.set', { level: 30 });
+  assert.equal(vol.r.ok, true);
+  assert.ok(vol.at - t0 < 200, `volume.set answered at once (${vol.at - t0} ms)`);
+  assert.equal(p.c.msgs.some((m) => m.type === 'result' && m.id === 1), false, 'the peek is still running');
+  const peeked = await slow;
+  assert.equal(peeked.r.ok, true, 'a 6 s (scaled) capture is NOT cut off at the normal 5 s');
+  assert.ok(peeked.at - p.start >= 550);
+  p.c.ws.close(); await ok.close();
+
+  const stuck = await make(1100);
+  const q = await send(stuck, 'screen.peek');
+  const cut = await q.ask(1, 'screen.peek');
+  assert.equal(cut.r.ok, false);
+  assert.match(cut.r.error, /took too long/);
+  assert.ok(cut.at - q.start >= 950 && cut.at - q.start < 1090, `cut at the 10 s limit, not before or after (${cut.at - q.start} ms)`);
+  q.c.ws.close(); await stuck.close();
 });

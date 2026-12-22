@@ -109,3 +109,27 @@ test('dispatcher: power commands without a hub say so', async () => {
   const d = createDispatcher(fakeControls());
   for (const c of ['power.get', 'power.keepAwake', 'power.mode'] as const) await assert.rejects(d(c, { on: true, mode: 'balanced' }), /Power controls are not available on this laptop\./);
 });
+
+// --- screen peek ---
+test('dispatcher: screen.list and screen.peek pass their arguments to the hub (screenId, never the boolean `screen`)', async () => {
+  const seen: any[] = [];
+  const screen: any = { list: async () => [{ id: 0, name: 'Screen 1', w: 1, h: 1, primary: true }], peek: async (a: any) => { seen.push(a); return { jpeg: 'x', w: 1, h: 1, at: 1 }; } };
+  const d = createDispatcher(fakeControls(), { screen });
+  assert.deepEqual(await d('screen.list'), [{ id: 0, name: 'Screen 1', w: 1, h: 1, primary: true }]);
+  await d('screen.peek', { screenId: 1, maxSide: 800, quality: 55, screen: true } as any);
+  await d('screen.peek');
+  assert.deepEqual(seen, [{ screenId: 1, maxSide: 800, quality: 55 }, { screenId: undefined, maxSide: undefined, quality: undefined }]);
+});
+
+test('dispatcher: bad screen.peek arguments are refused by the real hub with "Which screen?"', async () => {
+  const { createScreen, fakeScreenSource } = await import('../src/screen.ts');
+  const d = createDispatcher(fakeControls(), { screen: createScreen({ source: fakeScreenSource() }) });
+  for (const screenId of [-1, 2, 1.5, '1', null, {}]) await assert.rejects(d('screen.peek', { screenId } as any), (e: Error) => e.message === 'Which screen?');
+  const ok: any = await d('screen.peek', { screenId: 1, maxSide: 9999, quality: 1 });
+  assert.equal(ok.w, 2000);
+});
+
+test('dispatcher: without a screen hub both commands say Screen peek is not available on this laptop.', async () => {
+  const d = createDispatcher(fakeControls());
+  for (const cmd of ['screen.list', 'screen.peek'] as const) await assert.rejects(d(cmd), (e: Error) => e.message === 'Screen peek is not available on this laptop.');
+});

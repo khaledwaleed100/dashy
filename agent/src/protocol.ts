@@ -18,10 +18,11 @@ export const CMDS = [
   'mixer.list', 'mixer.set', 'mixer.mute',
   'power.get', 'power.keepAwake', 'power.mode',
   'input.key', 'input.text', 'input.click', 'input.release',
+  'screen.list', 'screen.peek',
   'file.begin', 'file.chunk', 'file.status', 'file.end', 'file.cancel', 'file.list', 'file.read',
 ] as const;
 export type Cmd = (typeof CMDS)[number];
-export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number; videoId?: string; app?: string; title?: string; channel?: string; duration?: string; next?: boolean; browser?: string; name?: string; appId?: string; appIds?: string[]; refresh?: boolean; on?: boolean; minutes?: number; screen?: boolean; mode?: string; key?: string; mods?: string[]; b?: string; double?: boolean; fileId?: string; offset?: number; length?: number; size?: number; data?: string; maxSide?: number; quality?: number };
+export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number; videoId?: string; app?: string; title?: string; channel?: string; duration?: string; next?: boolean; browser?: string; name?: string; appId?: string; appIds?: string[]; refresh?: boolean; on?: boolean; minutes?: number; screen?: boolean; mode?: string; key?: string; mods?: string[]; b?: string; double?: boolean; fileId?: string; offset?: number; length?: number; size?: number; data?: string; maxSide?: number; quality?: number; screenId?: number };
 export const KEYS = [
   'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
   '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',

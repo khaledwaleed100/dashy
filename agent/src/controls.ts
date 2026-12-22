@@ -6,6 +6,7 @@ import type { MixerHub } from './mixer.ts';
 import type { PowerHub } from './power.ts';
 import type { InputHub } from './input.ts';
 import type { FilesHub } from './files.ts';
+import type { ScreenHub } from './screen.ts';
 import type { YouTube } from './youtube.ts';
 import { isBrowserId } from './browsers.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
@@ -48,8 +49,9 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen } = opts;
+  const screenHub = () => { if (!screen) throw new Error('Screen peek is not available on this laptop.'); return screen; };
   const fileHub = () => { if (!files) throw new Error('Files are not available on this laptop.'); return files; };
   // Transfer ids and names: only presence is checked here; the hub validates the rest.
   const fileId = (a?: CmdArgs) => { if (typeof a?.fileId !== 'string' || a.fileId === '' || a.fileId.length > 200) throw new Error('Which file?'); return a.fileId; };
@@ -133,6 +135,8 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'input.text': return inHub().text(args?.text);
       case 'input.click': return inHub().click({ b: args?.b, double: args?.double });
       case 'input.release': return inHub().release();
+      case 'screen.list': return screenHub().list();
+      case 'screen.peek': { const h = screenHub(); return h.peek({ screenId: args?.screenId, maxSide: args?.maxSide, quality: args?.quality }); }
       case 'file.begin': { const h = fileHub(); return h.begin({ name: fileName(args), size: args?.size }); }
       case 'file.chunk': { const h = fileHub(); return h.chunk({ fileId: fileId(args), offset: args?.offset, data: args?.data }); }
       case 'file.status': { const h = fileHub(); return h.status(fileId(args)); }

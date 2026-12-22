@@ -238,6 +238,23 @@ describe('Connection', () => {
       return { c, s };
     };
 
+    it('the old socket closing late does not fail a command on the new connection', async () => {
+      vi.useFakeTimers();
+      const { c, s } = online(1000);
+      s.close = () => { s.closed = true; }; // a dead link: the browser reports the close much later
+      vi.advanceTimersByTime(3000);
+      const s2 = FakeSocket.all[1]; s2.open(); s2.recv({ type: 'ready' });
+      let answer = 'pending';
+      const done = c.send('file.begin').then(() => { answer = 'ok'; }, (e: Error) => { answer = e.message; });
+      s.onclose?.();
+      await Promise.resolve(); await Promise.resolve();
+      expect(answer).toBe('pending');
+      expect(c.state()).toBe('online');
+      s2.recv({ type: 'result', id: JSON.parse(s2.sent.at(-1)!).id, ok: true });
+      await done;
+      expect(answer).toBe('ok');
+      c.disconnect();
+    });
     it('a connection that goes silent is dropped and re-established', () => {
       vi.useFakeTimers();
       const { c, s } = online(1000);

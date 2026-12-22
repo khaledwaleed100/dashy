@@ -79,12 +79,13 @@ export function createSaver(d: SaveDeps): SaveFile {
   }
 
   // The plugin's rename silently replaces its target, so: one save at a time looks for a free name and takes it.
-  function settle(fs: Fs, directory: Directory, from: string, name: string, size: number): Promise<string> {
+  function settle(fs: Fs, directory: Directory, from: string, name: string, size: number, check: () => void): Promise<string> {
     const take = async () => {
       for (let n = 1; n < 1000; n++) {
         const to = `${FOLDER}/${numbered(name, n)}`;
         const free = await fs.stat({ path: to, directory }).then(() => false, (e) => (e as { code?: string })?.code === MISSING); // cannot tell: taken
         if (!free) continue;
+        check(); // cancelled meanwhile: it must not appear in the folder
         try { await fs.rename({ from, to, directory, toDirectory: directory }); }
         catch (e) {
           // a refused rename becomes copy + delete inside the plugin, and may stop at any point of that
@@ -120,7 +121,7 @@ export function createSaver(d: SaveDeps): SaveFile {
       } while (at < blob.size);
       check();
       if ((await fs.stat({ path, directory })).size !== blob.size) throw new Error('Not every byte was written');
-      return await settle(fs, directory, path, name, blob.size);
+      return await settle(fs, directory, path, name, blob.size, check);
     } catch (e) {
       await fs.deleteFile({ path, directory }).catch(() => undefined);
       throw e;

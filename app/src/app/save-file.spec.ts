@@ -211,6 +211,13 @@ describe('saveToPhone on the phone', () => {
     expect(p.share.share).not.toHaveBeenCalled();
   });
 
+  it('stopped after the last piece: the file never gets its name', async () => {
+    const p = phone(), c = new AbortController();
+    p.hooks.before = (op) => { if (op === 'stat') c.abort(); };
+    await expect(p.save(new Blob(['x']), 'a.txt', c.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(p.names()).toEqual([]);
+  });
+
   it('a hostile name stays inside the folder', async () => {
     const p = phone();
     await p.save(new Blob(['x']), '../../evil.txt');

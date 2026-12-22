@@ -179,8 +179,8 @@ export class Connection {
 
   // The link is gone (closed by either side, or silent for too long): drop it and schedule a new attempt.
   private lost(ws: WebSocket): void {
+    if (this.ws !== ws || !this.pairing) return; // an old socket closing late must not fail commands on the new one
     this.failPending('Connection lost.');
-    if (this.ws !== ws || !this.pairing) return;
     this.ws = null; // ignore this socket's own late close event
     ws.close();
     if (this.state() === 'online') this.offlineSince.set(Date.now());

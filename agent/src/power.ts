@@ -20,9 +20,11 @@ export function createPower(o: { source: PowerSource; now?: () => number; setTim
   const { source, now = Date.now } = o;
   const setTimer = o.setTimer ?? ((fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; });
   const clearTimer = o.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
-  let on = false, screen = false, until: number | null = null, timer: unknown = null;
+  let on = false, screen = false, until: number | null = null, timer: unknown = null, gen = 0, chain: Promise<unknown> = Promise.resolve();
+  // One call at a time; a failed call must not block the next.
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => { const run = chain.then(fn, fn); chain = run.catch(() => {}); return run; };
 
-  const reset = () => { if (timer !== null) clearTimer(timer); timer = null; until = null; on = false; screen = false; };
+  const reset = () => { gen++; if (timer !== null) clearTimer(timer); timer = null; until = null; on = false; screen = false; };
   const arm = (minutes: number) => {
     if (timer !== null) clearTimer(timer);
     timer = null; until = null;
@@ -32,32 +34,33 @@ export function createPower(o: { source: PowerSource; now?: () => number; setTim
       timer = setTimer(() => { timer = null; reset(); void source.hold(false, false).catch(() => {}); }, ms);
     }
   };
-  const get = async (): Promise<PowerInfo> => {
-    const s = await source.state();
-    if (on && !s.holding) reset(); // helper restarted or lost it: nothing is held any more
-    return { keepAwake: s.holding, screen: s.holding && s.screen, until: on && s.holding ? until : null, mode: s.mode };
+  const read = async (): Promise<PowerInfo> => {
+    let g = gen, st = await source.state();
+    // A timer firing during the read makes it stale: read again rather than report held-with-no-deadline.
+    for (let i = 0; i < 3 && g !== gen; i++) { g = gen; st = await source.state(); }
+    if (on && !st.holding) reset(); // helper restarted or lost it: nothing is held any more
+    return { keepAwake: st.holding, screen: st.holding && st.screen, until: on && st.holding ? until : null, mode: st.mode };
   };
   return {
-    get,
-    async keepAwake(a) {
+    get: () => serial(read),
+    keepAwake: (a) => serial(async () => {
       if (typeof a.on !== 'boolean') throw new Error('Turn Keep awake on or off.');
       if (a.minutes !== undefined && a.minutes !== 0 && a.minutes !== 60 && a.minutes !== 120) throw new Error(BAD_MINUTES);
       if (!a.on) {
-        const was = on;
-        reset(); // state is cleared even if the release fails
-        if (was) await source.hold(false, false);
-        return get();
+        reset(); // hub state is cleared even if the release fails
+        await source.hold(false, false); // always release: the helper may still hold after a failed deadline release
+        return read();
       }
-      const wantScreen = a.screen ?? (on ? screen : false);
-      try { await source.hold(true, wantScreen); } catch (e) { reset(); throw e; }
-      if (!on || a.minutes !== undefined) arm(a.minutes ?? 0);
+      const wasOn = on, wantScreen = a.screen ?? (on ? screen : false);
+      try { await source.hold(true, wantScreen); } catch (e) { if (!wasOn) reset(); throw e; } // while on, keep the previous deadline
+      if (!wasOn || a.minutes !== undefined) arm(a.minutes ?? 0);
       on = true; screen = wantScreen;
-      return get();
-    },
+      return read();
+    }),
     async setMode(mode) {
       const m = await source.setMode(mode);
       if (m === null) throw new Error("This laptop doesn't allow changing the power mode from here.");
-      return get();
+      return serial(read);
     },
     close() { if (timer !== null) clearTimer(timer); timer = null; },
   };

@@ -171,7 +171,7 @@ public static class Pwr {
   public static void Hold(bool on, bool screen) {
     uint f = ES_CONTINUOUS;
     if (on) { f |= ES_SYSTEM_REQUIRED; if (screen) f |= ES_DISPLAY_REQUIRED; }
-    if (SetThreadExecutionState(f) == 0) throw new Exception("SetThreadExecutionState failed");
+    SetThreadExecutionState(f); // returns the previous state (0 is legitimate); the helper records what it asked for
   }
   public static Guid GetOverlay() { Guid g; if (PowerGetEffectiveOverlayScheme(out g) != 0) throw new Exception("overlay unavailable"); return g; }
   public static void SetOverlay(Guid g) { if (PowerSetActiveOverlayScheme(g) != 0) throw new Exception("overlay refused"); }

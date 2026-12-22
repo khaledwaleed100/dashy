@@ -140,3 +140,71 @@ test('fakePowerSource holds and switches', async () => {
   assert.equal(await s.setMode('efficiency'), 'efficiency');
   assert.equal((await s.state()).mode, 'efficiency');
 });
+
+test('off always releases, even when the hub already thinks it is off (failed deadline release)', async () => {
+  let held = false, failRelease = true;
+  const r = rig({
+    hold: async (on) => { if (!on && failRelease) throw new Error('boom'); held = on; },
+    state: async () => ({ holding: held, screen: false, mode: null }),
+  });
+  await r.hub.keepAwake({ on: true, minutes: 60 });
+  r.live()[0].fn();
+  await new Promise((x) => setImmediate(x));
+  assert.equal(held, true);
+  assert.equal((await r.hub.get()).keepAwake, true);
+  failRelease = false;
+  const info = await r.hub.keepAwake({ on: false });
+  assert.equal(held, false);
+  assert.equal(info.keepAwake, false);
+  assert.equal((await r.hub.get()).keepAwake, false);
+});
+
+test('a failed hold(true) while already on keeps the previous deadline and timer', async () => {
+  let fail = false, held = false;
+  const r = rig({
+    hold: async (on) => { if (fail) throw new Error('nope'); held = on; },
+    state: async () => ({ holding: held, screen: false, mode: null }),
+  });
+  await r.hub.keepAwake({ on: true, minutes: 60 });
+  const t = r.live()[0];
+  fail = true;
+  await assert.rejects(r.hub.keepAwake({ on: true, minutes: 120 }), /nope/);
+  assert.equal(t.cleared, false);
+  assert.equal(r.live().length, 1);
+  assert.equal((await r.hub.get()).until, 1_000_000 + 3_600_000);
+});
+
+test('calls are serialised and a failed call does not block the next', async () => {
+  const order: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((res) => { release = res; });
+  let first = true;
+  const r = rig({
+    hold: async (on) => { order.push(`start${on}`); if (first) { first = false; await gate; throw new Error('x'); } order.push(`end${on}`); },
+  });
+  const p1 = r.hub.keepAwake({ on: true, minutes: 60 }).catch(() => 'failed');
+  const p2 = r.hub.keepAwake({ on: false });
+  await new Promise((x) => setImmediate(x));
+  assert.deepEqual(order, ['starttrue'], 'second call waits');
+  release();
+  assert.equal(await p1, 'failed');
+  await p2;
+  assert.deepEqual(order, ['starttrue', 'startfalse', 'endfalse']);
+});
+
+test('get re-reads when the deadline timer fires mid-read', async () => {
+  let held = true, n = 0;
+  const r = rig({
+    hold: async (on) => { held = on; },
+    state: async () => {
+      n++;
+      const snap = held;
+      if (n === 2) { r.live()[0].fn(); await new Promise((x) => setImmediate(x)); } // stale snapshot taken before the release
+      return { holding: snap, screen: false, mode: null };
+    },
+  });
+  await r.hub.keepAwake({ on: true, minutes: 60 }); // state() call 1
+  const info = await r.hub.get(); // call 2 fires the timer, call 3 re-reads
+  assert.equal(info.keepAwake, false);
+  assert.equal(info.until, null);
+});

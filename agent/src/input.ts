@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { KEYS, MODS, type KeyId } from './protocol.ts';
 
 // Remote input (touchpad, keyboard, presentation remote). move/scroll/button are fire-and-forget;
@@ -121,6 +121,7 @@ export function fakeInputSink(): InputSink & { log: unknown[] } {
 // Wraps a sink so every call is also appended as one JSON line to `file` (end-to-end checks).
 // A missing or unwritable file is ignored: logging must never break input.
 export function loggingSink(inner: InputSink, file: string): InputSink {
+  try { writeFileSync(file, ''); } catch { /* ignore */ } // stale lines from an earlier run must not satisfy a check
   const w = (...a: unknown[]) => { try { appendFileSync(file, JSON.stringify(a) + '\n'); } catch { /* ignore */ } };
   return {
     move: (dx, dy) => { w('move', dx, dy); inner.move(dx, dy); },

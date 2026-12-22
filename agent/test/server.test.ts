@@ -246,10 +246,7 @@ test('garbage from an authed socket never closes it or reaches the sink', async 
   c.ws.send('{"type":"in","k":"move","dx":99999999,"dy":-99999999}');
   await wait(150);
   assert.equal(c.ws.readyState, WebSocket.OPEN);
-  for (const l of sink.log as any[][]) {
-    if (l[0] === 'move') { assert.ok(Number.isInteger(l[1]) && Math.abs(l[1]) <= 1000 && Math.abs(l[2]) <= 1000); }
-    else assert.fail('unexpected sink call ' + JSON.stringify(l));
-  }
+  assert.deepEqual(sink.log, [['move', 1000, -1000]]); // every bad message was dropped; only the clamped one got through
   assert.ok(c.msgs.some((m) => m.type === 'stats')); // still served
   c.ws.close(); await s.close();
 });
@@ -324,4 +321,51 @@ test('loggingSink appends one JSON line per call and survives an unwritable file
   rmSync(dir, { recursive: true });
   const bad = loggingSink(fakeInputSink(), join(dir, 'nope', 'x.log'));
   bad.move(1, 1); await bad.releaseAll(); // no throw
+});
+
+test('flood cap is per socket: A flooding does not starve B', async () => {
+  const { sink, s, login } = await inputRig(() => 5_000);
+  const a = await login(), b = await login();
+  for (let i = 0; i < 400; i++) a.ws.send(JSON.stringify({ type: 'in', k: 'move', dx: 1, dy: 0 }));
+  for (let i = 0; i < 400; i++) b.ws.send(JSON.stringify({ type: 'in', k: 'move', dx: 0, dy: 1 }));
+  await wait(300);
+  const m = calls(sink, 'move');
+  assert.equal(m.filter((x) => x[1] === 1).length, 300);
+  assert.equal(m.filter((x) => x[2] === 1).length, 300);
+  a.ws.close(); b.ws.close(); await s.close();
+});
+
+test('a throwing releaseAll never crashes the server', async () => {
+  const sink = { ...fakeInputSink(), releaseAll: () => { throw new Error('boom'); } };
+  const input = createInput({ sink });
+  const s = await startServer({ ...opts, helloTimeoutMs: 2000, input });
+  const c = await open(s.port);
+  c.ws.send(JSON.stringify({ type: 'hello', token: 'secret' })); await wait(60);
+  c.ws.close(); await c.closed; await wait(50);
+  const d = await open(s.port);
+  d.ws.send(JSON.stringify({ type: 'hello', token: 'secret' })); await wait(100);
+  assert.equal(d.msgs[0].type, 'ready');
+  d.ws.close(); await s.close();
+});
+
+test('release on server.close() and on a terminated socket', async () => {
+  const r = await inputRig();
+  const c = await r.login();
+  (c.ws as any)._socket.destroy(); // abrupt drop
+  await wait(100);
+  assert.equal(calls(r.sink, 'releaseAll').length, 1);
+  const c2 = await r.login();
+  await r.s.close();
+  await wait(50);
+  assert.equal(calls(r.sink, 'releaseAll').length, 2);
+  void c2;
+});
+
+test('loggingSink truncates a stale log at start', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dashy-in-'));
+  const f = join(dir, 'log.jsonl');
+  loggingSink(fakeInputSink(), f).move(1, 1);
+  loggingSink(fakeInputSink(), f);
+  assert.equal(readFileSync(f, 'utf8'), '');
+  rmSync(dir, { recursive: true });
 });

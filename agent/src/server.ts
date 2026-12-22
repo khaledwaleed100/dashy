@@ -62,12 +62,12 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
       ws.on('close', () => {
         clearTimeout(timer);
         const was = authed.delete(ws);
-        if (was && authed.size === 0) o.input?.release().catch(() => {}); // the last phone left: nothing may stay held down
+        if (was && authed.size === 0 && o.input) Promise.resolve().then(() => o.input!.release()).catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] input release failed: ${(e as Error).message}`)); // the last phone left: nothing may stay held down
       });
       ws.on('message', async (data, isBinary) => {
         const msg = isBinary ? null : parseClientMsg(data.toString(), authed.has(ws) ? MAX_AUTHED_MESSAGE : 4096);
         if (authed.has(ws)) {
-          if (msg?.type === 'in') { try { o.input?.fast(msg, ws); } catch { /* a bad move never hurts the connection */ } return; }
+          if (msg?.type === 'in') { if (data.toString().length > 4096) return; try { o.input?.fast(msg, ws); } catch { /* a bad move never hurts the connection */ } return; }
           if (msg?.type !== 'cmd') return;
           try {
             const result = await Promise.race([

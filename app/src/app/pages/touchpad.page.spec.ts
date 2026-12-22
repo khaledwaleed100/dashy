@@ -10,13 +10,15 @@ describe('TouchpadPage', () => {
   const state = signal<string>('online');
   let send: ReturnType<typeof vi.fn>;
   let sendFast: ReturnType<typeof vi.fn>;
+  let log: string[]; // ONE timeline for send and sendFast
 
   beforeEach(() => {
     localStorage.clear();
     vi.useFakeTimers();
     state.set('online');
-    send = vi.fn(async () => ({}));
-    sendFast = vi.fn(() => true);
+    log = [];
+    send = vi.fn(async (cmd: string, a?: { b?: string }) => { log.push(cmd === 'input.click' ? `click-${a?.b}` : cmd); return {}; });
+    sendFast = vi.fn((m: { k: string; b?: string; down?: boolean }) => { log.push(m.k === 'btn' ? `btn-${m.b}-${m.down ? 'down' : 'up'}` : m.k); return true; });
     TestBed.configureTestingModule({
       providers: [provideRouter([]), { provide: CONNECTION, useValue: { state, send, sendFast, stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }],
     });
@@ -107,21 +109,26 @@ describe('TouchpadPage', () => {
     expect(kinds.indexOf('btnD')).toBeLessThan(kinds.lastIndexOf('move'));
   });
 
-  it('flushes batched moves before a button message', async () => {
+  it('flushes batched moves before a button message and before a click, on one timeline', async () => {
     const { pad } = render();
     await tap(pad, 1000);
-    sendFast.mockClear();
+    log.length = 0;
     fire(pad, 'pointerdown', { id: 1, x: 50, y: 50, t: 1200 });
-    fire(pad, 'pointermove', { id: 1, x: 62, y: 50, t: 1230 }); // crosses slop, drag starts; pending batch not yet timed out
+    fire(pad, 'pointermove', { id: 1, x: 62, y: 50, t: 1230 }); // crosses slop, drag starts: a move batch is pending
     fire(pad, 'pointermove', { id: 1, x: 80, y: 50, t: 1260 });
-    fire(pad, 'pointerup', { id: 1, x: 80, y: 50, t: 1290 }); // up must flush first
-    const msgs = sendFast.mock.calls.map((c) => c[0]);
-    const up = msgs.findIndex((m) => m.k === 'btn' && !m.down);
-    expect(up).toBeGreaterThan(0);
-    expect(msgs[up - 1].k).toBe('move');
-    // click: batched move is flushed before the click command goes out
-    sendFast.mockClear();
+    fire(pad, 'pointerup', { id: 1, x: 80, y: 50, t: 1290 });
+    expect(log.at(-1)).toBe('btn-left-up');
+    expect(log.at(-2)).toBe('move'); // the pending batch landed before the button-up
     await tick();
+    log.length = 0;
+    // a drag with no button, then an instant tap: the pending move must precede the click
+    fire(pad, 'pointerdown', { id: 1, x: 10, y: 10, t: 5000 });
+    fire(pad, 'pointermove', { id: 1, x: 40, y: 10, t: 5030 });
+    fire(pad, 'pointerup', { id: 1, x: 40, y: 10, t: 5060 });
+    expect(log).toEqual([]); // still batched, nothing sent yet
+    fire(pad, 'pointerdown', { id: 1, x: 40, y: 10, t: 5100 });
+    fire(pad, 'pointerup', { id: 1, x: 40, y: 10, t: 5140 });
+    expect(log).toEqual(['move', 'click-left']);
   });
 
   it('captures the pointer on down and releases it on up', () => {
@@ -302,16 +309,17 @@ describe('TouchpadPage', () => {
       expect(el.querySelector('[data-mod="alt"]')!.getAttribute('aria-pressed')).toBe('false');
     });
 
-    it('going offline releases a held drag and a held on-screen button', async () => {
+    it('going offline releases a held drag and a held on-screen button, and tries input.release', async () => {
       const { f, el } = await dragging();
       const left = el.querySelector('.mb') as HTMLElement;
       (left as unknown as { setPointerCapture: unknown }).setPointerCapture = vi.fn();
       fire(left, 'pointerdown', { id: 9, t: 5000 });
       sendFast.mockClear();
-      state.set('offline');
+      state.set('reconnecting');
       f.detectChanges();
       await tick();
-      expect(fast('btn').map((m) => `${m.b}${m.down}`).sort()).toEqual(['leftfalse', 'leftfalse']);
+      expect(fast('btn').map((m) => `${m.b}${m.down}`)).toEqual(['leftfalse']);
+      expect(released()).toBe(1);
     });
 
     it('a failed input.release never toasts', async () => {
@@ -342,5 +350,165 @@ describe('TouchpadPage', () => {
     send.mockRejectedValueOnce(new Error('Remote input isn\'t available on this laptop.'));
     await tap(pad, 5000);
     expect(session.notice()).toEqual({ text: 'Remote input isn\'t available on this laptop.', bad: true });
+  });
+
+  describe('on-screen buttons', () => {
+    function btns() {
+      const r = render();
+      const [left, right] = [...r.el.querySelectorAll('.mb')] as HTMLElement[];
+      for (const b of [left, right]) (b as unknown as { setPointerCapture: unknown }).setPointerCapture = vi.fn();
+      return { ...r, left, right };
+    }
+    it('hold Left, press Right, lift Left: Right stays down until its own pointer lifts', () => {
+      const { left, right } = btns();
+      fire(left, 'pointerdown', { id: 3, t: 1 });
+      fire(right, 'pointerdown', { id: 4, t: 2 });
+      fire(left, 'pointerup', { id: 3, t: 3 });
+      expect(log.slice(-3)).toEqual(['btn-left-down', 'btn-right-down', 'btn-left-up']);
+      fire(left, 'pointerup', { id: 4, t: 4 }); // another pointer's lift on the wrong element still only releases its own
+      expect(log.at(-1)).toBe('btn-right-up');
+    });
+    it('a tap on the pad while Left is held sends no click and no button-up; the page state stays consistent', async () => {
+      const { pad, left } = btns();
+      fire(left, 'pointerdown', { id: 3, t: 1 });
+      log.length = 0;
+      await tap(pad, 1000, 1);
+      expect(log).toEqual([]);
+      fire(left, 'pointerup', { id: 3, t: 2000 });
+      expect(log).toEqual(['btn-left-up']);
+    });
+    it('Enter and Space on a focused button press it once and release on key up', () => {
+      const { left } = btns();
+      const key = (type: string, k: string, repeat = false) => { const e = new KeyboardEvent(type, { key: k, repeat, bubbles: true, cancelable: true }); left.dispatchEvent(e); };
+      key('keydown', 'Enter');
+      key('keydown', 'Enter', true);
+      key('keyup', 'Enter');
+      key('keydown', ' ');
+      key('keyup', ' ');
+      expect(log).toEqual(['btn-left-down', 'btn-left-up', 'btn-left-down', 'btn-left-up']);
+    });
+  });
+
+  describe('keyboard composition', () => {
+    function open() {
+      const r = render();
+      (r.el.querySelector('.kbtoggle') as HTMLButtonElement).click();
+      r.f.detectChanges();
+      const input = r.el.querySelector('.kbin') as HTMLTextAreaElement;
+      const input_ = (v: string, composing: boolean) => {
+        input.value = v;
+        const e = new Event('input', { bubbles: true });
+        Object.defineProperty(e, 'isComposing', { value: composing });
+        input.dispatchEvent(e);
+      };
+      return { ...r, input, input_ };
+    }
+    it('a composing sequence sends exactly one call with the final text', () => {
+      const { input, input_ } = open();
+      input.dispatchEvent(new Event('compositionstart'));
+      for (const v of ['h', 'he', 'hel']) { input_(v, true); expect(input.value).toBe(v); }
+      input.value = 'hello ';
+      input.dispatchEvent(new Event('compositionend'));
+      input_('', false); // Safari's trailing input event
+      expect(calls('input.text')).toEqual([{ text: 'hello ' }]);
+      expect(input.value).toBe('');
+    });
+    it('Arabic composition sends the final text once', () => {
+      const { input, input_ } = open();
+      input.dispatchEvent(new Event('compositionstart'));
+      input_('م', true); input_('مر', true);
+      input.value = 'مرحبا';
+      input.dispatchEvent(new Event('compositionend'));
+      expect(calls('input.text')).toEqual([{ text: 'مرحبا' }]);
+    });
+    it('a cancelled or empty composition sends nothing', () => {
+      const { input, input_ } = open();
+      input.dispatchEvent(new Event('compositionstart'));
+      input_('h', true);
+      input.value = '';
+      input.dispatchEvent(new Event('compositionend'));
+      expect(calls('input.text')).toEqual([]);
+    });
+    it('a non-composing keyboard still sends one call per input event', () => {
+      const { input_ } = open();
+      input_('a', false); input_('b', false);
+      expect(calls('input.text')).toEqual([{ text: 'a' }, { text: 'b' }]);
+    });
+    it('an armed modifier with one committed letter or space becomes input.key', () => {
+      const { f, el, input_ } = open();
+      (el.querySelector('[data-mod="ctrl"]') as HTMLButtonElement).click();
+      input_(' ', false);
+      f.detectChanges();
+      expect(calls('input.key')).toEqual([{ key: 'Space', mods: ['ctrl'] }]);
+    });
+    it('Enter is ignored while composing; Backspace on an empty field sends input.key Backspace', () => {
+      const { input } = open();
+      const kd = (key: string, o: object = {}) => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...o }));
+      kd('Enter', { isComposing: true });
+      expect(calls('input.key')).toEqual([]);
+      kd('Backspace');
+      kd('Enter');
+      expect(calls('input.key')).toEqual([{ key: 'Backspace' }, { key: 'Enter' }]);
+      input.value = 'x';
+      kd('Backspace'); // text in the field: the browser edits it
+      expect(calls('input.key').length).toBe(2);
+    });
+  });
+
+  describe('keyboard strip layout', () => {
+    afterEach(() => { delete (window as { visualViewport?: unknown }).visualViewport; vi.restoreAllMocks(); });
+    function fakeVv(height: number) {
+      const vv = Object.assign(new EventTarget(), { height, offsetTop: 0 });
+      Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+      return vv;
+    }
+    const kbBottom = (el: HTMLElement) => el.style.getPropertyValue('--kb-bottom');
+
+    it('the pad keeps at least 160 px in a 440 px viewport and the Hide button is inside the strip and reachable', () => {
+      fakeVv(440);
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+      const { f, el } = render();
+      (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
+      f.detectChanges();
+      const host = el;
+      expect(host.style.getPropertyValue('--kbh')).toBe('120px');
+      expect(parseInt(host.style.getPropertyValue('--padh'), 10)).toBeGreaterThanOrEqual(160);
+      const hide = el.querySelector('.kb .kbhide') as HTMLButtonElement;
+      expect(hide).not.toBeNull();
+      hide.click();
+      f.detectChanges();
+      expect(el.querySelector('.kb')).toBeNull();
+      expect(host.style.getPropertyValue('--kbh')).toBe('0px');
+    });
+
+    it('the strip sits above the safe area, and rises with the phone keyboard (visualViewport resize)', () => {
+      const vv = fakeVv(800);
+      Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+      const { f, el } = render();
+      (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
+      f.detectChanges();
+      expect(kbBottom(el)).toContain('--sab');
+      vv.height = 480;
+      vv.dispatchEvent(new Event('resize'));
+      f.detectChanges();
+      expect(kbBottom(el)).toBe('320px');
+      vv.height = 800;
+      vv.dispatchEvent(new Event('resize'));
+      f.detectChanges();
+      expect(kbBottom(el)).toContain('--sab');
+    });
+
+    it('the strip is one scrolling row of keys that are at least 48 px, every control outside the pad too', () => {
+      render();
+      const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('');
+      const rule = (sel: string, decl: string) => new RegExp(`${sel}(?![\\w-])[^{]*\\{[^}]*${decl}`).test(css);
+      expect(rule('\\.keys', 'overflow-x: auto')).toBe(true);
+      expect(rule('\\.k', 'min-height: var\\(--tap\\)')).toBe(true);
+      expect(rule('\\.mb', 'min-height: 56px')).toBe(true);
+      expect(rule('\\.chip', 'min-height: var\\(--tap\\)')).toBe(true);
+      expect(rule('\\.kbtoggle', 'min-height: var\\(--tap\\)')).toBe(true);
+      expect(rule('\\.kbin', 'min-height: var\\(--tap\\)')).toBe(true);
+      expect(rule('\\.kb', 'bottom: var\\(--kb-bottom')).toBe(true);
+    });
   });
 });

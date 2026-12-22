@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { createGestures, type PadAction } from '../gestures';
 import { chunkText, createSticky, type Sticky } from '../keyboard-keys';
 import { createBatcher } from '../move-batcher';
@@ -15,7 +15,11 @@ const KEYS: { id: string; label: string; aria: string }[] = [
   { id: 'Home', label: 'Home', aria: 'Home' }, { id: 'End', label: 'End', aria: 'End' }, { id: 'PageUp', label: 'PgUp', aria: 'Page up' }, { id: 'PageDown', label: 'PgDn', aria: 'Page down' },
   { id: 'Enter', label: 'Enter', aria: 'Enter' },
 ];
-const SIMPLE = /^[a-z0-9]$/;
+const SIMPLE = /^[a-z0-9 ]$/;
+const PAD_MIN = 160; // the pad never shrinks below this while the keyboard strip is open
+const PAD_MAX = 380;
+const CHROME = 230; // header, buttons, speed and toggle above/below the pad (the page scrolls past them)
+const PHONE_KB_MIN = 80; // a visual-viewport shrink at least this big is the phone's own keyboard
 
 function loadSpeed(): SpeedId {
   try {
@@ -29,7 +33,7 @@ function loadSpeed(): SpeedId {
 @Component({
   selector: 'app-touchpad-page',
   imports: [PageHead],
-  host: { '[class.kbopen]': 'kbOpen()', '[style.--lift]': 'lift() + "px"' },
+  host: { '[class.kbopen]': 'kbOpen()', '[style.--kb-bottom]': 'kbBottom()', '[style.--kbh]': 'kbh() + "px"', '[style.--padh]': 'padh()' },
   template: `
     <app-page-head section="touchpad" />
     <div #padEl class="pad glass" role="group" aria-label="Touchpad. Drag to move the pointer."
@@ -37,7 +41,8 @@ function loadSpeed(): SpeedId {
       (contextmenu)="$event.preventDefault()"></div>
     <div class="btns">
       @for (b of buttons; track b.id) {
-        <button class="mb btn" [attr.aria-label]="b.label + ' mouse button'" (pointerdown)="btnDown($event, b.id)" (pointerup)="btnUp()" (pointercancel)="btnUp()" (lostpointercapture)="btnUp()" (contextmenu)="$event.preventDefault()">{{ b.label }}</button>
+        <button class="mb btn" [attr.aria-label]="b.label + ' mouse button'" (pointerdown)="btnDown($event, b.id)" (pointerup)="btnUp($event)" (pointercancel)="btnUp($event)" (lostpointercapture)="btnUp($event)"
+          (keydown)="btnKey($event, b.id, true)" (keyup)="btnKey($event, b.id, false)" (blur)="btnKeyEnd()" (contextmenu)="$event.preventDefault()">{{ b.label }}</button>
       }
     </div>
     <div class="speed" role="radiogroup" aria-label="Pointer speed">
@@ -48,9 +53,12 @@ function loadSpeed(): SpeedId {
     <button class="btn kbtoggle" [attr.aria-expanded]="kbOpen()" (click)="toggleKb()">{{ kbOpen() ? 'Hide keyboard' : 'Keyboard' }}</button>
     <p class="hint">Two fingers scroll or right-click. Tap, then touch again and drag to drag.</p>
     @if (kbOpen()) {
-      <section class="kb glass" aria-label="Keyboard">
-        <textarea #kbin class="kbin" rows="1" aria-label="Type on the laptop" placeholder="Type here" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-          (input)="typed($event)" (keydown.enter)="$event.preventDefault(); key('Enter')"></textarea>
+      <section #kbpanel class="kb glass" aria-label="Keyboard">
+        <div class="kbhead">
+          <textarea #kbin class="kbin" rows="1" aria-label="Type on the laptop" placeholder="Type here" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+            (input)="typed($event)" (compositionstart)="composing = true" (compositionend)="composed($event)" (keydown)="fieldKey($event)"></textarea>
+          <button class="k kbhide" aria-label="Hide keyboard" (click)="toggleKb()">Hide</button>
+        </div>
         <div class="keys" (mousedown)="$event.preventDefault()">
           @for (m of mods; track m.id) {
             <button class="k mod" [attr.data-mod]="m.id" [attr.aria-pressed]="armed()[m.id]" [class.on]="armed()[m.id]" (click)="tapMod(m.id)">{{ m.label }}</button>
@@ -63,8 +71,8 @@ function loadSpeed(): SpeedId {
     }`,
   styles: `
     :host { display: block; }
-    :host(.kbopen) { padding-bottom: 260px; }
-    .pad { height: min(46dvh, 380px); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border-radius: 20px; }
+    :host(.kbopen) { padding-bottom: var(--kbh, 0px); }
+    .pad { height: var(--padh, min(46dvh, 380px)); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border-radius: 20px; }
     .btns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin-top: var(--s2); }
     .mb, .kbtoggle { min-height: var(--tap); font: 600 16px Barlow, sans-serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
     .mb { min-height: 56px; }
@@ -73,10 +81,14 @@ function loadSpeed(): SpeedId {
     .chip { flex: 1; min-height: var(--tap); border-radius: 16px; border: 1px solid var(--glass-border); background: var(--glass); color: var(--text); font: 600 15px Barlow, sans-serif; cursor: pointer;
       &.on { background: var(--glass-strong); border-color: var(--mint); }
       &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } }
-    .kb { position: fixed; left: 0; right: 0; bottom: var(--lift, 0px); z-index: 30; padding: var(--s2); display: grid; gap: var(--s2); border-radius: 20px 20px 0 0; }
-    .kbin { width: 100%; min-height: var(--tap); padding: 12px var(--s4); resize: none; box-sizing: border-box; border-radius: 16px; border: 1px solid var(--glass-border); background: var(--glass); color: var(--text); font: 500 16px Barlow, sans-serif;
+    .kb { position: fixed; left: 0; right: 0; bottom: var(--kb-bottom, 0px); z-index: 30; padding: var(--s2); display: grid; gap: var(--s2); border-radius: 20px 20px 0 0; }
+    .kbhead { display: flex; gap: var(--s2); align-items: stretch; }
+    .kbhead .kbin { flex: 1; min-width: 0; }
+    .kbhide { min-width: 64px; }
+    .kbin { width: 100%; min-height: var(--tap); padding: 12px var(--s4); resize: none; box-sizing: border-box; max-height: 96px; border-radius: 16px; border: 1px solid var(--glass-border); background: var(--glass); color: var(--text); font: 500 16px Barlow, sans-serif;
       &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } }
-    .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .keys { display: flex; gap: 6px; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; }
+    .keys .k { flex: 0 0 auto; min-width: 52px; padding: 0 12px; }
     .k { min-height: var(--tap); border-radius: 14px; border: 1px solid var(--glass-border); background: var(--glass); color: var(--text); font: 600 15px Barlow, sans-serif; cursor: pointer; touch-action: manipulation;
       &.on { background: var(--glass-strong); border-color: var(--mint); }
       &:active { background: var(--glass-strong); }
@@ -92,11 +104,18 @@ export class TouchpadPage {
   protected readonly speed = signal<SpeedId>(loadSpeed());
   protected readonly kbOpen = signal(false);
   protected readonly lift = signal(0);
+  protected readonly kbh = signal(0); // measured height of the open keyboard strip
+  private readonly avail = signal(typeof window === 'undefined' ? 800 : (window.visualViewport?.height ?? window.innerHeight));
+  protected readonly kbBottom = computed(() => (this.lift() >= PHONE_KB_MIN ? `${this.lift()}px` : 'var(--sab, 0px)'));
+  protected readonly padh = computed(() => (this.kbOpen() ? `${Math.max(PAD_MIN, Math.min(PAD_MAX, this.avail() - this.kbh() - CHROME))}px` : 'min(46dvh, 380px)'));
+  protected composing = false;
+  private readonly kbpanel = viewChild<ElementRef<HTMLElement>>('kbpanel');
   protected readonly armed = signal<Sticky>({ ctrl: false, alt: false, shift: false, win: false });
   private readonly kbin = viewChild<ElementRef<HTMLTextAreaElement>>('kbin');
   private readonly sticky = createSticky();
   private readonly tracked = new Set<number>();
-  private held: 'left' | 'right' | null = null;
+  private readonly held = new Map<number, 'left' | 'right'>(); // owning pointer id (-1: keyboard) -> button
+  private heldLeft = () => [...this.held.values()].includes('left');
   private curT = 0;
 
   private readonly batcher = createBatcher({
@@ -107,6 +126,7 @@ export class TouchpadPage {
   private readonly gestures = createGestures((a: PadAction) => {
     if (a.a === 'move') { this.batcher.add(a.dx, a.dy, this.curT); return; }
     if (a.a === 'scroll') { this.conn.sendFast({ type: 'in', k: 'scroll', dx: a.dx, dy: a.dy }); return; }
+    if (this.heldLeft() && ((a.a === 'click' && a.b === 'left') || a.a === 'down' || a.a === 'up')) return; // the physical Left button owns the left button: a tap or drag-start must not end it
     this.batcher.flush(); // batched moves must land before any button event
     if (a.a === 'click') void this.session.run('input.click', { b: a.b });
     else this.conn.sendFast({ type: 'in', k: 'btn', b: 'left', down: a.a === 'down' });
@@ -116,7 +136,11 @@ export class TouchpadPage {
     const onVis = () => { if (document.visibilityState === 'hidden') this.release(); };
     document.addEventListener('visibilitychange', onVis);
     const vv = window.visualViewport;
-    const onVv = () => { if (vv) this.lift.set(this.kbOpen() ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0); };
+    const onVv = () => {
+      if (!vv) return;
+      this.avail.set(vv.height);
+      this.lift.set(this.kbOpen() ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0);
+    };
     vv?.addEventListener('resize', onVv);
     vv?.addEventListener('scroll', onVv);
     inject(DestroyRef).onDestroy(() => {
@@ -126,7 +150,18 @@ export class TouchpadPage {
       this.release();
     });
     // the link going down must never leave a button or a drag held on the laptop's side
-    effect(() => { if (this.conn.state() !== 'online') this.release(); });
+    effect(() => { if (this.conn.state() !== 'online') untracked(() => this.release()); });
+    // keep the page's bottom padding equal to the strip's real height, so the pad and the Hide button are never covered
+    effect((onCleanup) => {
+      const el = this.kbpanel()?.nativeElement;
+      if (!el) { this.kbh.set(0); return; }
+      const measure = () => this.kbh.set(el.offsetHeight);
+      measure();
+      if (typeof ResizeObserver === 'undefined') return;
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      onCleanup(() => ro.disconnect());
+    });
   }
 
   /** Lets go of everything held (drag, on-screen button, modifiers) and tells the laptop; used on leave, hide and offline. */
@@ -134,7 +169,8 @@ export class TouchpadPage {
     this.gestures.reset(); // releases a held drag (sends button up)
     this.batcher.stop();
     this.tracked.clear();
-    if (this.held) { const b = this.held; this.held = null; this.conn.sendFast({ type: 'in', k: 'btn', b, down: false }); }
+    for (const b of new Set(this.held.values())) this.conn.sendFast({ type: 'in', k: 'btn', b, down: false });
+    this.held.clear();
     this.sticky.clear();
     this.syncMods();
     try { void Promise.resolve(this.conn.send('input.release')).catch(() => {}); } catch { /* best effort, never a toast */ }
@@ -166,18 +202,29 @@ export class TouchpadPage {
   protected btnDown(e: PointerEvent, b: 'left' | 'right'): void {
     e.preventDefault();
     try { (e.currentTarget as Element).setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
-    if (this.held) this.btnUp();
+    this.press(e.pointerId, b);
+  }
+  protected btnUp(e: PointerEvent): void { this.lift_(e.pointerId); }
+  private press(owner: number, b: 'left' | 'right'): void {
+    if (this.held.has(owner)) this.lift_(owner);
     this.batcher.flush();
-    this.held = b;
+    this.held.set(owner, b);
     this.conn.sendFast({ type: 'in', k: 'btn', b, down: true });
   }
-  protected btnUp(): void {
-    const b = this.held;
-    if (!b) return;
-    this.held = null;
+  private lift_(owner: number): void {
+    const b = this.held.get(owner);
+    if (!b) return; // only the pointer that pressed a button may release it
+    this.held.delete(owner);
     this.batcher.flush();
     this.conn.sendFast({ type: 'in', k: 'btn', b, down: false });
   }
+  /** Keyboard users: Enter or Space on a focused Left/Right button presses it, releasing on key up or blur. */
+  protected btnKey(e: KeyboardEvent, b: 'left' | 'right', down: boolean): void {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (down) { if (!e.repeat && !this.held.has(-1)) this.press(-1, b); } else this.lift_(-1);
+  }
+  protected btnKeyEnd(): void { this.lift_(-1); }
 
   // ---- speed ----
   protected setSpeed(id: SpeedId): void {
@@ -189,22 +236,35 @@ export class TouchpadPage {
   protected toggleKb(): void {
     const open = !this.kbOpen();
     this.kbOpen.set(open);
-    if (!open) { this.lift.set(0); this.sticky.clear(); this.syncMods(); return; }
+    if (!open) { this.composing = false; this.lift.set(0); this.sticky.clear(); this.syncMods(); return; }
     setTimeout(() => this.kbin()?.nativeElement.focus(), 0);
   }
   private syncMods(): void { this.armed.set({ ...this.sticky.state }); }
   protected tapMod(m: keyof Sticky): void { this.sticky.tap(m); this.syncMods(); }
 
+  /** One call per committed input: while an IME is composing nothing is sent or cleared; the final text goes out once on compositionend. */
   protected typed(e: Event): void {
-    const el = e.target as HTMLTextAreaElement;
+    if (this.composing || (e as InputEvent).isComposing) return;
+    this.commit(e.target as HTMLTextAreaElement);
+  }
+  protected composed(e: Event): void {
+    this.composing = false;
+    this.commit(e.target as HTMLTextAreaElement); // a trailing input event (Safari) then finds the field empty and sends nothing
+  }
+  private commit(el: HTMLTextAreaElement): void {
     const text = el.value;
     el.value = '';
     if (!text) return;
     const mods = this.sticky.consume();
     this.syncMods();
     const low = text.toLowerCase();
-    if (mods.length && SIMPLE.test(low)) { void this.session.run('input.key', { key: low, mods }); return; }
+    if (mods.length && SIMPLE.test(low)) { void this.session.run('input.key', { key: low === ' ' ? 'Space' : low, mods }); return; }
     for (const piece of chunkText(text)) void this.session.run('input.text', { text: piece });
+  }
+  protected fieldKey(e: KeyboardEvent): void {
+    if (e.isComposing || this.composing || e.keyCode === 229) return;
+    if (e.key === 'Enter') { e.preventDefault(); this.key('Enter'); }
+    else if (e.key === 'Backspace' && !(e.target as HTMLTextAreaElement).value) { e.preventDefault(); this.key('Backspace'); }
   }
 
   protected key(key: string): void {

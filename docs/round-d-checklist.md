@@ -13,8 +13,8 @@ For you, on your real phone and laptop. It takes about 40 minutes. For each step
 
 3. Open your PowerPoint file in a slide show (or open the Google Slides deck and start Present). Then on the phone open **Remote** and tap **Next** three times, then **Previous** once.
    You should see: the slides move forward three and back one. The two big buttons fill a good part of the screen and are easy to hit without looking.
-4. Exit the show. Open the file normally (not a show) and tap **Start show**.
-   You should see: the show starts from the first slide (F5). In Google Slides, Start show may need the Slides tab to be the front window: click it once on the laptop first.
+4. Exit the show. Open the file normally (not a show) and tap **Start show**. Then open the Google Slides deck in a browser and tap **Start in browser**.
+   You should see: the PowerPoint show starts from the first slide (F5). In the browser, Start in browser (Ctrl+F5) presents the deck; plain Start show only reloads the tab there. Either may need the slide window to be the front window: click it once on the laptop first.
 5. Tap **Black screen**, then tap it again.
    You should see: the show goes black, then comes back. The button shows as on while black.
 6. Tap **End show**.
@@ -57,7 +57,7 @@ For you, on your real phone and laptop. It takes about 40 minutes. For each step
 Open Notepad on the laptop and click in it first.
 
 20. On the Touchpad page tap **Keyboard**. Type `hello world` in the field.
-    You should see: the text appears in Notepad as you type. The field clears itself after each character. The pad stays at a usable size and the **Hide** button and the key row are not covered by the phone's keyboard. You can still drag on the pad to move the pointer.
+    You should see: the text appears in Notepad as you type (on a keyboard that composes words, such as Gboard or Samsung with suggestions, a word appears when it is finished, so per word rather than per letter). The field clears itself after each character. The pad stays at a usable size and the **Hide** button and the key row are not covered by the phone's keyboard. You can still drag on the pad to move the pointer.
 21. Type an Arabic sentence (switch your phone keyboard to Arabic).
     You should see: the same Arabic text, letters joined correctly, in Notepad.
 22. Type an emoji from the phone's emoji keyboard, then a mix such as `ok 😀 نعم`.
@@ -91,13 +91,13 @@ This is the most important keyboard test, because phone keyboards compose words 
 After each of these, check on the laptop: type a letter on the real keyboard (it must be a normal lowercase letter, not a shortcut), and move and click the real mouse (it must behave normally, not as a drag).
 
 33. Open the keyboard strip, tap **Ctrl** so it lights up, then press the phone's Back button to leave the page. On the laptop, press `a` in Notepad.
-    You should see: a plain `a`, not Ctrl+A (select all).
+    You should see: a plain `a`, not Ctrl+A (select all). Also: hold **Left** on the phone while dragging in Notepad, end the input helper's `powershell.exe` in Task Manager (Details), then let go. You should see the laptop's mouse is normal and nothing is still dragging (an armed Ctrl alone proves nothing here, because it is only a phone-side state).
 34. Hold the **Left** button on the phone (you are dragging), then press Home or switch to another app on the phone while still holding.
     You should see: the drag ends on the laptop; the mouse moves freely afterwards.
 35. Start a drag (tap, then touch and drag) in the middle of selecting text, then **close the Dashy app** (swipe it away) while your finger is down.
     You should see: the selection ends and the laptop's mouse is normal.
 36. Start a drag, then turn Wi-Fi off on the phone while dragging.
-    You should see: within a moment the drag ends on the laptop. Turn Wi-Fi on and check the pad works again.
+    You should see: after about 5 seconds the drag ends on the laptop (the laptop notices the dead link). Turn Wi-Fi on and check the pad works again. Variant: start a drag, turn Wi-Fi off and back on within 10 to 15 seconds, and check the pointer is not still dragging (move the pointer without touching the pad; nothing should be selected or dragged), then that the pad works normally.
 37. Start a drag, then on the laptop close and restart Dashy while dragging (close the window, run **Start Dashy.bat**).
     You should see: nothing is stuck after the restart.
 38. Hold **Right** on the phone and leave the page.
@@ -115,11 +115,15 @@ These are Windows rules, not bugs. Check that Dashy fails quietly (no crash, no 
 
 ## I. Look at these carefully (they can't be tested off the laptop)
 
-- **The input helper compiles:** the input helper's code is compiled by Windows PowerShell 5.1 the first time you use it. A compile error would only turn **remote input** off (you would see "Remote input isn't available" or the helper failing to answer); volume, brightness, media and every other control keep working because they use the other helper. If Touchpad or Keyboard do nothing at all, tell me: this is the first thing to suspect.
+- **The input helper compiles:** the input helper's code is compiled by Windows PowerShell 5.1 the first time you use it. A compile error would only turn **remote input** off (you would see "The helper process stopped unexpectedly." or "The laptop input is restarting — try again.", or the helper failing to answer); volume, brightness, media and every other control keep working because they use the other helper. If Touchpad or Keyboard do nothing at all, tell me: this is the first thing to suspect.
 - **`SendInput` itself:** the structure sizes and constants (mouse, keyboard and Unicode input) are only proven on Windows. If the pointer never moves, or letters come out wrong (wrong letter, or nothing), note exactly what.
 - **Unicode typing of emoji and rare characters:** emoji are typed as two halves (surrogate pairs). Check an emoji arrives as one emoji, not two boxes.
 - **Wheel direction and amount:** a full 14 px of finger travel is one wheel notch. Check two fingers up scrolls the page down like a phone, and report if scrolling feels too fast or too steppy.
 - **Closing after 2 minutes:** after 2 idle minutes the input helper should close (Task Manager → Details shows one fewer `powershell.exe`), and start again on your next touch.
-- **Restart and release:** after a restart, a crash of the helper (end its `powershell.exe` in Task Manager while Ctrl is armed on the phone) or the phone vanishing, nothing stays held down.
+- **Restart and release:** after a restart, a crash of the helper (end its `powershell.exe` in Task Manager while **Left** is held on the phone and you are dragging; an armed Ctrl proves nothing) or the phone vanishing, nothing stays held down.
 - **Swapped mouse buttons:** if your Windows is set to "primary button: right", check that the phone's Left still clicks and that nothing stays stuck after leaving the page (the release asks Windows which buttons are physically down; how that pairs with swapped buttons is unverified).
+- **Lock while dragging:** hold **Left** on the phone, lock the laptop (Win+L or Controls, Lock), unlock it and check nothing is dragging and the real mouse is normal.
+- **Arabic layout:** switch the laptop's keyboard layout to Arabic, start a slide show and tap **Black screen** (the `b` key): it must still go black. Check that Previous, Next and Start show also work with that layout active.
+- **Gboard and Samsung typing:** repeat the typing checks (28 to 30) once more with a long sentence of 10 or more words and suggestions on, and tap Enter or an arrow while a word is half typed: the word must appear first, then the key (the key must not jump ahead).
+- **Thumb drift on Left/Right** (step 17): while holding the on-screen **Left** button with one thumb and dragging with another finger, watch whether the holding thumb drifting slightly sideways lets the button go too early; note it if it does.
 - **Typing speed:** type quickly (a long sentence in one go). Nothing should be dropped, reordered or doubled. If the laptop falls behind you may see "The laptop can't keep up with typing — wait a moment."; note when.

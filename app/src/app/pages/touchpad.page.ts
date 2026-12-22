@@ -118,6 +118,7 @@ export class TouchpadPage {
   private readonly held = new Map<number, 'left' | 'right'>(); // owning pointer id (-1: keyboard) -> button
   private heldLeft = () => [...this.held.values()].includes('left');
   private curT = 0;
+  private gen = 0; // bumped by release(): pieces of a paste still waiting to go out are dropped
   private sendTail: Promise<unknown> | null = null; // while a long paste is still going out, later typing waits behind it
   private showT: ReturnType<typeof setTimeout> | null = null;
 
@@ -143,16 +144,19 @@ export class TouchpadPage {
       if (!vv) return;
       this.avail.set(vv.height);
       this.lift.set(this.kbOpen() ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0);
+    };
+    const onResize = () => {
+      onVv();
       if (this.kbOpen()) { // the screen got shorter after the panel opened (the phone keyboard rose): keep the pad clear of the strip again
         if (this.showT !== null) clearTimeout(this.showT);
         this.showT = setTimeout(() => { this.showT = null; this.showPad(); }, 60);
       }
     };
-    vv?.addEventListener('resize', onVv);
+    vv?.addEventListener('resize', onResize); // only a resize re-scrolls the page; a visual-viewport scroll (pinch, keyboard pan) must not fight the user
     vv?.addEventListener('scroll', onVv);
     inject(DestroyRef).onDestroy(() => {
       document.removeEventListener('visibilitychange', onVis);
-      vv?.removeEventListener('resize', onVv);
+      vv?.removeEventListener('resize', onResize);
       vv?.removeEventListener('scroll', onVv);
       if (this.showT !== null) clearTimeout(this.showT);
       this.release();
@@ -182,6 +186,7 @@ export class TouchpadPage {
     this.held.clear();
     this.sticky.clear();
     this.syncMods();
+    this.gen++;
     this.composing = false; // a composition cut short by hiding the page or a drop never ends with compositionend
     const field = this.kbin()?.nativeElement;
     if (field) field.value = '';
@@ -302,11 +307,13 @@ export class TouchpadPage {
     const pieces = chunkText(text);
     if (pieces.length === 1) { this.send('input.text', { text: pieces[0] }); return; }
     // a long paste goes out one piece at a time, each after the laptop answered the one before (a flood would hit its queue limit)
-    this.chain(async () => { for (const piece of pieces) if (!(await this.session.run('input.text', { text: piece })).ok) break; });
+    const gen = this.gen;
+    this.chain(async () => { for (const piece of pieces) { if (gen !== this.gen) break; if (!(await this.session.run('input.text', { text: piece })).ok) break; } });
   }
   /** Sends now, or behind a long paste that is still going out, so the order the user typed in is kept. */
   private send(cmd: string, args: Record<string, unknown>): void {
-    if (this.sendTail) this.chain(async () => { await this.session.run(cmd, args); });
+    const gen = this.gen;
+    if (this.sendTail) this.chain(async () => { if (gen === this.gen) await this.session.run(cmd, args); });
     else void this.session.run(cmd, args);
   }
   private chain(job: () => Promise<void>): void {

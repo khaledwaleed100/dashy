@@ -267,6 +267,35 @@ describe('TouchpadPage', () => {
     expect(log.filter((c) => c === 'input.key' || c === 'input.text').at(-1)).toBe('input.key');
   });
 
+  it('leaving the page (or hiding it) mid-paste stops the remaining pieces', async () => {
+    const { f, el } = render();
+    (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
+    f.detectChanges();
+    send.mockImplementation(async (cmd: string) => { log.push(cmd); await new Promise((r) => setTimeout(r, 30)); return {}; });
+    const input = el.querySelector('.kbin') as HTMLTextAreaElement;
+    input.value = 'z'.repeat(5000);
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(70); // about two pieces are out
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await vi.advanceTimersByTimeAsync(2000);
+    const n = calls('input.text').length;
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThan(10);
+    const g = render();
+    (g.el.querySelector('.kbtoggle') as HTMLButtonElement).click();
+    g.f.detectChanges();
+    send.mockClear();
+    const input2 = g.el.querySelector('.kbin') as HTMLTextAreaElement;
+    input2.value = 'q'.repeat(5000);
+    input2.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(40);
+    g.f.destroy();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(calls('input.text').length).toBeLessThan(10);
+  });
+
   it('a failed piece of a long paste stops the rest', async () => {
     const { f, el } = render();
     (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
@@ -652,6 +681,31 @@ describe('TouchpadPage', () => {
       await vi.advanceTimersByTimeAsync(200);
       expect(scrollBy).toHaveBeenCalledTimes(1);
       expect(scrollBy).toHaveBeenCalledWith(0, 80); // pad top 100 + 160 - strip top 180
+      delete (window as { scrollBy?: unknown }).scrollBy;
+    });
+
+    it('a visual-viewport scroll never re-runs the pad scroll; only a resize does', async () => {
+      const vv = fakeVv(780);
+      Object.defineProperty(window, 'innerHeight', { value: 780, configurable: true });
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+      const scrollBy = vi.fn();
+      vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      (window as unknown as { scrollBy: unknown }).scrollBy = scrollBy;
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const top = this.classList.contains('kb') ? 180 : this.classList.contains('pad') ? 100 : 0;
+        return { top, bottom: top + 100, left: 0, right: 360, width: 360, height: 100, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+      });
+      const { f, el } = render();
+      (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
+      f.detectChanges();
+      await vi.advanceTimersByTimeAsync(10);
+      scrollBy.mockClear();
+      vv.dispatchEvent(new Event('scroll'));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(scrollBy).not.toHaveBeenCalled();
+      vv.dispatchEvent(new Event('resize'));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(scrollBy).toHaveBeenCalledTimes(1);
       delete (window as { scrollBy?: unknown }).scrollBy;
     });
 

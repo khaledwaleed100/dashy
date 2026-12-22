@@ -4,17 +4,19 @@ import { HoldButton } from '../hold-button';
 import { PageHead } from '../page-head';
 import { PowerState } from '../power-state';
 import { Session } from '../session';
+import { SoundByApp } from '../sound-by-app';
 import { throttle } from '../throttle';
 
 @Component({
   selector: 'app-controls-page',
-  imports: [PageHead, Fader, HoldButton],
+  imports: [PageHead, Fader, HoldButton, SoundByApp],
   template: `
     <app-page-head section="controls" />
     <section class="glass group">
       <app-fader label="Laptop volume" [value]="volume()" (changed)="setVolume($event)" />
       <button class="btn ghost" [attr.aria-pressed]="muted()" (click)="toggleMute()">{{ muted() ? 'Unmute laptop' : 'Mute laptop' }}</button>
     </section>
+    <app-sound-by-app />
     <section class="glass group">
       <app-fader label="Built-in screen brightness" [value]="brightness() ?? 0" [disabled]="brightness() === null" (changed)="setBrightness($event)" />
       <p class="hint">{{ brightness() === null ? "This laptop's screen doesn't allow brightness changes." : "Changes the laptop's own screen. External monitors can't be controlled from here." }}</p>

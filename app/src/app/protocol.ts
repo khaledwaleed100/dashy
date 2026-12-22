@@ -37,3 +37,9 @@ export type TaskGroup = { name: string; count: number; cpu: number; mem: number;
 
 /** One entry of `apps.list`: a program the laptop can open. */
 export type AppEntry = { id: string; name: string };
+
+/** One entry of `mixer.list`: a program with a sound session. `app` is the lowercase key, `name` what to show, `volume` 0-100. */
+export type MixerApp = { app: string; name: string; volume: number; muted: boolean; active: boolean };
+export type PowerMode = 'efficiency' | 'balanced' | 'performance';
+/** Reply of `power.get`: `until` is the epoch ms the laptop may sleep again, null = until turned off. */
+export type PowerInfo = { keepAwake: boolean; screen: boolean; until: number | null; mode: PowerMode | null };

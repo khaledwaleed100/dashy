@@ -85,16 +85,28 @@ export function createAlerts(deps: AlertDeps) {
 
   const listeners = new Set<(a: Alert) => void>(), kept: { a: Alert; seen: number }[] = [];
   let id = deps.startId;
-  const sentAt: Partial<Record<AlertKind, number>> = {}; // for the 10-minute rule
   // false when the clock has jumped back: better one alert too many than silent for hours
   const within = (at: number | undefined, ms: number) => at !== undefined && now() - at >= 0 && now() - at < ms;
+
+  // For the 10-minute rule. sentAt (wall clock) is what gets saved; sentRun is the same moment on `elapsed`,
+  // which within a run moves by whichever clock moved more: the monotonic one when the wall clock is set
+  // back, the wall clock over a sleep that the monotonic one did not count.
+  const sentAt: Partial<Record<AlertKind, number>> = {}, sentRun: Partial<Record<AlertKind, number>> = {};
+  let lastWall = now(), lastMono = mono(), run = 0;
+  const elapsed = () => {
+    const wall = now(), steady = mono();
+    run += Math.max(0, wall - lastWall, steady - lastMono);
+    lastWall = wall;
+    lastMono = steady;
+    return run;
+  };
 
   const streak: Record<Part, Streak> = { cpu: noStreak(), gpu: noStreak() };
   // Heat comes in episodes, which end when every readable part is 5 below. Within one, each part alerts once.
   const fired: Record<Part, boolean> = { cpu: false, gpu: false };
-  const unconfirmed: Record<Part, boolean> = { cpu: false, gpu: false }; // fired, as restored, not yet checked
+  const readAt: Partial<Record<Part, number>> = {}; // when a part that alerted was last read, or restored
   let unsent: { fired: Record<Part, boolean>; at: number | undefined } | null = null; // heat, while its name is awaited
-  let lowArmed = true, lowUnconfirmed = false;
+  let lowArmed = true;
   let chargedArmed = true, chargedFresh = true; // fresh: not yet judged, so already full is not news
   let ownAction: { at: number } | undefined; // the owner's last sleep or shutdown from the phone
   let top: { name: string; at: number } | null = null;
@@ -111,9 +123,13 @@ export function createAlerts(deps: AlertDeps) {
     const was = readAlertSettings(old.settings), sent = isObject(old.sent) ? old.sent : {};
     for (const kind of KINDS) {
       if (JSON.stringify(was[kind]) !== JSON.stringify(settings[kind])) continue; // changed meanwhile: start afresh
-      for (const k of SENT[kind]) if (Number.isFinite(sent[k])) sentAt[k] = sent[k] as number;
-      if (kind === 'hot' && isObject(old.fired)) for (const p of PARTS) unconfirmed[p] = fired[p] = old.fired[p] === true;
-      if (kind === 'low' && old.lowArmed === false && within(sentAt.low, LOW_TOLD)) { lowArmed = false; lowUnconfirmed = true; }
+      for (const k of SENT[kind]) {
+        if (!Number.isFinite(sent[k])) continue;
+        const at = (sentAt[k] = sent[k] as number);
+        if (now() >= at) sentRun[k] = run - (now() - at);
+      }
+      if (kind === 'hot' && isObject(old.fired)) for (const p of PARTS) if (old.fired[p] === true) { fired[p] = true; readAt[p] = now(); }
+      if (kind === 'low' && old.lowArmed === false && within(sentAt.low, LOW_TOLD)) lowArmed = false;
     }
   }
 
@@ -144,7 +160,9 @@ export function createAlerts(deps: AlertDeps) {
   };
   // Marks the kind as sent, unless one went out too recently.
   const claim = (kind: AlertKind) => {
-    if (within(sentAt[kind], AGAIN)) return false;
+    const t = elapsed(), last = sentRun[kind];
+    if (last !== undefined && t - last < AGAIN) return false;
+    sentRun[kind] = t;
     sentAt[kind] = now();
     return true;
   };
@@ -177,18 +195,17 @@ export function createAlerts(deps: AlertDeps) {
       const s = streak[part], v = temps[part];
       const temp = typeof v === 'number' && Number.isFinite(v) ? v : null;
       if (temp !== null) {
-        tempAt[part] = now();
+        tempAt[part] = readAt[part] = now();
         readable.push(temp);
-        // after a restart: what no longer holds is forgotten
-        if (unconfirmed[part] && temp < limit) fired[part] = false;
-        unconfirmed[part] = false;
       }
       if (temp === null || temp < limit) { s.since = null; continue; }
       if (s.since === null || r.t - s.last > gap || r.t < s.last) s.since = r.t;
       s.last = r.t;
       if (!fired[part] && r.t - s.since >= HOT_FOR - JITTER) ready.push({ part, temp });
     }
-    if (readable.length && readable.every((t) => t <= limit - 5)) endEpisode();
+    // A failed reading is not a cool one: a part that alerted and was read lately must be seen to cool.
+    const unseen = PARTS.some((p) => fired[p] && !Number.isFinite(temps[p]) && within(readAt[p], FRESH + 1));
+    if (readable.length && !unseen && readable.every((t) => t <= limit - 5)) endEpisode();
     if (!settings.hot.on || !ready.length) return;
     const before = { fired: { ...fired }, at: sentAt.hot };
     if (!claim('hot')) return;
@@ -208,9 +225,6 @@ export function createAlerts(deps: AlertDeps) {
     if (!b || b.plugged === null) return; // unknown: neither fires nor re-arms
     const { percent, plugged } = b;
     const low = settings.low.limit, full = settings.charged.limit;
-    if (lowUnconfirmed && (plugged || percent > low)) lowArmed = true;
-    lowUnconfirmed = false;
-
     if (plugged || percent >= low + 5) lowArmed = true;
     if (settings.low.on && lowArmed && !plugged && percent <= low && claim('low')) {
       lowArmed = false;
@@ -239,6 +253,7 @@ export function createAlerts(deps: AlertDeps) {
   // on resume, whichever comes first after waking, and also when Windows announced neither.
   let seenAt: number | undefined;
   const awake = () => {
+    elapsed(); // looked at often, so that a clock set back hides little of the time passed
     if (seenAt !== undefined && now() - seenAt > SLEPT) { endEpisode(); dropSleepAlerts(); }
     seenAt = now();
   };
@@ -246,10 +261,11 @@ export function createAlerts(deps: AlertDeps) {
   // Forget what has happened for one setting, as if just started.
   const startOver = (kind: (typeof KINDS)[number]) => {
     if (kind === 'power') {
-      for (const k of SENT.power) delete sentAt[k];
+      for (const k of SENT.power) { delete sentAt[k]; delete sentRun[k]; }
       return;
     }
     delete sentAt[kind];
+    delete sentRun[kind];
     if (kind === 'hot') {
       for (const p of PARTS) { streak[p] = noStreak(); fired[p] = false; }
       unsent = null;

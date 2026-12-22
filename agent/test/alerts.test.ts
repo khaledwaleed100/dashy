@@ -575,13 +575,22 @@ test('restart: a low battery already told counts for an hour only', async () => 
   }
 });
 
-test('restart: what no longer holds at the first reading is forgotten', async () => {
+test('restart: what is 5 below, or recovered, at the first reading is ready again', async () => {
   const h = rig();
   await h.run(3, { cpuT: 95, bat: 15, plugged: false });
   const next = h.restart(20 * MIN);
-  await next.run(1, { cpuT: 88, bat: 23, plugged: false }); // neither hot nor low now
+  await next.run(1, { cpuT: 85, bat: 25, plugged: false });
   await next.run(3, { cpuT: 95, bat: 20, plugged: false });
   assert.deepEqual(next.kinds().sort(), ['hot', 'low']);
+});
+
+test('restart: the first reading re-arms only with the normal margins', async () => {
+  const h = rig();
+  await h.run(3, { cpuT: 91, bat: 20, plugged: false });
+  const next = h.restart(12 * MIN);
+  await next.run(1, { cpuT: 89, bat: 21, plugged: false }); // under the limits, but not by the margin
+  await next.run(3, { cpuT: 91, bat: 20, plugged: false });
+  assert.deepEqual(next.sent, []);
 });
 
 test('restart: a limit changed in config.json meanwhile starts that alert afresh', async () => {
@@ -645,4 +654,70 @@ test('a cancelled or failed shutdown is not treated as the owner\'s own', async 
   await assert.rejects(d('pc.sleep')); // does not undo the shutdown that did start
   h.alerts.event('shutdown');
   assert.equal(h.sent.length, 2);
+});
+
+test('episode: a failed reading does not end it while the part was read in the last 2 minutes', async () => {
+  const h = rig();
+  for (let i = 0; i < 5; i++) { // 80 minutes, one failed processor reading every 16
+    await h.run(63, { cpuT: 95, gpuT: 45 });
+    await h.run(1, { cpuT: null, gpuT: 45 });
+  }
+  assert.equal(h.sent.length, 1);
+});
+
+test('episode: a part unread for 2 minutes no longer holds it open', async () => {
+  const h = rig();
+  await h.run(3, { cpuT: 95, gpuT: 45 });
+  await h.run(8, { cpuT: null, gpuT: 45 }); // 2 minutes: still counts
+  await h.run(40, { cpuT: 95, gpuT: 45 });
+  assert.equal(h.sent.length, 1);
+  await h.run(9, { cpuT: null, gpuT: 45 });
+  await h.run(3, { cpuT: 95, gpuT: 45 });
+  assert.equal(h.sent.length, 2);
+});
+
+test('episode: after a restart a part not yet read counts for 2 minutes', async () => {
+  const h = rig();
+  await h.run(3, { cpuT: 95 });
+  const next = h.restart(12 * MIN);
+  await next.run(1, { cpuT: null, gpuT: 45 });
+  await next.run(3, { cpuT: 95, gpuT: 45 });
+  assert.deepEqual(next.sent, []);
+});
+
+test('the 10-minute rule holds through a clock set back', async () => {
+  const h = rig();
+  h.alerts.event('sleep');
+  await h.run(3, { cpuT: 95 });
+  h.now = h.now - HOUR;
+  await h.run(1, { cpuT: 50 });
+  await h.run(4, { cpuT: 95 });
+  h.alerts.event('sleep');
+  assert.deepEqual(h.kinds(), ['sleep', 'hot']);
+  await h.run(40, { cpuT: 50 }); // 10 real minutes
+  h.alerts.event('sleep');
+  assert.deepEqual(h.kinds(), ['sleep', 'hot', 'sleep']);
+});
+
+test('the 10-minute rule counts time asleep, also with the clock set back meanwhile', async () => {
+  const h = rig();
+  h.alerts.event('sleep');
+  await h.pass(MIN);
+  h.now = h.now + 10 * MIN; // asleep: the monotonic clock stands still
+  h.alerts.event('sleep');
+  assert.equal(h.sent.length, 2);
+  h.now = h.now - HOUR;
+  await h.run(1);
+  h.now = h.now + 10 * MIN;
+  h.alerts.event('sleep');
+  assert.equal(h.sent.length, 3);
+});
+
+test('the 10-minute rule after a restart also runs on the monotonic clock', async () => {
+  const h = rig();
+  h.alerts.event('sleep');
+  const next = h.restart(MIN);
+  next.now = next.now - HOUR;
+  next.alerts.event('sleep');
+  assert.deepEqual(next.sent, []);
 });

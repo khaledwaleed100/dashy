@@ -36,3 +36,27 @@ test('alert state: damaged or oversized is ignored; a failed write is kept for t
   await store.flush();
   assert.deepEqual(store.load(), { n: 1 });
 });
+
+test('alert state: a failed write is tried again after 5 s, then 30 s, then every 5 minutes', async () => {
+  const file = path(), timers: { fn: () => void; ms: number }[] = [];
+  const store = fileAlertStore(file, (fn, ms) => { timers.push({ fn, ms }); return timers.length; });
+  const settle = async () => { await new Promise((r) => setTimeout(r, 30)); };
+  mkdirSync(`${file}.tmp`);
+  store.save({ n: 1 });
+  await settle();
+  store.save({ n: 2 }); // a new save must not stack a second timer
+  await settle();
+  assert.deepEqual(timers.map((t) => t.ms), [5000]);
+  for (const i of [0, 1, 2]) { timers[i].fn(); await settle(); }
+  assert.deepEqual(timers.map((t) => t.ms), [5000, 30_000, 300_000, 300_000]);
+  const { rmdirSync } = await import('node:fs');
+  rmdirSync(`${file}.tmp`);
+  timers[3].fn();
+  await settle();
+  assert.deepEqual(store.load(), { n: 2 });
+  assert.equal(timers.length, 4);
+  mkdirSync(`${file}.tmp`);
+  store.save({ n: 3 });
+  await settle();
+  assert.equal(timers[4].ms, 5000, 'after a success the delays start over');
+});

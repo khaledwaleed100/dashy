@@ -43,7 +43,8 @@ process.on('uncaughtException', (e) => console.error(`[${new Date().toLocaleTime
 process.on('unhandledRejection', (e) => console.error(`[${new Date().toLocaleTimeString()}] unexpected error:`, e));
 
 const agentDir = dirname(fileURLToPath(import.meta.url)) + '/..';
-const config = loadOrCreateConfig(agentDir);
+let config: ReturnType<typeof loadOrCreateConfig>;
+try { config = loadOrCreateConfig(agentDir); } catch (e) { console.error((e as Error).message); process.exit(1); }
 const { token, port } = config;
 const ip = pickLanAddress(networkInterfaces());
 if (!ip) { console.error('No network connection found'); process.exit(1); }

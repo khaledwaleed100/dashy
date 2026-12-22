@@ -108,3 +108,47 @@ test('config: an empty or damaged file is kept aside, and a whole temporary one 
   assert.ok(said.length > 0);
   assert.ok(!said.join().includes(token));
 });
+
+test('config: config.json gone but a whole temporary one left is used', async () => {
+  const { existsSync, writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  writeFileSync(join(dir, 'config.json.tmp'), JSON.stringify({ token: 'f'.repeat(32), port: 9000 }));
+  assert.deepEqual(loadOrCreateConfig(dir), { token: 'f'.repeat(32), port: 9000 });
+  assert.equal(existsSync(join(dir, 'config.json')), true);
+  assert.equal(existsSync(join(dir, 'config.json.tmp')), false);
+});
+
+test('config: earlier damaged copies are never written over, and at most 3 are kept', async (t) => {
+  const { readdirSync, readFileSync, writeFileSync } = await import('node:fs');
+  t.mock.method(console, 'warn', () => {});
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  const kept = () => readdirSync(dir).filter((f) => f.startsWith('config.bad')).sort().map((f) => readFileSync(join(dir, f), 'utf8'));
+  for (let i = 1; i <= 5; i++) {
+    writeFileSync(join(dir, 'config.json'), `bad ${i}`);
+    loadOrCreateConfig(dir);
+    if (i === 2) assert.deepEqual(kept().sort(), ['bad 1', 'bad 2']);
+  }
+  assert.deepEqual(kept().sort(), ['bad 1', 'bad 4', 'bad 5']);
+  assert.equal(readFileSync(join(dir, 'config.bad.json'), 'utf8'), 'bad 1');
+});
+
+test('config: a locked file is tried again, then stops Dashy without making a new token', async () => {
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+    for (const name of ['config.json', 'config.json.tmp']) {
+      const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+      const good = JSON.stringify({ token: 'a1'.repeat(16), port: 9000 });
+      writeFileSync(join(dir, name), good);
+      let waits = 0, reads = 0;
+      const read = (): string => { reads++; throw Object.assign(new Error('x'), { code }); };
+      assert.throws(() => loadOrCreateConfig(dir, { read, sleep: () => { waits++; } }), /config\.json.*Close that program and start Dashy again/);
+      assert.ok(reads > 1 && waits === reads - 1);
+      assert.equal(readFileSync(join(dir, name), 'utf8'), good);
+    }
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ token: 'b2'.repeat(16), port: 9000 }));
+  let n = 0;
+  const read = (f: string) => { if (++n < 3) throw Object.assign(new Error('x'), { code: 'EBUSY' }); return readFileSync(f, 'utf8'); };
+  assert.equal(loadOrCreateConfig(dir, { read, sleep: () => {} }).token, 'b2'.repeat(16));
+});

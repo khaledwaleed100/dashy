@@ -52,6 +52,15 @@ test('flood cap: 300 per second, resets next second', () => {
   assert.equal(sink.log.length, 600);
 });
 
+test('I1: the flood cap never drops a mouse button message: down, 320 moves and up in one second still delivers the up', () => {
+  const sink = fakeInputSink(), h = createInput({ sink, now: () => 5_000 }), from = {};
+  h.fast({ type: 'in', k: 'btn', b: 'left', down: true }, from);
+  for (let i = 0; i < 320; i++) h.fast({ type: 'in', k: 'move', dx: 1, dy: 0 }, from);
+  h.fast({ type: 'in', k: 'btn', b: 'left', down: false }, from);
+  assert.deepEqual(sink.log.filter((l) => (l as unknown[])[0] === 'button'), [['button', 'left', true], ['button', 'left', false]]);
+  assert.equal(sink.log.filter((l) => (l as unknown[])[0] === 'move').length, 300, 'the cap still limits moves');
+});
+
 test('flood cap is per socket', () => {
   const sink = fakeInputSink(), h = createInput({ sink, now: () => 1000 });
   const a = {}, b = {};

@@ -16,6 +16,16 @@ function open(port: number): Promise<{ ws: WebSocket; msgs: any[]; closed: Promi
     ws.on('error', reject);
   });
 }
+function openMute(port: number): ReturnType<typeof open> { // a phone whose Wi-Fi died: it never answers a ping
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`, { autoPong: false });
+    const msgs: any[] = [];
+    ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
+    const closed = new Promise<void>((r) => ws.on('close', () => r()));
+    ws.on('open', () => resolve({ ws, msgs, closed }));
+    ws.on('error', reject);
+  });
+}
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test('valid token receives ready then >=2 stats', async () => {
@@ -188,11 +198,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-async function inputRig(now?: () => number) {
+async function inputRig(now?: () => number, extra: Partial<Parameters<typeof startServer>[0]> = {}, autoPong = true) {
   const sink = fakeInputSink();
   const input = createInput({ sink, now });
-  const s = await startServer({ ...opts, helloTimeoutMs: 2000, input });
-  const login = async () => { const c = await open(s.port); c.ws.send(JSON.stringify({ type: 'hello', token: 'secret' })); await wait(60); return c; };
+  const s = await startServer({ ...opts, helloTimeoutMs: 2000, input, ...extra });
+  const login = async () => { const c = autoPong ? await open(s.port) : await openMute(s.port); c.ws.send(JSON.stringify({ type: 'hello', token: 'secret' })); await wait(60); return c; };
   return { sink, s, login };
 }
 const calls = (sink: ReturnType<typeof fakeInputSink>, k: string) => sink.log.filter((l) => (l as unknown[])[0] === k) as any[][];
@@ -268,17 +278,87 @@ test('typed text arrives complete and in order while 2000 moves stream', async (
   c.ws.close(); await r.s.close();
 });
 
-test('last phone leaving releases; one of two leaving does not', async () => {
+test('last phone leaving releases; one of two leaving holding nothing does not', async () => {
+  const { sink, s, login } = await inputRig();
+  const a = await login(), b = await login();
+  b.ws.send(JSON.stringify({ type: 'in', k: 'btn', b: 'left', down: true }));
+  await wait(50);
+  a.ws.close(); await a.closed; await wait(50);
+  assert.equal(calls(sink, 'releaseAll').length, 0, 'a held nothing');
+  b.ws.close(); await b.closed; await wait(50);
+  assert.equal(calls(sink, 'releaseAll').length, 1);
+  assert.deepEqual(calls(sink, 'button')[0].slice(1), ['left', true]);
+  await s.close();
+});
+
+test('C1: a socket that holds a button releases when it closes even though another phone is still connected', async () => {
   const { sink, s, login } = await inputRig();
   const a = await login(), b = await login();
   a.ws.send(JSON.stringify({ type: 'in', k: 'btn', b: 'left', down: true }));
   await wait(50);
   a.ws.close(); await a.closed; await wait(50);
-  assert.equal(calls(sink, 'releaseAll').length, 0);
-  b.ws.close(); await b.closed; await wait(50);
   assert.equal(calls(sink, 'releaseAll').length, 1);
-  assert.deepEqual(calls(sink, 'button')[0].slice(1), ['left', true]);
+  assert.equal(b.ws.readyState, WebSocket.OPEN);
   await s.close();
+});
+
+test('C1: a button that was let go again is not held: that socket leaving does not release while another remains', async () => {
+  const { sink, s, login } = await inputRig();
+  const a = await login(), b = await login();
+  for (const down of [true, false]) a.ws.send(JSON.stringify({ type: 'in', k: 'btn', b: 'right', down }));
+  await wait(50);
+  a.ws.close(); await a.closed; await wait(50);
+  assert.equal(calls(sink, 'releaseAll').length, 0);
+  b.ws.close(); await b.closed; await s.close();
+});
+
+test('C1: the phone reconnects before the old socket has closed: the old socket dying later still releases', async () => {
+  const { sink, s, login } = await inputRig();
+  const old = await login();
+  old.ws.send(JSON.stringify({ type: 'in', k: 'btn', b: 'left', down: true }));
+  await wait(50);
+  const fresh = await login(); // same phone, new connection; the old one is half-dead and has not closed yet
+  assert.equal(calls(sink, 'releaseAll').length, 0);
+  old.ws.terminate(); await old.closed; await wait(50);
+  assert.equal(calls(sink, 'releaseAll').length, 1, 'the button the dead socket held is released');
+  assert.equal(fresh.ws.readyState, WebSocket.OPEN);
+  fresh.ws.close(); await s.close();
+});
+
+test('C1: heartbeat: a socket that never answers pings is terminated within the limit and its button is released; a live one stays', async () => {
+  const hb = { heartbeat: { pingMs: 30, deadMs: 150 } };
+  const r = await inputRig(undefined, hb, false);
+  const dead = await r.login(), live = await open(r.s.port);
+  live.ws.send(JSON.stringify({ type: 'hello', token: 'secret' }));
+  dead.ws.send(JSON.stringify({ type: 'in', k: 'btn', b: 'left', down: true }));
+  await wait(60);
+  await Promise.race([dead.closed, wait(1500)]);
+  assert.equal(dead.ws.readyState, WebSocket.CLOSED, 'the silent socket was dropped');
+  await wait(50);
+  assert.equal(calls(r.sink, 'releaseAll').length, 1);
+  assert.equal(live.ws.readyState, WebSocket.OPEN, 'a socket that answers pings stays');
+  live.ws.close(); await r.s.close();
+});
+
+test('C1: heartbeat: an answering socket is never dropped over several limits; close() stops the timer', async () => {
+  const r = await inputRig(undefined, { heartbeat: { pingMs: 20, deadMs: 80 } });
+  const c = await r.login();
+  await wait(400);
+  assert.equal(c.ws.readyState, WebSocket.OPEN);
+  await r.s.close();
+  await Promise.race([c.closed, wait(1000)]);
+  assert.equal(c.ws.readyState, WebSocket.CLOSED);
+});
+
+test('I1 (server): a button-up is delivered after 320 moves in one second', async () => {
+  const { sink, s, login } = await inputRig(() => 5_000);
+  const c = await login();
+  c.ws.send(JSON.stringify({ type: 'in', k: 'btn', b: 'left', down: true }));
+  for (let i = 0; i < 320; i++) c.ws.send(JSON.stringify({ type: 'in', k: 'move', dx: 1, dy: 0 }));
+  c.ws.send(JSON.stringify({ type: 'in', k: 'btn', b: 'left', down: false }));
+  await wait(300);
+  assert.deepEqual(calls(sink, 'button').map((x) => x.slice(1)), [['left', true], ['left', false]]);
+  c.ws.close(); await s.close();
 });
 
 test('an unauthorised socket closing does not release', async () => {

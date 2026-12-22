@@ -7,7 +7,7 @@ import { createLyricsFetcher } from './lyrics.ts';
 import { createMediaHub, noMedia, type MediaSource } from './mediaHub.ts';
 import { parseClientMsg, type Cmd, type CmdArgs, type Lyrics, type NowPlaying, type ServerMsg, type Stats } from './protocol.ts';
 
-export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub };
+export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub; heartbeat?: { pingMs?: number; deadMs?: number } };
 
 const SLOW_COMMANDS = new Set<Cmd>(['pc.boost']); // trimming every app's memory takes many seconds on a real laptop
 // Commands with their own limit. Each is shorter than what the phone waits (setBrowser 15 s, signin 20 s, clip.get 30 s), so the laptop's own message always arrives first.
@@ -17,10 +17,14 @@ const MAX_AUTHED_MESSAGE = 16_000_000; // clipboard pictures; before login only 
 export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; broadcast(m: ServerMsg): void }> {
   const { token, intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
   const { normalMs = 5000, slowMs = 35_000, perCommandMs = COMMAND_TIMEOUTS_MS } = o.timeouts ?? {};
+  const { pingMs = 2000, deadMs = 5000 } = o.heartbeat ?? {}; // a phone whose Wi-Fi died is noticed within deadMs (a browser answers pings by itself)
   const limitFor = (cmd: Cmd) => perCommandMs[cmd] ?? (SLOW_COMMANDS.has(cmd) ? slowMs : normalMs);
   return new Promise((resolve, reject) => {
     const wss = new WebSocketServer({ port: o.port, maxPayload: MAX_AUTHED_MESSAGE });
     const authed = new Set<WebSocket>();
+    const heard = new Map<WebSocket, number>(); // last time each signed-in socket answered a ping or sent anything
+    const held = new Map<WebSocket, Set<string>>(); // mouse buttons each signed-in socket pressed and has not let go
+    const releaseInput = () => { held.clear(); Promise.resolve().then(() => o.input!.release()).catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] input release failed: ${(e as Error).message}`)); };
     const send = (ws: WebSocket, m: ServerMsg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
 
     const hub = createMediaHub({ source: media, lyrics, emit: (m) => authed.forEach((ws) => send(ws, m)) });
@@ -55,20 +59,40 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
       }
     }, intervalMs);
 
-    wss.on('error', (e: NodeJS.ErrnoException) => { clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); reject(e.code === 'EADDRINUSE' ? new Error('PORT_IN_USE') : e); });
+    const beat = setInterval(() => {
+      const t = Date.now();
+      for (const ws of authed) {
+        if (t - (heard.get(ws) ?? t) > deadMs) { ws.terminate(); continue; } // its 'close' releases whatever it held
+        try { ws.ping(); } catch { /* socket already going away */ }
+      }
+    }, pingMs);
+    beat.unref();
+
+    wss.on('error', (e: NodeJS.ErrnoException) => { clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat); reject(e.code === 'EADDRINUSE' ? new Error('PORT_IN_USE') : e); });
     wss.on('connection', (ws) => {
       const timer = setTimeout(() => ws.close(1008, 'hello timeout'), helloTimeoutMs);
       ws.on('error', () => ws.terminate());
       ws.on('close', () => {
         clearTimeout(timer);
         const was = authed.delete(ws);
-        if (was && authed.size === 0 && o.input) Promise.resolve().then(() => o.input!.release()).catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] input release failed: ${(e as Error).message}`)); // the last phone left: nothing may stay held down
+        heard.delete(ws);
+        const mine = held.get(ws); held.delete(ws);
+        // the last phone left, or this one still held a button (its phone may already be reconnected on a new socket): nothing may stay held down
+        if (was && o.input && (authed.size === 0 || (mine && mine.size > 0))) releaseInput();
       });
+      ws.on('pong', () => { if (authed.has(ws)) heard.set(ws, Date.now()); });
       ws.on('message', async (data, isBinary) => {
         const msg = isBinary ? null : parseClientMsg(data.toString(), authed.has(ws) ? MAX_AUTHED_MESSAGE : 4096);
         if (authed.has(ws)) {
-          if (msg?.type === 'in') { if (data.toString().length > 4096) return; try { o.input?.fast(msg, ws); } catch { /* a bad move never hurts the connection */ } return; }
+          heard.set(ws, Date.now());
+          if (msg?.type === 'in') {
+            if (data.toString().length > 4096) return;
+            if (msg.k === 'btn') { let h = held.get(ws); if (!h) held.set(ws, h = new Set()); if (msg.down) h.add(msg.b); else h.delete(msg.b); }
+            try { o.input?.fast(msg, ws); } catch { /* a bad move never hurts the connection */ }
+            return;
+          }
           if (msg?.type !== 'cmd') return;
+          if (msg.cmd === 'input.release') held.clear(); // everything is let go, whichever phone pressed it
           try {
             const result = await Promise.race([
               dispatch(msg.cmd, msg.args),
@@ -84,6 +108,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         if (msg?.type !== 'hello' || msg.token !== token) return ws.close(1008, 'unauthorized');
         clearTimeout(timer);
         authed.add(ws);
+        heard.set(ws, Date.now());
         send(ws, { type: 'ready', ...(o.info ? { name: o.info.name, version: o.info.version } : {}) });
         hub.snapshot().forEach((m) => send(ws, m)); // late joiners get the current song at once
         send(ws, clip.snapshot());
@@ -97,7 +122,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         phones: () => authed.size,
         broadcast: (m: ServerMsg) => authed.forEach((ws) => send(ws, m)),
         close: () => new Promise<void>((r) => {
-          clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick);
+          clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat);
           wss.clients.forEach((c) => c.terminate());
           wss.close(() => r());
         }),

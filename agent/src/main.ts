@@ -22,6 +22,7 @@ import { createTasks, fakeTaskSource } from './tasks.ts';
 import { createApps, fakeAppSource } from './apps.ts';
 import { createMixer, fakeMixerSource } from './mixer.ts';
 import { createInput, fakeInputSink, loggingSink } from './input.ts';
+import { installShutdownRelease } from './shutdown.ts';
 import { createPower, fakePowerSource } from './power.ts';
 import { windowsAppSource } from './windowsApps.ts';
 import type { ServerMsg } from './protocol.ts';
@@ -62,6 +63,7 @@ const inputWin = win?.input;
 const fakeSink = fakeInputSink();
 const input = createInput({ sink: inputWin ?? (process.env.FAKE && process.env.DASHY_FAKE_INPUT_LOG ? loggingSink(fakeSink, process.env.DASHY_FAKE_INPUT_LOG) : fakeSink) });
 process.on('exit', () => power.close());
+installShutdownRelease(input, process); // Ctrl+C / closing the window: let go of any held button or key first
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
 server = await startServer({
   port, token, info, input,

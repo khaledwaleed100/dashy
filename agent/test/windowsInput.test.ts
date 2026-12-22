@@ -28,15 +28,17 @@ function fakeClock() {
 function fakeWorkers() {
   const log: unknown[][] = []; // [workerNo, kind, op, extra]
   let count = 0;
-  const made: { dead: boolean; closed: boolean; failRelease: number }[] = [];
+  const made: { dead: boolean; closed: boolean; failRelease: number; timeoutRelease: number; hold: Promise<void> | null }[] = [];
   const spawn = (): Worker => {
-    const no = ++count, st = { dead: false, closed: false, failRelease: 0 };
+    const no = ++count, st = { dead: false, closed: false, failRelease: 0, timeoutRelease: 0, hold: null as Promise<void> | null };
     made.push(st);
     // like the real Worker: writing to a dead helper starts a new process (dead clears); a release can be made to fail
     const revive = () => { if (st.dead) { st.dead = false; log.push([no, 'restart']); } };
     return {
       call: async (op, _l, extra) => {
         revive(); log.push([no, 'call', op, extra]);
+        if (op === 'release' && st.hold) await st.hold; // a release that is slow
+        if (op === 'release' && st.timeoutRelease > 0) { st.timeoutRelease--; throw new Error('The laptop took too long to respond.'); } // the helper is alive but silent
         if (op === 'release' && st.failRelease > 0) { st.failRelease--; st.dead = true; throw new Error('The helper process stopped unexpectedly.'); }
       },
       fire: (op, extra) => { revive(); log.push([no, 'fire', op, extra]); },
@@ -234,12 +236,11 @@ test('(c) a failed release: the queued operations are not written to an unreleas
   await assert.rejects(s.text('must not be typed'), /try again/);
   s.button('left', true); s.move(1, 1); c.advance(16); await flushPromises();
   assert.ok(!f.log.some((l) => l[2] === 'text'), 'the text was never written');
-  const afterFail = f.log.map((l) => l[2]);
-  assert.ok(afterFail.includes('release'));
-  assert.ok(!afterFail.slice(0, afterFail.indexOf('release') + 1).some((x) => x === 'btn' || x === 'move'), 'nothing before a release');
+  // the failed release, then the next attempt (started by the button) releases again, and only after it succeeds are the button and the move written
+  assert.deepEqual(f.log, [[1, 'restart'], [1, 'call', 'release', undefined], [1, 'restart'], [1, 'call', 'release', undefined], [1, 'fire', 'btn', { b: 'left', down: true }], [1, 'fire', 'move', { dx: 1, dy: 1 }]]);
   f.log.length = 0;
   await s.text('now');
-  assert.deepEqual(f.log.map((l) => l[2]), ['release', 'text'].slice(f.log[0]?.[2] === 'release' ? 0 : 1));
+  assert.deepEqual(f.log, [[1, 'call', 'text', { text: 'now' }]], 'already released: no second release');
   assert.equal(f.count(), 1, 'never a third process behind the gate');
 });
 
@@ -251,4 +252,54 @@ test('close() during a pending restart does not respawn a helper', async () => {
   s.close();
   await flushPromises();
   assert.ok(!f.log.some((l) => l[2] === 'move'), 'the queued move is not written after close');
+});
+
+test('the Windows sink started with owesRelease: the first helper gets a release first, then the call; without it nothing is released', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, owesRelease: true, ...c });
+  assert.equal(f.count(), 0, 'nothing starts by itself');
+  await s.key('a', []);
+  assert.deepEqual(f.log, [[1, 'call', 'release', undefined], [1, 'call', 'key', { key: 'a', mods: [] }]]);
+  const g = fakeWorkers(), c2 = fakeClock();
+  const s2 = windowsInputSink({ spawn: g.spawn, ...c2 });
+  await s2.key('a', []);
+  assert.deepEqual(g.log.map((l) => l[2]), ['key']);
+});
+
+test('I2: a release that times out is not forgotten: the helper is killed and the next releaseAll still releases', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, idleMs: 1000, ...c });
+  s.button('left', true); await flushPromises();
+  f.made[0].timeoutRelease = 1; f.log.length = 0;
+  await assert.rejects(s.releaseAll(), /took too long/);
+  assert.equal(f.made[0].closed, true, 'the silent helper is killed');
+  c.advance(5000); // idle close with nothing held
+  f.log.length = 0;
+  await s.releaseAll();
+  assert.equal(f.count(), 2, 'a fresh helper');
+  assert.ok(f.log.filter((l) => l[0] === 2 && l[2] === 'release').length >= 1, 'and it was released');
+});
+
+test('I3: a button pressed while a releaseAll waits for its gate is held again: the idle timer does not close the helper', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, idleMs: 1000, ...c });
+  await s.key('a', []); f.made[0].dead = true;
+  let open!: () => void; f.made[0].hold = new Promise<void>((r) => { open = r; });
+  const p = s.releaseAll();
+  s.button('left', true);
+  open(); await p; await flushPromises();
+  c.advance(5000);
+  assert.equal(f.made[0].closed, false, 'a button is believed held');
+});
+
+test('M3: close() during a gated releaseAll does not start another helper or write another release', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  await s.key('a', []); f.made[0].dead = true;
+  let open!: () => void; f.made[0].hold = new Promise<void>((r) => { open = r; });
+  const p = s.releaseAll();
+  s.close(); f.log.length = 0;
+  open(); await p; await flushPromises();
+  assert.equal(f.count(), 1);
+  assert.deepEqual(f.log, [], 'nothing written after close');
 });

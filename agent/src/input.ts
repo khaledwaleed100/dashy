@@ -68,7 +68,7 @@ export function createInput(o: { sink: InputSink; now?: () => number; queueMax?:
     fast(m, from) {
       if (!isObj(m)) return;
       const { type, k, dx: rx, dy: ry, b, down } = m; // each field read exactly once
-      if (type !== 'in' || !allow(from)) return;
+      if (type !== 'in' || (k !== 'btn' && !allow(from))) return; // a button message is never dropped: a lost button-up leaves the button down
       if (k === 'move' || k === 'scroll') {
         const lim = k === 'move' ? 1000 : 50, dx = delta(rx, lim), dy = delta(ry, lim);
         if (dx === null || dy === null) return;

@@ -13,12 +13,14 @@ const COALESCE_MS = 16;
 // - Every promise returned settles: the worker's own 5 s limit rejects a helper that never answers. Typing is never
 //   retried after a failure (it could be typed twice). Known limit: an abandoned operation may still be performed
 //   late by a slow helper.
-export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number } & Timers): InputSink & { close(): void } {
+export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owesRelease?: boolean } & Timers): InputSink & { close(): void } {
   const { spawn, idleMs = 120_000, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) } = o;
   let w: Worker | null = null, started = false, gate: Promise<void> | null = null;
   // owesRelease: a helper that was started died, so something it pressed may still be down. Cleared ONLY when a release succeeds;
   // until then nothing is written to a helper that has not first been released.
-  let owesRelease = false;
+  // `o.owesRelease`: the agent itself may be a restart, and a killed predecessor's helper can have left a button or modifier down; the
+  // first helper is released first (a release only lets go of what Windows reports as down, so a spurious one is harmless).
+  let owesRelease = o.owesRelease === true;
   let flushT: unknown = null, idleT: unknown = null;
   let mx = 0, my = 0, sx = 0, sy = 0;
   const held = { left: false, right: false }; // mouse buttons believed down; the helper is not closed while one is
@@ -32,17 +34,29 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number } & T
     if (flushT !== null || anyHeld()) { idleT = setTimer(idle, idleMs); return; }
     const c = w; w = null; started = false; c?.close();
   };
-  const doRelease = (c: Worker): Promise<void> => c.call('release').then(() => { owesRelease = false; });
+  // Owed from the moment it starts and cleared only on success. A helper that is still alive but did not answer (timed out) is
+  // killed: the next call starts a fresh one, which is released first.
+  const doRelease = (c: Worker): Promise<void> => {
+    owesRelease = true;
+    return c.call('release').then(() => { owesRelease = false; }, (e) => {
+      if (c.alive()) { if (w === c) { w = null; started = false; } c.close(); }
+      throw e;
+    });
+  };
+  // A release that later writes wait for (the gate); `done` is the caller's view of the same release.
+  const release = (c: Worker): Promise<void> => {
+    const done = doRelease(c);
+    const g: Promise<void> = done.then(() => {}, () => {}).then(() => { if (gate === g) gate = null; });
+    gate = g; started = true; // the release call starts the helper
+    return done;
+  };
   // The helper to use now, started if needed. Counts as activity. If a release is owed it is the first line written to that helper.
   const touch = (): Worker => {
     if (idleT !== null) clearTimer(idleT);
     idleT = setTimer(idle, idleMs);
     noteDeath();
     if (!w) { w = spawn(); started = false; }
-    if (owesRelease && !gate) {
-      const g: Promise<void> = doRelease(w).then(() => {}, () => {}).then(() => { if (gate === g) gate = null; });
-      gate = g; started = true; // the release call starts the helper
-    }
+    if (owesRelease && !gate) release(w).catch(() => {});
     return w;
   };
   // Usable only if still the current helper, alive, and nothing is owed.
@@ -91,10 +105,10 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number } & T
       noteDeath();
       if (!w && !anyHeld() && !owesRelease) return; // no helper, nothing held, nothing owed
       const c = touch();
+      held.left = held.right = false; // before waiting: a button pressed while the gate is open is held again and must stay noted
       if (gate) await gate;
-      held.left = held.right = false;
-      started = true;
-      await doRelease(c);
+      if (w !== c) return; // closed (or replaced) while waiting: never start another helper for it
+      await release(c);
     },
   };
 }

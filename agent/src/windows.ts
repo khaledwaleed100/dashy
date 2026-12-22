@@ -78,7 +78,7 @@ export function composePowerState(r: { holding?: unknown; screen?: unknown; mode
 export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource; input: InputSink } {
   const w = createWindowsWorker();
   return {
-    input: windowsInputSink({ spawn: createInputWorker }), // starts only when the first input arrives
+    input: windowsInputSink({ spawn: createInputWorker, owesRelease: true }), // starts only when the first input arrives
     // Reading is systeminformation (no helper work); ending is process.kill; only bringing to front uses the helper.
     tasks: windowsTaskSource({
       processes: async () => (await si.processes()).list,

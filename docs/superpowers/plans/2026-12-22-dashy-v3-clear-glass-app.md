@@ -97,7 +97,7 @@ Round F plan, Task 7b, Steps 2 and 3 (the laptop half is done). Adds: the `off` 
 
 ### Task 8: History
 
-Round F plan, Task 8, with these changes: it opens from Stats ("Last 24 hours") at `/history`, Back returns to Stats, and Home stays at 12 cards.
+Round F plan, Task 8, with these changes: it opens from Stats ("Last 24 hours") at `/history`, Back goes Home like everywhere else (a link at the top leads to Stats), and Home stays at 12 cards.
 
 ### Task 9: Touchpad on the phone, round trip, docs, final checks
 

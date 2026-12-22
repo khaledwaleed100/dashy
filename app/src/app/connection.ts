@@ -52,6 +52,8 @@ export class Connection {
     const ws = this.ws;
     if (this.state() !== 'online' || !ws) return false;
     if (ws.readyState !== undefined && ws.readyState !== 1) return false; // 1 = OPEN
+    const k = (msg as { k?: unknown }).k;
+    if ((k === 'move' || k === 'scroll') && ws.bufferedAmount > 65536) return false; // link is backed up: drop stale movement, never buttons
     try { ws.send(JSON.stringify(msg)); return true; } catch { return false; }
   }
 

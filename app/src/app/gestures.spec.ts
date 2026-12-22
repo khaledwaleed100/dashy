@@ -65,14 +65,16 @@ describe('gestures: drag', () => {
       ['down', 1, 0, 0, 0], ['up', 1, 0, 0, 80],
       ['down', 2, 0, 0, 200], ['move', 2, 10, 0, 220], ['move', 2, 30, 0, 240], ['up', 2, 30, 0, 300],
     ]);
+    // the slop-crossing move goes out BEFORE `down left` (so Windows does not see a double click)
     expect(out).toEqual([
       { a: 'click', b: 'left' },
-      { a: 'down', b: 'left' }, { a: 'move', dx: 10, dy: 0 }, { a: 'move', dx: 20, dy: 0 }, { a: 'up', b: 'left' },
+      { a: 'move', dx: 10, dy: 0 }, { a: 'down', b: 'left' }, { a: 'move', dx: 20, dy: 0 }, { a: 'up', b: 'left' },
     ]);
+    expect(sum(out, 'move')).toEqual({ dx: 30, dy: 0 });
   });
   it('drag may last much longer than tapMs', () => {
     const { out } = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['down', 1, 0, 0, 100], ['move', 1, 20, 0, 3000], ['up', 1, 20, 0, 6000]]);
-    expect(kinds(out)).toEqual(['click', 'down', 'move', 'up']);
+    expect(kinds(out)).toEqual(['click', 'move', 'down', 'up']);
   });
   it('touching again after dragHoldMs is an ordinary move', () => {
     const { out } = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['down', 1, 0, 0, 401], ['move', 1, 20, 0, 420], ['up', 1, 20, 0, 440]]);
@@ -94,7 +96,7 @@ describe('gestures: drag', () => {
   it('cancel during a drag emits up left, then nothing is stuck', () => {
     const { out } = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['down', 1, 0, 0, 100], ['move', 1, 20, 0, 120], ['cancel', 1, 20, 0, 140]]);
     expect(out.filter((a) => a.a === 'up')).toEqual([{ a: 'up', b: 'left' }]);
-    expect(kinds(out)).toEqual(['click', 'down', 'move', 'up']);
+    expect(kinds(out)).toEqual(['click', 'move', 'down', 'up']);
   });
   it('reset() during a drag emits up left exactly once', () => {
     const { out, g } = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['down', 1, 0, 0, 100], ['move', 1, 20, 0, 120]]);
@@ -185,7 +187,7 @@ describe('gestures: two fingers', () => {
   });
   it('a pinch (fingers spread, centre still) does not right click', () => {
     const { out } = run([['down', 1, 40, 100, 0], ['down', 2, 60, 100, 5], ['move', 1, 10, 100, 40], ['move', 2, 90, 100, 40], ['up', 1, 10, 100, 80], ['up', 2, 90, 100, 90]]);
-    expect(clicks(out)).toEqual([]);
+    expect(out).toEqual([]); // no click and no stray scroll
   });
 });
 
@@ -205,6 +207,10 @@ describe('gestures: odd input', () => {
   });
   it('lifting fingers out of order never throws and never clicks with a stale position', () => {
     const g = createGestures(() => {});
+    const out: PadAction[] = [];
+    const g2 = createGestures((a) => out.push(a));
+    for (const [type, id, x, y, t] of [['up', 9, 0, 0, 0], ['move', 9, 5, 5, 1], ['down', 1, 0, 0, 10], ['down', 2, 50, 0, 12], ['up', 1, 0, 0, 20], ['up', 1, 0, 0, 21], ['move', 1, 99, 99, 22], ['up', 2, 50, 0, 30]] as Step[]) g2.feed({ type, id, x, y, t });
+    expect(out).toEqual([{ a: 'click', b: 'right' }]);
     expect(() => {
       g.feed({ type: 'up', id: 9, x: 0, y: 0, t: 0 }); // lift of an unknown finger
       g.feed({ type: 'move', id: 9, x: 5, y: 5, t: 1 });
@@ -224,8 +230,14 @@ describe('gestures: odd input', () => {
     const { out } = run([['down', 1, 0, 0, 0], ['cancel', 1, 0, 0, 20], ['up', 1, 0, 0, 40], ['down', 1, 0, 0, 500], ['up', 1, 0, 0, 540]]);
     expect(out).toEqual([{ a: 'click', b: 'left' }]);
   });
-  it('a cancelled tap does not make the next touch a drag candidate', () => {
-    const { out } = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['cancel', 1, 0, 0, 60], ['down', 1, 0, 0, 100], ['move', 1, 30, 0, 120], ['up', 1, 30, 0, 140]]);
+  it('cancel/up for an unknown id is ignored: it neither aborts a live drag nor clears tap memory', () => {
+    const live = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['down', 1, 0, 0, 100], ['move', 1, 20, 0, 120], ['cancel', 7, 0, 0, 130], ['up', 7, 0, 0, 135], ['move', 1, 30, 0, 140]]);
+    expect(kinds(live.out)).toEqual(['click', 'move', 'down', 'move']); // still dragging, no up
+    const memory = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['cancel', 1, 0, 0, 60], ['down', 1, 0, 0, 100], ['move', 1, 30, 0, 120]]);
+    expect(kinds(memory.out)).toEqual(['click', 'move', 'down']); // the post-up cancel (lostpointercapture-like) did not erase the tap
+  });
+  it('cancel of a live finger aborts the gesture and forgets the tap', () => {
+    const { out } = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['down', 1, 0, 0, 100], ['cancel', 1, 0, 0, 110], ['down', 1, 0, 0, 120], ['move', 1, 30, 0, 130], ['up', 1, 30, 0, 140]]);
     expect(kinds(out)).toEqual(['click', 'move']);
   });
   it('ignores events with non-finite numbers', () => {
@@ -236,5 +248,71 @@ describe('gestures: odd input', () => {
     const { out } = run([['down', 1, 0, 0, 0], ['move', 1, 4, 0, 10], ['up', 1, 4, 0, 20]], { slop: 3 });
     expect(clicks(out)).toEqual([]);
     expect(sum(out, 'move').dx).toBe(4);
+  });
+});
+
+describe('gestures: tap-then-hold, ghosts, windows, axis lock', () => {
+  it('tap, touch again, hold still 230 ms, lift: a second left click (double click)', () => {
+    const { out } = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['down', 1, 0, 0, 100], ['up', 1, 0, 0, 330]]);
+    expect(out).toEqual([{ a: 'click', b: 'left' }, { a: 'click', b: 'left' }]);
+  });
+  it('...but not when held still longer than 500 ms', () => {
+    const { out } = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['down', 1, 0, 0, 100], ['up', 1, 0, 0, 700]]);
+    expect(out).toEqual([{ a: 'click', b: 'left' }]);
+  });
+  it('a third finger mid-drag releases the button and nothing else happens', () => {
+    const { out } = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['down', 1, 0, 0, 100], ['move', 1, 20, 0, 120], ['down', 2, 50, 0, 130], ['down', 3, 90, 0, 135], ['move', 1, 60, 0, 150], ['up', 3, 90, 0, 160], ['up', 2, 50, 0, 170], ['up', 1, 60, 0, 180]]);
+    expect(kinds(out)).toEqual(['click', 'move', 'down', 'up']);
+  });
+  it('a repeated down for a known finger (missed lift) aborts a drag with up left and starts fresh', () => {
+    const { out } = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['down', 1, 0, 0, 100], ['move', 1, 20, 0, 120], ['down', 1, 5, 5, 200], ['up', 1, 5, 5, 240]]);
+    expect(kinds(out)).toEqual(['click', 'move', 'down', 'up', 'click']);
+  });
+  it('a missed lift does not disable the pad: the next touch works', () => {
+    const { out } = run([['down', 1, 0, 0, 0], ['down', 1, 0, 0, 2000], ['up', 1, 0, 0, 2050]]);
+    expect(out).toEqual([{ a: 'click', b: 'left' }]);
+  });
+  it('ghost sweep: a finger silent for over 1500 ms is dropped when a new down arrives', () => {
+    // finger 1 never lifted; a new touch 3 s later must be a normal tap, not a two-finger gesture
+    const { out } = run([['down', 1, 0, 0, 0], ['down', 2, 80, 0, 3000], ['up', 2, 80, 0, 3050]]);
+    expect(out).toEqual([{ a: 'click', b: 'left' }]);
+    const after = run([['down', 1, 0, 0, 0], ['down', 2, 80, 0, 3000], ['up', 2, 80, 0, 3050], ['up', 1, 0, 0, 3060], ['down', 3, 0, 0, 3200], ['up', 3, 0, 0, 3250]]);
+    expect(clicks(after.out).length).toBe(2);
+  });
+  it('a ghost sweep during a drag releases the button', () => {
+    const { out } = run([['down', 1, 0, 0, 0], ['up', 1, 0, 0, 50], ['down', 1, 0, 0, 100], ['move', 1, 20, 0, 120], ['down', 2, 80, 0, 4000]]);
+    expect(kinds(out)).toEqual(['click', 'move', 'down', 'up']);
+  });
+  it('two-finger tap: fingers landing 80 ms apart, first lifting 230 ms after its landing: right click', () => {
+    const { out } = run([['down', 1, 10, 10, 0], ['down', 2, 80, 10, 80], ['up', 1, 10, 10, 230], ['up', 2, 80, 10, 240]]);
+    expect(out).toEqual([{ a: 'click', b: 'right' }]);
+  });
+  it('two-finger tap: landing 80 ms apart, lifting at 150: right click', () => {
+    const { out } = run([['down', 1, 10, 10, 0], ['down', 2, 80, 10, 80], ['up', 1, 10, 10, 150], ['up', 2, 80, 10, 155]]);
+    expect(out).toEqual([{ a: 'click', b: 'right' }]);
+  });
+  it('two-finger tap: a slow press beyond the 350 ms cap gives no click', () => {
+    const { out } = run([['down', 1, 10, 10, 0], ['down', 2, 80, 10, 200], ['up', 1, 10, 10, 360], ['up', 2, 80, 10, 365]]);
+    expect(out).toEqual([]);
+  });
+  it('a 160 px vertical two-finger scroll with 20 px of sideways drift emits no sideways notch', () => {
+    const steps: Step[] = [['down', 1, 10, 300, 0], ['down', 2, 60, 300, 1]];
+    for (let i = 1; i <= 16; i++) steps.push(['move', 1, 10 + i * 1.25, 300 - i * 10, 10 + i * 16], ['move', 2, 60 + i * 1.25, 300 - i * 10, 10 + i * 16]);
+    const { out } = run(steps);
+    expect(sum(out, 'scroll').dx).toBe(0);
+    expect(sum(out, 'scroll').dy).toBeGreaterThanOrEqual(10);
+  });
+  it('a non-finite up still releases a held drag; non-finite down/move are dropped', () => {
+    const out: PadAction[] = [];
+    const g = createGestures((a) => out.push(a));
+    const f = (type: PadEvent['type'], id: number, x: number, y: number, t: number) => g.feed({ type, id, x, y, t });
+    f('down', 1, 0, 0, 0); f('up', 1, 0, 0, 50); f('down', 1, 0, 0, 100); f('move', 1, 20, 0, 120);
+    f('move', 1, NaN, 0, 130);
+    f('up', 1, NaN, NaN, NaN);
+    expect(kinds(out)).toEqual(['click', 'move', 'down', 'up']);
+  });
+  it('the final position on up counts: a lift that carries the finger past the slop is a move, not a click', () => {
+    const { out } = run([['down', 1, 0, 0, 0], ['up', 1, 20, 0, 40]]);
+    expect(out).toEqual([{ a: 'move', dx: 20, dy: 0 }]);
   });
 });

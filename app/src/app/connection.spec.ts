@@ -159,6 +159,16 @@ describe('Connection', () => {
       expect(c.sendFast({ type: 'in', k: 'move', dx: 1, dy: 1 })).toBe(false);
       expect(s.sent.length).toBe(1); // only the hello
     });
+    it('drops move/scroll when the socket is backed up (over 64 KB buffered) but always sends buttons', () => {
+      const c = mk(); c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+      (s as unknown as { bufferedAmount: number }).bufferedAmount = 70000;
+      expect(c.sendFast({ type: 'in', k: 'move', dx: 1, dy: 1 })).toBe(false);
+      expect(c.sendFast({ type: 'in', k: 'scroll', dx: 0, dy: 1 })).toBe(false);
+      expect(c.sendFast({ type: 'in', k: 'btn', b: 'left', down: false })).toBe(true);
+      expect(s.sent.length).toBe(2); // hello + btn
+      (s as unknown as { bufferedAmount: number }).bufferedAmount = 100;
+      expect(c.sendFast({ type: 'in', k: 'move', dx: 1, dy: 1 })).toBe(true);
+    });
     it('returns false when the socket is no longer open', () => {
       const c = mk(); c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
       (s as unknown as { readyState: number }).readyState = 3;

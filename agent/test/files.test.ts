@@ -348,28 +348,44 @@ test('a lost rename race with 5+ taken names does not use up the retry budget', 
 
 test('no store error text ever reaches a hub caller', async () => {
   const methods = ['freeBytes', 'createPart', 'append', 'finalize', 'exists', 'discard', 'cleanStale', 'listOut', 'readOut'] as const;
-  const cmds = ['begin', 'chunk', 'status', 'end', 'cancel', 'list', 'read', 'expire'] as const;
-  for (const m of methods) {
-    for (const c of cmds) {
-      const { hub, store, tick } = setup();
-      store.putOut('o.bin', new Uint8Array(4));
-      const id = await begin(hub, 'p.txt', 4).then((x) => x.fileId);
-      await hub.chunk({ fileId: id, offset: 0, data: b64('ab') });
-      const boom = async (): Promise<never> => { throw new Error('C:\\secret\\path'); };
-      (store as unknown as Record<string, unknown>)[m] = boom;
-      tick(700_000); // make expire() have work too
-      const run: Record<string, () => Promise<unknown>> = {
-        begin: () => begin(hub, 'q.txt', 4),
-        chunk: () => hub.chunk({ fileId: id, offset: 2, data: b64('cd') }),
-        status: () => hub.status(id),
-        end: () => hub.end(id),
-        cancel: () => hub.cancel(id),
-        list: () => hub.list(),
-        read: () => hub.read({ name: 'o.bin', offset: 0, length: 4 }),
-        expire: () => hub.expire(),
-      };
-      try { await run[c](); } catch (e) { assert.ok(!/secret|C:/.test((e as Error).message), `${m} leaked through ${c}: ${(e as Error).message}`); }
+  const cmds = ['begin', 'chunk', 'status', 'end', 'endFull', 'cancel', 'list', 'read', 'expire'] as const;
+  const secret = 'C:\\secret\\path';
+  const booms: Array<() => unknown> = [
+    async () => { throw new Error(secret); },
+    () => { throw new Error(secret); }, // synchronous
+    async () => { throw secret; },
+    async () => { throw { message: secret }; },
+    () => { throw undefined; },
+  ];
+  const reached = new Set<string>();
+  for (const [b, boom] of booms.entries()) {
+    for (const m of methods) {
+      for (const c of cmds) {
+        const { hub, store, tick } = setup();
+        store.putOut('o.bin', new Uint8Array(4));
+        const id = await begin(hub, 'p.txt', 4).then((x) => x.fileId);
+        await hub.chunk({ fileId: id, offset: 0, data: b64(c === 'endFull' ? 'abcd' : 'ab') });
+        (store as unknown as Record<string, unknown>)[m] = () => { reached.add(`${m}:${c}`); return boom(); };
+        if (c === 'expire') tick(700_000);
+        const run: Record<string, () => Promise<unknown>> = {
+          begin: () => begin(hub, 'q.txt', 4),
+          chunk: () => hub.chunk({ fileId: id, offset: 2, data: b64('cd') }),
+          status: () => hub.status(id),
+          end: () => hub.end(id),
+          endFull: () => hub.end(id),
+          cancel: () => hub.cancel(id),
+          list: () => hub.list(),
+          read: () => hub.read({ name: 'o.bin', offset: 0, length: 4 }),
+          expire: () => hub.expire(),
+        };
+        try { await run[c](); } catch (e) {
+          assert.ok(e instanceof Error && !/secret|C:/.test(e.message), `boom ${b}: ${m} leaked through ${c}: ${String((e as Error)?.message ?? e)}`);
+        }
+      }
     }
+  }
+  for (const pair of ['freeBytes:begin', 'createPart:begin', 'append:chunk', 'discard:end', 'exists:endFull', 'finalize:endFull', 'discard:cancel', 'listOut:list', 'listOut:read', 'readOut:read', 'discard:expire']) {
+    assert.ok(reached.has(pair), `the store was never reached: ${pair}`);
   }
 });
 
@@ -464,6 +480,78 @@ test('cancel during the final rename keeps the file and says so', async () => {
   assert.deepEqual(await hub.cancel(id), { saved: false });
   const b = await begin(hub, 'z', 3);
   assert.deepEqual(await hub.cancel(b.fileId), { saved: false });
+});
+
+// ---- second review ----
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test('begin has ONE deadline for all its store calls', async () => {
+  const store = memoryFileStore();
+  const hub = createFiles({ store, storeTimeoutMs: 100 });
+  const free = store.freeBytes, create = store.createPart;
+  store.freeBytes = async () => { await wait(70); return free(); };
+  store.createPart = async (n) => { await wait(70); return create(n); };
+  await rejects(begin(hub, 'a', 3), MSG.save);
+  await wait(100);
+  assert.equal(store.parts.size, 0); // the late part was discarded
+  store.freeBytes = free; store.createPart = create;
+  for (let i = 0; i < 4; i++) await begin(hub, `s${i}`, 1);
+});
+
+test('simultaneous begins: only accepted transfers are counted against free space', async () => {
+  const need = (n: number) => Math.ceil(n * 1.1 + 104_857_600);
+  const one = setup({ free: need(1_000_000_000) + 10 });
+  const r = await Promise.allSettled([begin(one.hub, 'a', 1_000_000_000), begin(one.hub, 'b', 1_000_000_000)]);
+  assert.deepEqual(r.map((x) => x.status), ['fulfilled', 'rejected']);
+  assert.equal((r[1] as PromiseRejectedResult).reason.message, MSG.space);
+  const mixed = setup({ free: need(1024) + 10_000 });
+  const m = await Promise.allSettled([begin(mixed.hub, 'big', 2_147_483_648), begin(mixed.hub, 'small', 1024)]);
+  assert.deepEqual(m.map((x) => x.status), ['rejected', 'fulfilled']);
+  const m2 = await Promise.allSettled([begin(mixed.hub, 'small2', 1024), begin(mixed.hub, 'big2', 2_147_483_648)]);
+  assert.equal(m2[0].status, 'fulfilled');
+});
+
+test('a stuck append that settles after the sweep discarded is discarded again', async () => {
+  for (const outcome of ['resolve', 'reject'] as const) {
+    const { hub, store, tick } = setup({ idleMs: 1000 });
+    const { fileId } = await begin(hub, 'a', 4);
+    let settle!: () => void;
+    store.append = (h, bytes) => new Promise<void>((res, rej) => {
+      settle = () => { store.parts.set(h, bytes); if (outcome === 'resolve') res(); else rej(new Error('late')); };
+    });
+    const c = hub.chunk({ fileId, offset: 0, data: b64('ab') });
+    const failed = rejects(c, outcome === 'resolve' ? MSG.gone : MSG.save);
+    await wait(5);
+    tick(1001);
+    await hub.expire();
+    assert.equal(store.parts.size, 0);
+    settle();
+    await failed;
+    await wait(5);
+    assert.equal(store.parts.size, 0, outcome);
+  }
+});
+
+test('a discard that throws synchronously never escapes', async () => {
+  const { hub, store } = setup();
+  const { fileId } = await begin(hub, 'a', 4);
+  store.discard = () => { throw new Error('C:\\secret'); };
+  await rejects(hub.end(fileId), MSG.incomplete);
+});
+
+test('begins whose replies were lost leave slots for the retry of a single-file send', async () => {
+  // the phone tries file.begin up to 3 times; two replies are lost, the third arrives
+  const { hub, store } = setup();
+  await begin(hub, 'photo.jpg', 4);
+  await begin(hub, 'photo.jpg', 4);
+  const { fileId } = await begin(hub, 'photo.jpg', 4);
+  await hub.chunk({ fileId, offset: 0, data: b64('abcd') });
+  assert.deepEqual(await hub.end(fileId), { name: 'photo.jpg' });
+  assert.equal(store.parts.size, 2);
+  // all three lost, then the user taps Retry: the fourth slot still takes it
+  const b = setup();
+  for (let i = 0; i < 3; i++) await begin(b.hub, 'photo.jpg', 4);
+  await begin(b.hub, 'photo.jpg', 4);
 });
 
 // ---- seeded fuzz ----

@@ -47,7 +47,7 @@ export const MSG = {
   folder: "Couldn't read the To phone folder.",
 } as const;
 
-type Transfer = { id: string; name: string; size: number; received: number; handle: string; last: number; tail: Promise<unknown>; pending: number; saved?: string };
+type Transfer = { id: string; name: string; size: number; received: number; handle: string; last: number; tail: Promise<unknown>; pending: number; accepted: boolean; saved?: string }; // accepted: passed the free-space check
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
 
@@ -64,6 +64,8 @@ export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: 
     t.tail = quiet(p).then(() => { t.pending--; t.last = now(); });
     return p;
   };
+  // A store that throws (even synchronously) from discard never reaches a caller.
+  const discard = (handle: string): Promise<void> => quiet(Promise.resolve().then(() => store.discard(handle)));
   // Remove from the table at once (frees the slot), delete the .part after in-flight work.
   const drop = (t: Transfer): Promise<void> => {
     if (transfers.get(t.id) === t) transfers.delete(t.id);
@@ -72,7 +74,7 @@ export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: 
   // From inside an operation of `t` itself (waiting on t.tail there would never finish).
   const dropNow = async (t: Transfer): Promise<void> => {
     if (transfers.get(t.id) === t) transfers.delete(t.id);
-    await quiet(store.discard(t.handle));
+    await discard(t.handle);
   };
   // Idle for idleMs, or an operation stuck for that long (a store call that never settles): delete the .part.
   // Lazy sweeps start the discards without waiting for them; only expire() waits.
@@ -83,10 +85,10 @@ export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: 
   };
   const sweep = (): void => { void sweepStart(); };
   const expire = async (): Promise<void> => { await Promise.all(sweepStart()); };
-  // A store call that may never settle: reject after storeTimeoutMs; a late result goes to onLate.
-  const guard = <T>(p: Promise<T>, onLate?: (v: T) => void): Promise<T> => new Promise<T>((res, rej) => {
+  // A store call that may never settle: reject after ms; a late result goes to onLate.
+  const guard = <T>(p: Promise<T>, ms: number, onLate?: (v: T) => void): Promise<T> => new Promise<T>((res, rej) => {
     let done = false;
-    const h = setTimeout(() => { done = true; rej(new Error(MSG.save)); }, storeTimeoutMs);
+    const h = setTimeout(() => { done = true; rej(new Error(MSG.save)); }, ms);
     p.then((v) => { if (done) { onLate?.(v); return; } done = true; clearTimeout(h); res(v); },
       () => { if (done) return; done = true; clearTimeout(h); rej(new Error(MSG.save)); });
   });
@@ -103,23 +105,27 @@ export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: 
       if (typeof size !== 'number' || !Number.isInteger(size) || size < 1) throw new Error(MSG.how);
       if (size > MAX_SIZE) throw new Error(MSG.large);
       if (transfers.size >= MAX_TRANSFERS) throw new Error(MSG.many);
-      const t: Transfer = { id: newId(), name, size, received: 0, handle: '', last: now(), tail: Promise.resolve(), pending: 0 };
+      const t: Transfer = { id: newId(), name, size, received: 0, handle: '', last: now(), tail: Promise.resolve(), pending: 0, accepted: false };
       transfers.set(t.id, t); // takes the slot before any await
       try {
         await run(t, async () => {
-          const free = await guard(Promise.resolve().then(() => store.freeBytes()));
-          let others = 0; // what the other unfinished transfers still need
-          for (const x of transfers.values()) if (x !== t) others += Math.max(0, x.size - x.received);
+          // one deadline for the whole begin: it must answer before the server gives up (5 s)
+          const until = performance.now() + storeTimeoutMs, left = () => Math.max(0, until - performance.now());
+          const free = await guard(Promise.resolve().then(() => store.freeBytes()), left());
+          // check and reserve in one synchronous step; only accepted transfers are owed their remaining bytes
+          let others = 0;
+          for (const x of transfers.values()) if (x.accepted) others += Math.max(0, x.size - x.received);
           if (!(free - others >= size * 1.1 + 104_857_600)) throw new Error(MSG.space);
-          t.handle = (await guard(Promise.resolve().then(() => store.createPart(name)), (r) => { void quiet(store.discard(r.handle)); })).handle;
+          t.accepted = true;
+          t.handle = (await guard(Promise.resolve().then(() => store.createPart(name)), left(), (r) => { void discard(r.handle); })).handle;
         });
       } catch (e) {
         if (transfers.get(t.id) === t) transfers.delete(t.id);
-        if (t.handle) await quiet(store.discard(t.handle));
+        if (t.handle) void discard(t.handle);
         throw e instanceof Error && (e.message === MSG.space || e.message === MSG.save) ? e : new Error(MSG.save);
       }
       if (transfers.get(t.id) !== t) { // swept or cancelled while the part was being created
-        await quiet(store.discard(t.handle));
+        void discard(t.handle);
         throw new Error(MSG.gone);
       }
       return { fileId: t.id, received: 0 };
@@ -138,6 +144,10 @@ export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: 
         try { await store.append(t.handle, bytes); } catch {
           await dropNow(t); // a failed write may have left a partial chunk: the transfer cannot be trusted
           throw new Error(MSG.save);
+        }
+        if (transfers.get(t.id) !== t) { // swept or cancelled while writing: the write may have brought the .part back
+          await discard(t.handle);
+          throw new Error(MSG.gone);
         }
         t.received += bytes.length;
         return { received: t.received };

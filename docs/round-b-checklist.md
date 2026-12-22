@@ -18,16 +18,18 @@ For you, on your real phone and laptop. It takes about 20 minutes. For each step
 5. Move a slider and keep your finger on it for a few seconds while the list refreshes.
    You should see: the slider stays where your finger is and does not jump back.
 6. Pause the music and wait a little.
-   You should see: its row dims, then drops off. With nothing playing the card says "Nothing is making sound right now."
+   You should see: its row dims. A paused program may stay dimmed until you close the program. With nothing playing at all the card says "Nothing is making sound right now."
 7. Make a Windows system sound (for example, change the volume with the keyboard).
    You should see: no row for system sounds. The master volume slider above still works.
 
 ## C. Keep awake
 
-8. Switch **Keep awake** on with **1 hour**.
+Do steps 8 to 11 with the laptop plugged in: on Modern Standby laptops running on battery, Windows may end these requests.
+
+8. Switch **Keep awake** on, then choose **1 hour**.
    You should see: the card shows the time it ends, one hour from now.
 9. On the laptop, open an administrator Command Prompt and run `powercfg /requests`.
-   You should see: under SYSTEM, a `powershell.exe` (Dashy's helper) listed as holding the laptop awake.
+   You should see: under SYSTEM, a `powershell.exe` (Dashy's helper) listed as holding the laptop awake. If it is missing, Keep awake is not really holding the laptop: note it and stop here.
 10. Choose **2 hours**, then **Until I turn it off**.
     You should see: the end time changes, then the card says it stays on until you turn it off. Keep awake did not switch off in between.
 11. Turn on **Keep screen on**, and leave the laptop alone past your screen-off time.
@@ -36,8 +38,8 @@ For you, on your real phone and laptop. It takes about 20 minutes. For each step
     You should see: the card shows it is off, and `powercfg /requests` no longer lists the Dashy helper.
 13. Switch it on again, then close the Dashy window on the laptop.
     You should see: Keep awake ends (`powercfg /requests` is clear). Start Dashy again: the phone shows it as off, not on.
-14. With Keep awake off, close the laptop lid.
-    You should see: the laptop sleeps as usual. The card says "Closing the lid still puts the laptop to sleep."
+14. With Keep awake **on**, close the laptop lid.
+    You should see: the laptop still sleeps (Keep awake does not stop the lid). Wake it and check the phone reconnects. The card says "Closing the lid still puts the laptop to sleep."
 
 ## D. Power mode
 
@@ -47,8 +49,8 @@ For you, on your real phone and laptop. It takes about 20 minutes. For each step
     You should see: the laptop's Settings page shows the new mode, and the phone shows the mode the laptop reports.
 17. Change the mode in Windows Settings, then reopen Controls on the phone.
     You should see: the picker follows the change.
-18. If you have a desktop or an unsupported laptop: open Controls.
-    You should see: no Power mode picker, and no error message.
+18. If Windows Settings shows no Power mode on your laptop: open Controls.
+    You should see: the Power mode picker is simply absent, and no error message.
 
 ## E. Look at these carefully (they can't be tested off the laptop)
 

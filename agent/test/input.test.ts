@@ -74,6 +74,10 @@ test('key reaches the sink; bad keys and mods get their message', async () => {
 test('text: validation and whole delivery', async () => {
   const sink = fakeInputSink(), h = createInput({ sink });
   for (const t of ['', undefined, 5, null, {}]) await rejects(h.text(t), EMPTY);
+  await h.text('a\r\nb');
+  // 251 emoji = 502 UTF-16 units: over the limit (the phone must count String.length the same way)
+  await rejects(h.text('👋'.repeat(251)), LONG);
+  sink.log.shift();
   await rejects(h.text('x'.repeat(501)), LONG);
   await h.text('x'.repeat(500));
   await h.text('مرحبا 👋\nhi');
@@ -112,6 +116,8 @@ test('queue cap rejects the overflow, keeps the rest', async () => {
   const ps = [h.key({ key: 'a' }), h.key({ key: 'b' }), h.key({ key: 'c' })];
   await rejects(h.key({ key: 'd' }), BUSY);
   await rejects(h.text('hi'), BUSY);
+  assert.deepEqual(inner.log, []); // the rejected calls never reached the sink
+  assert.equal(rel.length, 1); // only the first key started
   rel.shift()!(); await ps[0];
   const again = h.key({ key: 'e' }); // a slot freed
   while (rel.length) { rel.shift()!(); await new Promise((r) => setImmediate(r)); }
@@ -131,9 +137,73 @@ test('release works while a key is pending', async () => {
   const inner = fakeInputSink(); let calls = 0;
   const sink: InputSink = { ...inner, key: () => new Promise<void>(() => {}), releaseAll: async () => { calls++; } };
   const h = createInput({ sink });
-  void h.key({ key: 'a' });
+  void h.key({ key: 'a' }).catch(() => {});
+  await new Promise((r) => setImmediate(r)); // let it start (in flight)
   await h.release();
   assert.equal(calls, 1);
+});
+
+test('rounding and -0', () => {
+  const sink = fakeInputSink(), h = createInput({ sink });
+  for (const v of [1000.4, 1000.5, 2.5, -2.5, -0, -0.4]) h.fast({ type: 'in', k: 'move', dx: v, dy: 0 });
+  assert.deepEqual(sink.log.map((e) => (e as number[])[1]), [1000, 1000, 3, -2, 0, 0]);
+  for (const e of sink.log as number[][]) assert.ok(!Object.is(e[1], -0));
+});
+
+test('fast reads each field once (getter objects cannot change between check and use)', () => {
+  const sink = fakeInputSink(), h = createInput({ sink });
+  let n = 0;
+  h.fast({ type: 'in', k: 'move', get dx() { return n++ === 0 ? 5 : 'x'; }, dy: 1 });
+  assert.deepEqual(sink.log, [['move', 5, 1]]);
+});
+
+test('hung sink call times out, frees its slot, later calls still run', async () => {
+  const inner = fakeInputSink(); let fire: (() => void) | undefined, cleared = 0, hang = true;
+  const sink: InputSink = { ...inner, key: (k, m) => (hang ? new Promise<void>(() => {}) : inner.key(k, m)), text: () => new Promise<void>(() => {}) };
+  const h = createInput({ sink, queueMax: 1, opTimeoutMs: 4500, timers: { set: (f, ms) => { assert.equal(ms, 4500); fire = f; return 1; }, clear: () => { cleared++; } } });
+  const p = h.key({ key: 'a' });
+  const settled = assert.rejects(p, (e: Error) => msg(e) === "The laptop didn't respond to that key press.");
+  await new Promise((r) => setImmediate(r));
+  fire!(); await settled;
+  hang = false;
+  await h.key({ key: 'b' }); // queueMax 1: would be BUSY if the slot leaked
+  assert.deepEqual(inner.log, [['key', 'b', []]]);
+  const t = h.text('x');
+  const ts = assert.rejects(t, (e: Error) => msg(e) === "The laptop didn't respond to that typing.");
+  await new Promise((r) => setImmediate(r));
+  fire!(); await ts;
+  await h.click({ b: 'left' }); // slot free again
+});
+
+test('release cancels queued-not-started ops, lets the one in flight finish, later ops run', async () => {
+  const inner = fakeInputSink(); const rel: (() => void)[] = [];
+  const sink: InputSink = { ...inner, text: (s) => new Promise<void>((r) => rel.push(() => { inner.log.push(['text', s]); r(); })) };
+  const h = createInput({ sink });
+  const ps = [1, 2, 3, 4, 5].map((n) => h.text('t' + n));
+  const rj = ps.slice(1).map((p) => assert.rejects(p, (e: Error) => msg(e) === 'Typing was cancelled.'));
+  await new Promise((r) => setImmediate(r));
+  await h.release();
+  const after = h.text('after');
+  rel.shift()!(); await ps[0]; await Promise.all(rj);
+  await new Promise((r) => setImmediate(r)); rel.shift()!(); await after;
+  assert.deepEqual(inner.log, [['releaseAll'], ['text', 't1'], ['text', 'after']]);
+  assert.equal(rel.length, 0);
+});
+
+test('click button-up still happens even if the sink throws on button-down', async () => {
+  const inner = fakeInputSink(); let calls = 0;
+  const sink: InputSink = { ...inner, button: (b, d) => { inner.button(b, d); if (calls++ === 0) throw new Error('x'); } };
+  const h = createInput({ sink });
+  await assert.rejects(h.click({ b: 'left' }));
+  assert.deepEqual(inner.log, [['button', 'left', true], ['button', 'left', false]]);
+});
+
+test('primitive from keys are pruned', () => {
+  let t = 0; const sink = fakeInputSink(), h = createInput({ sink, now: () => t });
+  for (let i = 0; i < 200; i++) h.fast({ type: 'in', k: 'move', dx: 1, dy: 1 }, 'sock' + i);
+  t = 10_000;
+  h.fast({ type: 'in', k: 'move', dx: 1, dy: 1 }, 'late');
+  assert.equal(sink.log.length, 201);
 });
 
 // ---- dispatcher ----
@@ -179,6 +249,8 @@ test('fuzz: hostile values never crash and the sink only sees clean input', asyn
     () => 'x'.repeat(Math.floor(r() * 700)), () => '', () => pick(['a', 'Enter', 'F5', 'Right', 'left', 'right', 'ctrl', 'win', '__proto__', 'constructor']),
     () => null, () => undefined, () => true, () => false, () => [], () => ['ctrl'], () => ['ctrl', 'ctrl'], () => ['ctrl', 'alt', 'shift', 'win'], () => ({}), () => ({ a: { b: [1, { c: 2 }] } }),
     () => [[], [[]]], () => '👋'.repeat(Math.floor(r() * 400)), () => Symbol.iterator.toString(), () => 12.5, () => -7,
+    () => ({ get dx() { return r() < 0.5 ? 5 : 'x'; }, get k() { return 'move'; } }), () => ({ valueOf: () => 7, toString: () => 'a' }), () => JSON.parse('{"__proto__":{"k":"move","dx":9}}'), () => JSON.parse('{"key":"a","__proto__":["ctrl"]}'),
+    () => { let o: unknown = 'a'; for (let d = 0; d < 200; d++) o = [o]; return o; }, () => new Proxy({}, { get: () => 'left' }),
   ])();
   const sink = fakeInputSink(); let t = 0;
   const hub = createInput({ sink, now: () => t++ * 5, queueMax: 50 });
@@ -189,7 +261,7 @@ test('fuzz: hostile values never crash and the sink only sees clean input', asyn
     if (kind < 0.5) {
       const m: Record<string, unknown> = { type: pick<unknown>(['in', 'in', 'in', 'x', prims()]) };
       for (const f of ['k', 'dx', 'dy', 'b', 'down']) if (r() < 0.85) m[f] = f === 'k' ? pick<unknown>(['move', 'scroll', 'btn', prims()]) : prims();
-      assert.doesNotThrow(() => hub.fast(r() < 0.1 ? prims() : m, pick([{}, {}, undefined])));
+      assert.doesNotThrow(() => hub.fast(r() < 0.1 ? prims() : m, pick<unknown>([{}, {}, undefined, 'sock1', 'sock2']))); // `from`: object, shared (undefined) and primitive keys
     } else {
       const args: Record<string, unknown> = {};
       for (const f of ['key', 'mods', 'text', 'b', 'double']) if (r() < 0.7) args[f] = prims();

@@ -30,7 +30,8 @@ test('screen script: scaling wraps edge pixels (ImageAttributes, TileFlipXY) and
 
 test('screen script: failures carry a stage word and the exception TYPE name, never the message', () => {
   for (const stage of ['compile', 'list', 'noscreen', 'capture', 'encode']) assert.ok(SCREEN_PS1.includes(`'${stage}'`) || SCREEN_PS1.includes(`"${stage}"`), stage);
-  assert.match(SCREEN_PS1, /\$type = \[string\]\$_\.Exception\.GetType\(\)\.Name -replace '\[\^A-Za-z0-9\]', ''/);
+  assert.ok(!/Exception\.GetType\(\)/.test(SCREEN_PS1), 'the wrapper type MethodInvocationException would hide the real one');
+  assert.match(SCREEN_PS1, /\$type = \[string\]\$_\.Exception\.GetBaseException\(\)\.GetType\(\)\.Name -replace '\[\^A-Za-z0-9\]', ''/);
   assert.match(SCREEN_PS1, /"stage":"' \+ \$stage \+ '","type":"' \+ \$type \+ '"\}/);
   assert.match(SCREEN_PS1, /catch \{ \$stage = \[ScreenCap\]::Stage; throw \}/, 'capture vs encode comes from the C#');
   assert.ok(cs.indexOf('Stage = "encode"') > cs.indexOf('CopyFromScreen'), 'encode stage is set only after the grab');

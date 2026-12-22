@@ -169,3 +169,20 @@ test('the default log is console.warn with a time, like the rest of the agent', 
   assert.equal(warned.length, 1);
   assert.match(warned[0], /^\[.+\] screen\.peek failed \(encode\/ExternalException\)$/);
 });
+
+test('failure warnings are limited to one line per what/stage/type per 60 s, with the held-back count on the next line', async () => {
+  let t = 0;
+  const logs: string[] = [];
+  const hub = createScreen({ source: spySource({ peek: async (a) => { throw new CaptureError(a.screenId === 1 ? 'encode' : 'capture', 'Win32Exception'); } }).source, now: () => t, log: (m) => logs.push(m) });
+  const peek = (screenId?: number) => hub.peek({ screenId }).catch(() => {});
+  for (let i = 0; i < 30; i++) { await peek(); t += 2000; } // a Live refresh failing every 2 s for a minute
+  assert.equal(logs[0], 'screen.peek failed (capture/Win32Exception)');
+  assert.equal(logs.length, 1, 'the first minute: one line (t = 0..58 s)');
+  t = 60_000; await peek();
+  assert.equal(logs.length, 2);
+  assert.equal(logs[1], 'screen.peek failed (capture/Win32Exception) (and 29 more)');
+  await peek(1); // a different stage is its own key
+  assert.equal(logs[2], 'screen.peek failed (encode/Win32Exception)');
+  for (let i = 0; i < 1800; i++) { t += 2000; await peek(); }
+  assert.ok(logs.length < 100, `an hour of failures logs about 60 lines (${logs.length})`);
+});

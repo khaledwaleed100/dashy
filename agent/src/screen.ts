@@ -40,9 +40,16 @@ export function createScreen(o: { source: ScreenSource; now?: () => number; list
     tail = run.catch(() => {});
     return run;
   };
+  // At most one log line per distinct what/stage/type per minute; what was held back is counted on the next line.
+  const logged = new Map<string, { at: number; hidden: number }>();
   const fail = (what: string, e: unknown): Error => {
     const stage = word((e as CaptureError)?.stage, 'unknown'), type = word((e as CaptureError)?.type, word((e as Error)?.name, '-'));
-    log(`${what} failed (${stage}/${type})`);
+    const key = `${what}/${stage}/${type}`, t = now(), seen = logged.get(key);
+    if (!seen || t - seen.at >= 60_000) {
+      log(`${what} failed (${stage}/${type})${seen && seen.hidden ? ` (and ${seen.hidden} more)` : ''}`);
+      logged.set(key, { at: t, hidden: 0 });
+      if (logged.size > 50) for (const [k, v] of logged) if (t - v.at >= 60_000 && v.hidden === 0) logged.delete(k);
+    } else seen.hidden++;
     return new Error(CAPTURE_FAILED);
   };
 

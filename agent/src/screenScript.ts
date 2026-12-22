@@ -150,8 +150,8 @@ public static class ScreenCap {
   else { throw 'bad op' }
 }
 catch {
-  # Only a stage word and the exception type name leave this script: never message text, which can hold paths.
-  $type = [string]$_.Exception.GetType().Name -replace '[^A-Za-z0-9]', ''
+  # GetBaseException: PowerShell wraps .NET call failures in MethodInvocationException, which says nothing. Only a stage word and the type name leave this script: never message text, which can hold paths.
+  $type = [string]$_.Exception.GetBaseException().GetType().Name -replace '[^A-Za-z0-9]', ''
   Write-Line ('{"ok":false,"error":"capture failed","stage":"' + $stage + '","type":"' + $type + '"}')
   exit 1
 }

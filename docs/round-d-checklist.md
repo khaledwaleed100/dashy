@@ -97,7 +97,7 @@ After each of these, check on the laptop: type a letter on the real keyboard (it
 35. Start a drag (tap, then touch and drag) in the middle of selecting text, then **close the Dashy app** (swipe it away) while your finger is down.
     You should see: the selection ends and the laptop's mouse is normal.
 36. Start a drag, then turn Wi-Fi off on the phone while dragging.
-    You should see: after about 5 seconds the drag ends on the laptop (the laptop notices the dead link). Turn Wi-Fi on and check the pad works again. Variant: start a drag, turn Wi-Fi off and back on within 10 to 15 seconds, and check the pointer is not still dragging (move the pointer without touching the pad; nothing should be selected or dragged), then that the pad works normally.
+    You should see: after about 5 to 7 seconds the drag ends on the laptop (the laptop notices the dead link). Turn Wi-Fi on and check the pad works again. Variant: start a drag, turn Wi-Fi off and back on within 10 to 15 seconds, and check the pointer is not still dragging (move the pointer without touching the pad; nothing should be selected or dragged), then that the pad works normally.
 37. Start a drag, then on the laptop close and restart Dashy while dragging (close the window, run **Start Dashy.bat**).
     You should see: nothing is stuck after the restart.
 38. Hold **Right** on the phone and leave the page.

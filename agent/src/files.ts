@@ -22,7 +22,7 @@ export type FilesHub = {
   chunk(a: { fileId: unknown; offset: unknown; data: unknown }): Promise<{ received: number }>;
   status(fileId: unknown): Promise<{ received: number; size: number; name: string } | null>;
   end(fileId: unknown): Promise<{ name: string }>;
-  cancel(fileId: unknown): Promise<void>;
+  cancel(fileId: unknown): Promise<{ saved: boolean; name?: string }>; // saved: true when the file had already been finalised
   list(): Promise<OutFile[]>;
   read(a: { name: unknown; offset: unknown; length: unknown }): Promise<{ data: string; size: number; eof: boolean }>;
   expire(): Promise<void>; // the server calls this on an interval; every call also expires lazily
@@ -44,19 +44,21 @@ export const MSG = {
   notOut: "That file isn't in the To phone folder any more.",
   chunk: "That part of the file isn't valid.",
   save: "The laptop couldn't save that file.",
+  folder: "Couldn't read the To phone folder.",
 } as const;
 
-type Transfer = { id: string; name: string; size: number; received: number; handle: string; last: number; tail: Promise<unknown>; pending: number };
+type Transfer = { id: string; name: string; size: number; received: number; handle: string; last: number; tail: Promise<unknown>; pending: number; saved?: string };
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
 
-export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: number; newId?: () => string }): FilesHub {
-  const { store, now = Date.now, idleMs = IDLE_MS, newId = () => randomBytes(12).toString('hex') } = o;
+export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: number; newId?: () => string; storeTimeoutMs?: number }): FilesHub {
+  const { store, now = Date.now, idleMs = IDLE_MS, newId = () => randomBytes(12).toString('hex'), storeTimeoutMs = 4000 } = o;
   const transfers = new Map<string, Transfer>();
   const quiet = (p: Promise<unknown>) => p.then(() => undefined, () => undefined);
 
   // Everything for one transfer runs one after another, in call order.
   const run = <T>(t: Transfer, fn: () => Promise<T>): Promise<T> => {
+    if (t.pending === 0) t.last = now();
     t.pending++;
     const p = t.tail.then(fn);
     t.tail = quiet(p).then(() => { t.pending--; t.last = now(); });
@@ -65,25 +67,36 @@ export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: 
   // Remove from the table at once (frees the slot), delete the .part after in-flight work.
   const drop = (t: Transfer): Promise<void> => {
     if (transfers.get(t.id) === t) transfers.delete(t.id);
-    return quiet(t.tail.then(() => store.discard(t.handle)));
+    return quiet(t.tail.then(() => (t.saved === undefined ? store.discard(t.handle) : undefined)));
   };
   // From inside an operation of `t` itself (waiting on t.tail there would never finish).
   const dropNow = async (t: Transfer): Promise<void> => {
     if (transfers.get(t.id) === t) transfers.delete(t.id);
     await quiet(store.discard(t.handle));
   };
-  const sweep = async (): Promise<void> => {
+  // Idle for idleMs, or an operation stuck for that long (a store call that never settles): delete the .part.
+  // Lazy sweeps start the discards without waiting for them; only expire() waits.
+  const sweepStart = (): Promise<void>[] => {
     const t0 = now(), stale: Promise<void>[] = [];
-    for (const t of [...transfers.values()]) if (t.pending === 0 && t0 - t.last >= idleMs) stale.push(drop(t));
-    await Promise.all(stale);
+    for (const t of [...transfers.values()]) if (t0 - t.last >= idleMs) stale.push(t.pending > 0 ? dropNow(t) : drop(t));
+    return stale;
   };
+  const sweep = (): void => { void sweepStart(); };
+  const expire = async (): Promise<void> => { await Promise.all(sweepStart()); };
+  // A store call that may never settle: reject after storeTimeoutMs; a late result goes to onLate.
+  const guard = <T>(p: Promise<T>, onLate?: (v: T) => void): Promise<T> => new Promise<T>((res, rej) => {
+    let done = false;
+    const h = setTimeout(() => { done = true; rej(new Error(MSG.save)); }, storeTimeoutMs);
+    p.then((v) => { if (done) { onLate?.(v); return; } done = true; clearTimeout(h); res(v); },
+      () => { if (done) return; done = true; clearTimeout(h); rej(new Error(MSG.save)); });
+  });
   const live = (id: unknown): Transfer | undefined => (typeof id === 'string' ? transfers.get(id) : undefined);
   const mustLive = (id: unknown): Transfer => { const t = live(id); if (!t) throw new Error(MSG.gone); return t; };
   const stillMine = (t: Transfer) => { if (transfers.get(t.id) !== t) throw new Error(MSG.gone); };
 
   return {
     async begin(a) {
-      await sweep();
+      sweep();
       const name = sanitizeName(a.name);
       if (name === null) throw new Error(MSG.name);
       const size = a.size;
@@ -94,21 +107,26 @@ export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: 
       transfers.set(t.id, t); // takes the slot before any await
       try {
         await run(t, async () => {
-          const free = await store.freeBytes();
-          if (!(free >= size * 1.1 + 104_857_600)) throw new Error(MSG.space);
-          t.handle = (await store.createPart(name)).handle;
+          const free = await guard(Promise.resolve().then(() => store.freeBytes()));
+          let others = 0; // what the other unfinished transfers still need
+          for (const x of transfers.values()) if (x !== t) others += Math.max(0, x.size - x.received);
+          if (!(free - others >= size * 1.1 + 104_857_600)) throw new Error(MSG.space);
+          t.handle = (await guard(Promise.resolve().then(() => store.createPart(name)), (r) => { void quiet(store.discard(r.handle)); })).handle;
         });
       } catch (e) {
         if (transfers.get(t.id) === t) transfers.delete(t.id);
         if (t.handle) await quiet(store.discard(t.handle));
-        throw e;
+        throw e instanceof Error && (e.message === MSG.space || e.message === MSG.save) ? e : new Error(MSG.save);
       }
-      stillMine(t);
+      if (transfers.get(t.id) !== t) { // swept or cancelled while the part was being created
+        await quiet(store.discard(t.handle));
+        throw new Error(MSG.gone);
+      }
       return { fileId: t.id, received: 0 };
     },
 
     async chunk(a) {
-      await sweep();
+      sweep();
       const t = mustLive(a.fileId);
       return run(t, async () => {
         stillMine(t);
@@ -127,27 +145,29 @@ export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: 
     },
 
     async status(fileId) {
-      await sweep();
+      sweep();
       const t = live(fileId);
       if (!t) return null;
       return run(t, async () => (transfers.get(t.id) === t ? { received: t.received, size: t.size, name: t.name } : null));
     },
 
     async end(fileId) {
-      await sweep();
+      sweep();
       const t = mustLive(fileId);
       return run(t, async () => {
         stillMine(t);
         if (t.received !== t.size) { await dropNow(t); throw new Error(MSG.incomplete); }
         try {
           const taken = new Set<string>();
-          for (let tries = 0; ; tries++) {
+          let races = 0; // only lost renames count; names found taken just move on (uniqueName caps at 10 000)
+          for (;;) {
             const candidate = uniqueName(t.name, (c) => taken.has(c));
             if (await store.exists(candidate)) { taken.add(candidate); continue; }
             try { await store.finalize(t.handle, candidate); } catch (e) {
-              if (tries < 5 && (await store.exists(candidate))) { taken.add(candidate); continue; } // lost a race: next name
+              if (races < 20 && (await store.exists(candidate))) { races++; taken.add(candidate); continue; } // lost a race: next name
               throw e;
             }
+            t.saved = candidate;
             transfers.delete(t.id);
             return { name: candidate };
           }
@@ -159,14 +179,17 @@ export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: 
     },
 
     async cancel(fileId) {
-      await sweep();
+      sweep();
       const t = live(fileId);
-      if (t) await drop(t);
+      if (!t) return { saved: false };
+      await drop(t);
+      return t.saved === undefined ? { saved: false } : { saved: true, name: t.saved };
     },
 
     async list() {
-      await sweep();
-      const all = await store.listOut();
+      sweep();
+      let all: OutFile[];
+      try { all = await store.listOut(); } catch { throw new Error(MSG.folder); }
       return all
         .map((f) => ({ name: f.name, size: f.size, at: f.at }))
         .sort((x, y) => y.at - x.at)
@@ -174,11 +197,13 @@ export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: 
     },
 
     async read(a) {
-      await sweep();
+      sweep();
       const { name, offset, length } = a;
       if (typeof name !== 'string') throw new Error(MSG.notOut);
       if (!isInt(offset) || offset < 0 || !isInt(length) || length < 1) throw new Error(MSG.chunk);
-      const listed = (await store.listOut()).find((f) => f.name === name); // never join user text: use the listed entry
+      let all: OutFile[];
+      try { all = await store.listOut(); } catch { throw new Error(MSG.folder); }
+      const listed = all.find((f) => f.name === name); // never join user text: use the listed entry
       if (!listed) throw new Error(MSG.notOut);
       const len = Math.min(length, MAX_CHUNK);
       let r: { data: Uint8Array; size: number };
@@ -186,7 +211,7 @@ export function createFiles(o: { store: FileStore; now?: () => number; idleMs?: 
       return { data: Buffer.from(r.data).toString('base64'), size: r.size, eof: offset + len >= r.size };
     },
 
-    expire: sweep,
+    expire,
   };
 }
 

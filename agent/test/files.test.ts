@@ -314,6 +314,158 @@ test('dispatcher: file commands are never rate-limited', async () => {
   }
 });
 
+// ---- review fixes ----
+const ready = async (hub: FilesHub, name: string, body = 'xy') => {
+  const { fileId } = await begin(hub, name, body.length);
+  await hub.chunk({ fileId, offset: 0, data: b64(body) });
+  return fileId;
+};
+
+test('two concurrent ends of the same name with many existing copies both land, nothing is discarded', async () => {
+  for (const existing of [0, 1, 4, 5, 6, 50, 60]) {
+    const { hub, store } = setup();
+    store.files.set('image.jpg', new Uint8Array([1]));
+    for (let i = 2; i <= existing; i++) store.files.set(`image (${i}).jpg`, new Uint8Array([1]));
+    const a = await ready(hub, 'image.jpg', 'aa'), b = await ready(hub, 'image.jpg', 'bb');
+    const [ra, rb] = await Promise.all([hub.end(a), hub.end(b)]);
+    assert.notEqual(ra.name, rb.name, `existing ${existing}`);
+    assert.equal(Buffer.from(store.files.get(ra.name)!).toString(), 'aa');
+    assert.equal(Buffer.from(store.files.get(rb.name)!).toString(), 'bb');
+    assert.equal(store.parts.size, 0);
+  }
+});
+
+test('a lost rename race with 5+ taken names does not use up the retry budget', async () => {
+  const { hub, store } = setup();
+  store.files.set('r.txt', new Uint8Array([1]));
+  for (let i = 2; i <= 8; i++) store.files.set(`r (${i}).txt`, new Uint8Array([1]));
+  const real = store.finalize;
+  let raced = 0;
+  store.finalize = async (h, n) => { if (raced++ < 3) store.files.set(n, new Uint8Array([9])); return real(h, n); };
+  const id = await ready(hub, 'r.txt');
+  assert.deepEqual(await hub.end(id), { name: 'r (12).txt' });
+});
+
+test('no store error text ever reaches a hub caller', async () => {
+  const methods = ['freeBytes', 'createPart', 'append', 'finalize', 'exists', 'discard', 'cleanStale', 'listOut', 'readOut'] as const;
+  const cmds = ['begin', 'chunk', 'status', 'end', 'cancel', 'list', 'read', 'expire'] as const;
+  for (const m of methods) {
+    for (const c of cmds) {
+      const { hub, store, tick } = setup();
+      store.putOut('o.bin', new Uint8Array(4));
+      const id = await begin(hub, 'p.txt', 4).then((x) => x.fileId);
+      await hub.chunk({ fileId: id, offset: 0, data: b64('ab') });
+      const boom = async (): Promise<never> => { throw new Error('C:\\secret\\path'); };
+      (store as unknown as Record<string, unknown>)[m] = boom;
+      tick(700_000); // make expire() have work too
+      const run: Record<string, () => Promise<unknown>> = {
+        begin: () => begin(hub, 'q.txt', 4),
+        chunk: () => hub.chunk({ fileId: id, offset: 2, data: b64('cd') }),
+        status: () => hub.status(id),
+        end: () => hub.end(id),
+        cancel: () => hub.cancel(id),
+        list: () => hub.list(),
+        read: () => hub.read({ name: 'o.bin', offset: 0, length: 4 }),
+        expire: () => hub.expire(),
+      };
+      try { await run[c](); } catch (e) { assert.ok(!/secret|C:/.test((e as Error).message), `${m} leaked through ${c}: ${(e as Error).message}`); }
+    }
+  }
+});
+
+test('begin: a store failure becomes the plain save message and frees the slot', async () => {
+  for (const m of ['freeBytes', 'createPart'] as const) {
+    const { hub, store } = setup();
+    const real = store[m];
+    (store as unknown as Record<string, unknown>)[m] = async () => { throw new Error('EACCES C:\\Users\\Bob'); };
+    await rejects(begin(hub, 'a', 3), MSG.save);
+    (store as unknown as Record<string, unknown>)[m] = real;
+    for (let i = 0; i < 4; i++) await begin(hub, `s${i}`, 1);
+  }
+});
+
+test('list and read use a plain message when the folder cannot be read', async () => {
+  const { hub, store } = setup();
+  store.listOut = async () => { throw new Error('EPERM C:\\x'); };
+  await rejects(hub.list(), MSG.folder);
+  await rejects(hub.read({ name: 'a', offset: 0, length: 1 }), MSG.folder);
+});
+
+test('a store call that never settles in begin times out, frees the slot and cleans a late part', async () => {
+  const store = memoryFileStore();
+  const hub = createFiles({ store, storeTimeoutMs: 20 });
+  const realFree = store.freeBytes;
+  store.freeBytes = () => new Promise<number>(() => {});
+  await rejects(begin(hub, 'a', 3), MSG.save);
+  store.freeBytes = realFree;
+  const realCreate = store.createPart;
+  let release!: () => void;
+  store.createPart = (n) => new Promise((res) => { release = () => res(realCreate(n)); });
+  const p = begin(hub, 'b', 3);
+  await rejects(p, MSG.save);
+  release();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(store.parts.size, 0); // the late part was discarded
+  store.createPart = realCreate;
+  for (let i = 0; i < 4; i++) await begin(hub, `s${i}`, 1);
+});
+
+test('an operation stuck longer than idleMs is dropped by the sweep, freeing its slot', async () => {
+  const { hub, store, tick } = setup({ idleMs: 1000 });
+  const { fileId } = await begin(hub, 'a', 4);
+  store.append = () => new Promise<void>(() => {});
+  void hub.chunk({ fileId, offset: 0, data: b64('ab') }).catch(() => undefined);
+  await new Promise((r) => setTimeout(r, 5));
+  tick(1001);
+  await hub.expire();
+  assert.equal(await hub.status(fileId), null);
+  assert.equal(store.parts.size, 0);
+});
+
+test('a hung discard does not block lazy sweeps of unrelated calls', async () => {
+  const { hub, store, tick } = setup({ idleMs: 1000 });
+  await begin(hub, 'a', 4);
+  store.discard = () => new Promise<void>(() => {});
+  tick(1001);
+  const r = await Promise.race([hub.list(), new Promise((res) => setTimeout(() => res('hung'), 200))]);
+  assert.notEqual(r, 'hung');
+});
+
+test('free space: bytes the other unfinished transfers still need are subtracted', async () => {
+  const need = (n: number) => n * 1.1 + 104_857_600;
+  const { hub } = setup({ free: Math.ceil(need(1_000_000_000)) + 10 });
+  await begin(hub, 'a', 1_000_000_000);
+  await rejects(begin(hub, 'b', 1_000_000_000), MSG.space);
+  const four = setup({ free: Math.ceil(need(2_147_483_648)) });
+  await begin(four.hub, 'a', 2_147_483_648);
+  for (let i = 0; i < 3; i++) await rejects(begin(four.hub, `b${i}`, 2_147_483_648), MSG.space);
+  // bytes already received are no longer owed
+  const { hub: h2 } = setup({ free: Math.ceil(need(10)) + 100 });
+  const a = await begin(h2, 'a', 100);
+  await h2.chunk({ fileId: a.fileId, offset: 0, data: b64(new Uint8Array(100)) });
+  await begin(h2, 'b', 10);
+});
+
+test('cancel during the final rename keeps the file and says so', async () => {
+  const { hub, store } = setup();
+  const id = await ready(hub, 'k.txt', 'abc');
+  const real = store.finalize;
+  let gate!: () => void;
+  const hold = new Promise<void>((r) => { gate = r; });
+  store.finalize = async (h, n) => { await hold; return real(h, n); };
+  const e = hub.end(id);
+  await new Promise((r) => setTimeout(r, 5));
+  const c = hub.cancel(id);
+  gate();
+  assert.deepEqual(await c, { saved: true, name: 'k.txt' });
+  assert.deepEqual(await e, { name: 'k.txt' });
+  assert.equal(Buffer.from(store.files.get('k.txt')!).toString(), 'abc');
+  assert.equal(store.parts.size, 0);
+  assert.deepEqual(await hub.cancel(id), { saved: false });
+  const b = await begin(hub, 'z', 3);
+  assert.deepEqual(await hub.cancel(b.fileId), { saved: false });
+});
+
 // ---- seeded fuzz ----
 const rng = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
 
@@ -331,7 +483,7 @@ test('fuzz: 6000 hostile calls through the dispatcher', async () => {
   const cmds: Cmd[] = ['file.begin', 'file.chunk', 'file.status', 'file.end', 'file.cancel', 'file.list', 'file.read'];
   const ids: unknown[] = [];
   const idArg = (): unknown => (rand() < 0.7 && ids.length ? pick(ids) : pick<unknown>(['nope', '', 7, null, undefined, {}, '__proto__', 't1', 't2']));
-  const sizes = new Map<string, number>(), received = new Map<string, number>();
+  const sizes = new Map<string, number>(), received = new Map<string, number>(), inflight: Promise<void>[] = [];
   for (let i = 0; i < 6000; i++) {
     if (rand() < 0.05) t += pick([100, 1_000, 6_000]);
     const guided = rand() < 0.4;
@@ -346,23 +498,37 @@ test('fuzz: 6000 hostile calls through the dispatcher', async () => {
     if (cmd === 'file.cancel' && rand() < 0.9) cmd = 'file.list'; // keep most transfers alive long enough to finish
     if (guided) { // guided: mostly valid arguments with at most one hostile field
       const id = ids.length ? (ids[ids.length - 1 - Math.floor(rand() * Math.min(3, ids.length))] as string) : 'none';
-      const good: Record<string, unknown> = cmd === 'file.begin' ? { name: `g${i}.txt`, size: 2 }
+      const good: Record<string, unknown> = cmd === 'file.begin' ? { name: `g${i}_${i % 2 ? 2 : 4}.txt`, size: i % 2 ? 2 : 4 }
         : cmd === 'file.chunk' ? { fileId: id, offset: received.get(id) ?? 0, data: b64('ab') }
         : cmd === 'file.read' ? { name: `out${i % 20}.bin`, offset: 0, length: 100 } : { fileId: id };
       for (const a of Object.keys(args)) delete args[a];
       Object.assign(args, good);
       if (rand() < 0.3) { const k = pick(Object.keys(good)); args[k] = k === 'name' || k === 'fileId' ? pick(names) : pick(nums); }
     }
-    let r: unknown;
-    try { r = await d(cmd, args as CmdArgs); } catch (e) { assert.ok(e instanceof Error && typeof e.message === 'string' && e.message.length > 0, `non-Error thrown ${String(e)}`); continue; }
-    if (cmd === 'file.chunk') received.set(args.fileId as string, (r as { received: number }).received);
-    if (cmd === 'file.begin') { const x = r as { fileId: string }; ids.push(x.fileId); sizes.set(x.fileId, args.size as number); }
+    const exec = async (): Promise<void> => {
+      let r: unknown;
+      try { r = await d(cmd, args as CmdArgs); } catch (e) { assert.ok(e instanceof Error && typeof e.message === 'string' && e.message.length > 0, `non-Error thrown ${String(e)}`); return; }
+      if (cmd === 'file.chunk') received.set(args.fileId as string, (r as { received: number }).received);
+      if (cmd === 'file.begin') { const x = r as { fileId: string }; ids.push(x.fileId); sizes.set(x.fileId, args.size as number); }
+    };
+    // part of the run is concurrent: up to three operations in flight at once
+    if (rand() < 0.35) inflight.push(exec());
+    else { await Promise.all(inflight.splice(0)); await exec(); }
   }
+  await Promise.all(inflight.splice(0));
   // hostile ids from `ids` may be stale; anything that did land is a sanitised name, inside limits
   for (const l of store.log) if (l[0] === 'createPart') assert.equal(sanitizeName(l[1]), l[1], `unsanitised name ${String(l[1])}`);
   for (const l of store.log) if (l[0] === 'finalize' || l[0] === 'exists') assert.ok(typeof l[1] === 'string' && l[1].length <= 150 && !/[\\/:<>"|?*\u0000-\u001f]/.test(l[1]), `bad name ${String(l[1])}`);
   for (const l of store.log) if (l[0] === 'readOut') assert.match(String(l[1]), /^out\d+\.bin$/);
-  for (const [h, bytes] of store.parts) assert.ok(bytes.length <= 100_000_000 && h.endsWith('.part'));
+  const declared = (n: string) => /^g\d+_(\d+)(?: \(\d+\))?\.txt/.exec(n)?.[1];
+  let checkedFiles = 0;
+  for (const [h, bytes] of store.parts) {
+    assert.ok(bytes.length <= 100_000_000 && h.endsWith('.part'));
+    const d0 = declared(h);
+    if (d0) assert.ok(bytes.length <= Number(d0), `part ${h} longer than declared`);
+  }
+  for (const [n, bytes] of store.files) { const d0 = declared(n); if (d0) { assert.equal(bytes.length, Number(d0), `file ${n} length`); checkedFiles++; } }
+  assert.ok(checkedFiles > 10, `checked ${checkedFiles} finalised files`);
   for (const [n, bytes] of store.files) assert.ok(bytes.length >= 1 && bytes.length <= 100_000_000 && n.length <= 150, n);
   assert.ok(store.parts.size <= 4, `parts ${store.parts.size}`);
   assert.ok(store.log.filter((l) => l[0] === 'createPart').length > 50, 'fuzz made transfers');
@@ -370,7 +536,7 @@ test('fuzz: 6000 hostile calls through the dispatcher', async () => {
   assert.ok(store.log.filter((l) => l[0] === 'readOut').length > 20, 'fuzz read files');
   // the hub is still usable
   t += 10_000; await hub.expire();
-  assert.equal(store.parts.size, 0);
+  assert.deepEqual([...store.parts.keys()], []);
   const f = await hub.begin({ name: 'after.txt', size: 2 });
   await hub.chunk({ fileId: f.fileId, offset: 0, data: b64('ok') });
   assert.equal((await hub.end(f.fileId)).name.startsWith('after'), true);

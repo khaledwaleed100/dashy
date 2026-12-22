@@ -110,18 +110,19 @@ describe('HomePage', () => {
   const calls = (cmd: string) => send.mock.calls.filter((c) => c[0] === cmd);
   const click = (e: Element) => (e as HTMLElement).click();
 
-  it('shows the saved programs, a + tile that goes to /apps, and no "coming soon" placeholder', () => {
+  it('shows the saved programs, a + tile that goes to Apps in add mode, and no "coming soon" placeholder', () => {
     save(2);
     const { el } = render();
     expect(tiles(el).map((t) => t.querySelector('.nm')!.textContent!.trim())).toEqual(['App a', 'App b']);
-    expect(el.querySelector('.addtile')!.getAttribute('href')).toBe('/apps');
+    expect(el.querySelector('.addtile')!.getAttribute('href')).toBe('/apps?add=1');
     expect(el.textContent).not.toContain('coming soon');
   });
 
   it('an empty list shows "Add your favourite programs" and the + tile', () => {
     const { el } = render();
     expect(el.querySelector('.qas')!.textContent).toContain('Add your favourite programs');
-    expect(el.querySelector('.addtile')).toBeTruthy();
+    expect(el.querySelector('.addtile')!.getAttribute('href')).toBe('/apps?add=1');
+    expect(calls('apps.open').length).toBe(0);
     expect(el.querySelector('.edit')).toBeNull();
   });
 

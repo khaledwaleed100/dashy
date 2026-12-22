@@ -57,7 +57,7 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
         </div>
       }
       @if (items().length < max) {
-        <a class="qa addtile" [class.empty]="!items().length" routerLink="/apps" (click)="open('apps')">
+        <a class="qa addtile" [class.empty]="!items().length" routerLink="/apps" [queryParams]="{ add: 1 }" (click)="open(null)">
           <span class="ico plus" aria-hidden="true">+</span>
           <span class="nm">{{ items().length ? 'Add' : 'Add your favourite programs' }}</span>
         </a>

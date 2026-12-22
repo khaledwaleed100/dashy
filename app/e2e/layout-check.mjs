@@ -749,7 +749,7 @@ async function checkFiles(browser, base, pairing, fail) {
 // Apps with a real finger: adding to Quick actions never opens anything, a normal visit does, and the search field can be read and stays put.
 async function checkApps(browser, base, pairing, fail) {
   const route = 'apps';
-  const { context, page, wire } = await wiredPhone(browser, base, pairing, 'apps?add=1');
+  const { context, page, wire } = await wiredPhone(browser, base, pairing, 'home');
   wire.error = (m) => fail(route, 'apps-e2e', m);
   try {
     const cdp = await context.newCDPSession(page);
@@ -759,7 +759,11 @@ async function checkApps(browser, base, pairing, fail) {
     const row = (name) => page.locator('.app').filter({ hasText: name });
     const field = page.getByRole('searchbox', { name: 'Search your apps' });
 
+    await page.locator('.addtile').scrollIntoViewIfNeeded();
+    await fingerTap(page.locator('.addtile')); // the owner's way in: + on Home
     await page.getByRole('heading', { name: 'Add to Quick actions' }).waitFor({ timeout: 5000 });
+    await settle(page, 400);
+    if ((await saved()).length || opened().length) fail(route, 'add-arrive', `arriving from Home already saved ${JSON.stringify(await saved())} and opened ${JSON.stringify(opened())}`);
     await checkRoute(page, route, fail, 'apps-add');
     await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page, 300);

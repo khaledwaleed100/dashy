@@ -11,16 +11,17 @@ describe('SoundByApp', () => {
   let send: ReturnType<typeof vi.fn>;
   let reply: unknown;
   let failSet: string | null;
+  let failMute: string | null;
 
   beforeEach(() => {
     localStorage.clear();
     vi.useFakeTimers();
     state.set('online');
     reply = [row('chrome', 40), row('idle', 10, false, false), row('<b>x</b>', 20)];
-    failSet = null;
+    failSet = null; failMute = null;
     send = vi.fn(async (cmd: string) => {
       if (cmd === 'mixer.list') { if (reply instanceof Error) throw reply; return reply; }
-      if (cmd === 'mixer.mute') return true;
+      if (cmd === 'mixer.mute') { if (failMute) throw new Error(failMute); return true; }
       if (cmd === 'mixer.set' && failSet) throw new Error(failSet);
       return {};
     });
@@ -117,16 +118,7 @@ describe('SoundByApp', () => {
     expect(setCalls()[1][1]).toEqual({ app: 'chrome', level: 62 });
   });
 
-  it('a refresh within 1.5 s does not move the fader back; after that it does', async () => {
-    const { f, el } = await render();
-    drag(el, 0, 80);
-    await vi.advanceTimersByTimeAsync(1000);
-    await vi.advanceTimersByTimeAsync(1000); // poll at 2 s is 2 s after the drag? drag was at t=0, poll at t=2000 -> beyond hold
-    f.detectChanges();
-    expect(slider(el, 0).value).toBe('40');
-  });
-
-  it('holds a local change against a poll that lands inside the window', async () => {
+  it('a poll inside 1.5 s of the last change keeps the local value; a later one follows the laptop', async () => {
     const { f, el } = await render();
     await vi.advanceTimersByTimeAsync(1500);
     drag(el, 0, 80); // at t=1500; poll at 2000 is 500 ms later
@@ -157,5 +149,62 @@ describe('SoundByApp', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(session.notice()).toEqual({ text: failSet, bad: true });
     expect(calls('mixer.list')).toBe(before + 1);
+  });
+  it('a finger held still for over 3 s keeps the slider; after release it follows the laptop 1.5 s later', async () => {
+    const { f, el } = await render();
+    const row = el.querySelectorAll('.row')[0];
+    row.dispatchEvent(new Event('pointerdown'));
+    drag(el, 0, 80);
+    await vi.advanceTimersByTimeAsync(4000); // two polls, no input events
+    f.detectChanges();
+    expect(slider(el, 0).value).toBe('80');
+    row.dispatchEvent(new Event('pointerup'));
+    await vi.advanceTimersByTimeAsync(1000);
+    f.detectChanges();
+    expect(slider(el, 0).value).toBe('80');
+    await vi.advanceTimersByTimeAsync(2000);
+    f.detectChanges();
+    expect(slider(el, 0).value).toBe('40');
+  });
+
+  it('two programs have independent throttles', async () => {
+    const { el } = await render();
+    drag(el, 0, 60); drag(el, 1, 30);
+    expect(setCalls().map((c) => c[1])).toEqual([{ app: 'chrome', level: 60 }, { app: '<b>x</b>', level: 30 }]);
+  });
+
+  it('a second tap on Mute while the first is in flight is ignored', async () => {
+    const { f, el } = await render();
+    const b = el.querySelector('.mute') as HTMLButtonElement;
+    b.click(); b.click();
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(calls('mixer.mute')).toBe(1);
+  });
+
+  it('a failed mixer.mute toasts red, leaves the state and refreshes', async () => {
+    const { f, el, session } = await render();
+    failMute = "That program isn't playing sound any more.";
+    const before = calls('mixer.list');
+    (el.querySelector('.mute') as HTMLButtonElement).click();
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(session.notice()).toEqual({ text: failMute, bad: true });
+    expect(el.querySelector('.mute')!.getAttribute('aria-pressed')).toBe('false');
+    expect(calls('mixer.list')).toBe(before + 1);
+  });
+
+  it('a refresh requested while a poll is in flight runs once after it', async () => {
+    const { el } = await render();
+    let release!: () => void;
+    send.mockImplementation((cmd: string) => cmd === 'mixer.list' ? new Promise((r) => { release = () => r([row('chrome', 40)]); }) : cmd === 'mixer.set' ? Promise.reject(new Error('gone')) : Promise.resolve(true));
+    await vi.advanceTimersByTimeAsync(2000); // poll starts and hangs
+    const during = calls('mixer.list');
+    drag(el, 0, 70); // set fails -> refresh(true) while busy
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('mixer.list')).toBe(during);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('mixer.list')).toBe(during + 1);
   });
 });

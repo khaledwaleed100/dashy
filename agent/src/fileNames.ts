@@ -8,7 +8,7 @@ const MAX_EXT = 20; // characters after the dot
 const MAX_UNIQUE_TRIES = 10_000;
 
 // Windows device names; the superscript digits are reserved by Windows too.
-const RESERVED = /^(con|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])$/i;
+const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|clock\$|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])$/i;
 
 // Characters that become '_': the Windows-forbidden set, C0/C1 controls, bidi
 // controls, and lookalikes of separators/forbidden characters (fullwidth forms,
@@ -58,7 +58,13 @@ export const uniqueName = (name: string, exists: (candidate: string) => boolean)
   const base = dot > 0 ? name.slice(0, dot) : name;
   const ext = dot > 0 ? name.slice(dot) : '';
   for (let n = 2; n < 2 + MAX_UNIQUE_TRIES; n++) {
-    const candidate = `${base} (${n})${ext}`;
+    const suffix = ` (${n})${ext}`;
+    let b = base;
+    if (b.length + suffix.length > MAX_NAME) {
+      b = b.slice(0, Math.max(1, MAX_NAME - suffix.length));
+      if (/[\uD800-\uDBFF]$/.test(b)) b = b.slice(0, -1);
+    }
+    const candidate = `${b}${suffix}`;
     if (!exists(candidate)) return candidate;
   }
   throw new Error('no free file name');
@@ -85,5 +91,7 @@ export const isInside = (base: string, candidate: string, opts: InsideOptions = 
   let c = p.resolve(candidate);
   if (opts.caseInsensitive ?? win) { b = b.toLowerCase(); c = c.toLowerCase(); }
   const prefix = b.endsWith(p.sep) ? b : b + p.sep;
-  return c.length > prefix.length && c.startsWith(prefix);
+  if (!(c.length > prefix.length && c.startsWith(prefix))) return false;
+  // Windows quietly drops trailing dots/spaces and treats ':' as an alternate data stream.
+  return !c.slice(prefix.length).split(p.sep).some((part) => /[. ]$/.test(part) || part.includes(':'));
 };

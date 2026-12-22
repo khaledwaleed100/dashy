@@ -46,6 +46,10 @@ test('sanitizeName: table of names', () => {
     ['console.txt', 'console.txt'],
     ['mycon', 'mycon'],
     ['COM\u00b9', '_COM\u00b9'],
+    ['CONIN$', '_CONIN$'],
+    ['conout$.txt', '_conout$.txt'],
+    ['CLOCK$', '_CLOCK$'],
+    ['CONIN$x', 'CONIN$x'],
     ['.bashrc', '.bashrc'],
     ['~1', '~1'],
     ['PROGRA~1', 'PROGRA~1'],
@@ -248,4 +252,42 @@ test('sanitized names joined to a base are always inside it (both platforms)', (
       assert.equal(isInside(base, `${base}${sep[platform]}${name}`, { platform }), true, `${platform} ${raw.slice(0, 12)}`);
     }
   }
+});
+
+test('uniqueName: the result never exceeds 150 UTF-16 units and keeps the extension', () => {
+  const long = `${'a'.repeat(145)}.jpeg`; // exactly 150
+  const out = uniqueName(long, (c) => c === long);
+  assert.ok(out.length <= 150, `length ${out.length}`);
+  assert.ok(out.endsWith(' (2).jpeg'));
+  assert.equal(out, `${'a'.repeat(145 - 4)} (2).jpeg`);
+  // a name of 150 with no extension
+  const bare = 'b'.repeat(150);
+  const o2 = uniqueName(bare, (c) => c === bare);
+  assert.equal(o2.length, 150);
+  assert.ok(o2.endsWith(' (2)'));
+  // many collisions: still within limit, bigger numbers need more room
+  const taken = new Set<string>([long]);
+  for (let i = 2; i <= 120; i++) taken.add(uniqueName(long, (c) => taken.has(c)));
+  assert.ok([...taken].every((n) => n.length <= 150 && n.endsWith('.jpeg')));
+  assert.equal(taken.size, 120);
+  // never splits a surrogate pair
+  const emoji = `${'\u{1F600}'.repeat(74)}.png`; // 148 + 4 = 152 -> use 73
+  const e = `${'\u{1F600}'.repeat(72)}.png`; // 144 + 4 = 148
+  const o3 = uniqueName(e, (c) => c === e);
+  assert.ok(o3.length <= 150);
+  assert.equal(o3, Array.from(o3).join(''));
+  assert.ok(!/[\uD800-\uDBFF] \(/.test(o3));
+  void emoji;
+});
+
+test('isInside: components ending in dot or space, or containing a colon, are not inside', () => {
+  const w = { platform: 'win32' } as const;
+  const base = 'C:\\Dashy';
+  for (const bad of ['x.', 'x ', 'sub.\\x', 'sub \\x', 'a:b', 'x.txt:Zone.Identifier', 'x\\y:', 'x\\..\\y.']) {
+    assert.equal(isInside(base, `${base}\\${bad}`, w), false, bad);
+  }
+  assert.equal(isInside(base, `${base}\\x.txt`, w), true);
+  assert.equal(isInside(base, `${base}\\x y`, w), true);
+  assert.equal(isInside('/srv/d', '/srv/d/x.', { platform: 'posix' }), false);
+  assert.equal(isInside('/srv/d', '/srv/d/a:b', { platform: 'posix' }), false);
 });

@@ -4,7 +4,7 @@ For you, on your real phone and laptop. It takes about 40 minutes. For each step
 
 ## A. Install the test build
 
-1. On the phone, download **dashy.apk** from the newest **Pre-release** on GitHub Releases and install it over the current Dashy. On the laptop, close Dashy, extract the new **dashy-windows.zip** into the folder that contains your Dashy folder (not into the Dashy folder itself), choose "Replace the files in the destination" so `agent\config.json` stays, then start **Start Dashy.bat**.
+1. On the phone, download the app file (named like **dashy-v0.10.0-beta.1.apk**, with the version you are testing) from the newest **Pre-release** on GitHub Releases and install it over the current Dashy. On the laptop, close Dashy, extract the new laptop file (named like **dashy-windows-v0.10.0-beta.1.zip**) into the folder that contains your Dashy folder (not into the Dashy folder itself), choose "Replace the files in the destination" so `agent\config.json` stays, then start **Start Dashy.bat**.
    You should see: the app installs as an update and opens on Home, still paired. Home now has **Remote** and **Touchpad** cards.
 2. **First, before anything new:** open **Controls** and change the volume, tap mute twice, change the brightness, then open **Media** and tap play/pause and next.
    You should see: all of them still work exactly as before. (Dashy adds a second PowerShell helper just for input; the old one is untouched. If these fail, stop here and tell me.)

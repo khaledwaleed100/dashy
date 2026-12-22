@@ -4,7 +4,7 @@ For you, on your real phone and laptop. It takes about 25 minutes. For each step
 
 ## A. Install the test build
 
-1. On the phone, open the test build's page on GitHub Releases (the newest one marked **Pre-release**) and download **dashy.apk**. Install it over the current Dashy. On the laptop, close Dashy first, then extract the new **dashy-windows.zip** into the folder that contains your Dashy folder (for example Desktop or Documents, not into the Dashy folder itself) and choose "Replace the files in the destination", so the two Dashy folders merge and `agent\config.json` stays, and start **Start Dashy.bat**. If you unzip into a new folder instead, you'll pair again (scan the QR code).
+1. On the phone, open the test build's page on GitHub Releases (the newest one marked **Pre-release**) and download the app file (named like **dashy-v0.10.0-beta.1.apk**, with the version you are testing). Install it over the current Dashy. On the laptop, close Dashy first, then extract the new laptop file (named like **dashy-windows-v0.10.0-beta.1.zip**) into the folder that contains your Dashy folder (for example Desktop or Documents, not into the Dashy folder itself) and choose "Replace the files in the destination", so the two Dashy folders merge and `agent\config.json` stays, and start **Start Dashy.bat**. If you unzip into a new folder instead, you'll pair again (scan the QR code).
    You should see: the app installs as an update. Open Dashy: you are still paired, with no QR scan.
 
 ## B. Pictures on the clipboard

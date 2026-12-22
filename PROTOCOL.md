@@ -21,7 +21,7 @@ After `ready`, the client may send `{"type":"cmd","id":<int>,"cmd":"<name>","arg
 | `gpu.reset`, `pc.sleep` | | 5 s cooldown between uses |
 | `pc.lock` | | |
 
-Each command times out after 5 s with an error reply, except `pc.boost` (35 s), `yt.setBrowser` (12 s), `yt.signin` (15 s), `clip.get` (25 s), `apps.list` (15 s), `apps.icons` (15 s) and `apps.open` (15 s). The phone always waits longer than the laptop (15 s, 20 s, 30 s, 20 s, 20 s and 20 s for the last six), so the laptop's own message arrives first.
+Each command times out after 5 s with an error reply, except `pc.boost` (35 s), `yt.setBrowser` (12 s), `yt.signin` (15 s), `clip.get` (25 s), `apps.list` (15 s), `apps.icons` (15 s), `apps.open` (15 s), `screen.list` (10 s) and `screen.peek` (10 s). The phone always waits longer than the laptop (15 s, 20 s, 30 s, 20 s, 20 s, 20 s, 14 s and 14 s for the last eight), so the laptop's own message arrives first.
 
 ## Later additions
 | cmd | args | data |
@@ -95,9 +95,60 @@ Commands (reply as usual, default timeouts: laptop 5 s, phone 6 s):
 - **Errors:** "Which key?" (missing or bad `key`), "That key isn't allowed." (not in the list), "Which modifier keys?" (bad `mods`), "Type something first." (empty `text`), "That's too much to type at once." (more than 500 characters), "Which button?" (bad `b`), "The laptop can't keep up with typing — wait a moment." (more than 200 key or text operations waiting), "Remote input isn't available on this laptop." (no input sink). Also "Typing was cancelled." (an `input.release` arrived after it was queued), "The laptop input is restarting — try again.", "The helper process stopped unexpectedly.", and the two "didn't respond" messages: "The laptop didn't respond to that key press." (an `input.key` or `input.click` not answered within 4.5 s) and "The laptop didn't respond to that typing." (an `input.text` not answered within 4.5 s)
 - **Order.** `input.key`, `input.text` and `input.click` run one after another in the order they arrive; a failure only fails its own reply. The 200-operation cap is on those still waiting. An operation that the helper never answers fails after 4.5 s. `move`, `scroll` and `btn` messages do **not** go through this queue: they are applied at once, so the order between a mouse button and text or keys still waiting in the queue is not guaranteed. The phone sends a long paste one `input.text` piece at a time, each after the previous reply; if a piece fails the remaining pieces are dropped, but keys or text typed after the paste are still sent, so an Enter queued behind a failed paste still arrives. Leaving the page, hiding the app or losing the link also drops the pieces that have not gone out yet.
 - **Never stuck.** The agent lets go of everything held (`releaseAll`) when the last logged-in phone disconnects, when `input.release` arrives (it cancels typing queued before it), when the input helper restarts, and when a socket that pressed a mouse button closes, even if another phone is still connected (the agent tracks which buttons each socket holds). The phone sends `input.release` as soon as the link is online (on opening the page and again after every reconnect, since the agent may not have noticed an old socket dying yet). The phone also sends `input.release` when the Touchpad or Remote page is closed, when the app goes to the background and when the link goes offline, and clears its own held state (sticky modifiers, held buttons).
-- **Heartbeat.** The agent pings every signed-in socket every 2 s and closes (terminates) a socket that for 5 s neither answered a ping, nor sent anything, nor had any bytes arrive on it (a big upload delays the browser's pong, but its bytes still count as life); the phone's browser answers pings by itself. A dead Wi-Fi link is therefore noticed in about 5 to 7 s (the check runs every 2 s), and whatever that socket held is released. When the agent stops (Ctrl+C or closing its window) it releases first, waiting at most 1 s, and a newly started agent releases anything a killed predecessor left held before its first input.
+- **Heartbeat.** The agent pings every signed-in socket every 2 s and terminates a socket with no sign of life for 5 s (see "Live links" below), so a dead Wi-Fi link is noticed in about 5 to 7 s and whatever that socket held is released; the phone's browser answers pings by itself. When the agent stops (Ctrl+C or closing its window) it releases first, waiting at most 1 s, and a newly started agent releases anything a killed predecessor left held before its first input.
 - **The input helper.** Windows input goes through a second PowerShell helper, separate from the one used by volume, media and the rest, so typing can never delay them and a problem in it never breaks them. It starts on the first input and closes after 2 minutes without any, so the first use after a long pause takes about half a second longer. If it dies, the next one is released first before anything else is written to it. After an agent start the first helper is released first too. The first call of a new helper may take up to 20 s (PowerShell compiling its code on a slow laptop); input pressed meanwhile waits for that release and is delivered after it, never dropped.
 - **Limits.** Elevated programs, the lock screen and UAC prompts do not receive injected input (Windows blocks it). Some games and remote-desktop windows ignore Unicode typing.
+
+## Round E: Screen peek and Send files
+
+All are ordinary commands (`{type:'cmd', id, cmd, args}` -> `result`). `id` is the request number, so a transfer is named by `fileId` (a string) and a screen by `screenId` (a number; `screen` already means "keep screen on" in `power.keepAwake`).
+
+### Screen peek
+
+| cmd | args | data |
+|---|---|---|
+| `screen.list` | none | `{id, name, w, h, primary}[]`: the laptop's screens in real pixels (`id` counts from 0, `name` is "Screen 1", "Screen 2"…). Cached 5 s; a failed `screen.peek` empties the cache |
+| `screen.peek` | `screenId` (whole number, optional: the primary screen), `maxSide` (400 to 2000, default 1400), `quality` (40 to 90, default 70) | `{jpeg, w, h, at}`: `jpeg` is a `data:image/jpeg;base64,` URL, `w` × `h` its size, `at` epoch ms. `maxSide` and `quality` out of range are clamped, anything that is not a number gets the default |
+
+- **Errors:** "Which screen?" (`screenId` is not a whole number of 0 or more, or there is no such screen), "Couldn't capture the screen. The laptop may be locked." (any failed capture), "Screen peek is not available on this laptop." (no capture source). A locked laptop can also give a black picture instead of the message.
+- **Limits.** Agent 10 s, phone 14 s for both. Each capture runs in its own short-lived PowerShell (9 s limit), never the shared helper, so it cannot hold up volume, music or the clipboard. Captures run one at a time; identical requests that overlap share one picture. The script lowers the JPEG quality until the picture is at most 6,000,000 bytes, and the agent refuses one over 8,388,608 characters.
+- **Log.** A failure prints `screen.peek failed (<stage>/<type>)` (or `screen.list`) in the Dashy window, at most once a minute per kind, for example `screen.peek failed (capture/Win32Exception)`. No paths or message text are included.
+- **Phone.** It asks for `maxSide` = its own screen width in physical pixels, between 800 and 2000. **Live** asks for the next picture 2 s after the previous one arrived, never two at once, and stops when the page is left, the app is hidden or the link drops. The zoom is kept while the picture size stays the same, and goes back to fit for another size or screen.
+
+### Send files: phone to laptop
+
+| cmd | args | data |
+|---|---|---|
+| `file.begin` | `name` (string), `size` (whole bytes) | `{fileId, received: 0}` |
+| `file.chunk` | `fileId`, `offset` (must equal the bytes received so far), `data` (base64, at most 262,144 bytes decoded) | `{received}` |
+| `file.status` | `fileId` | `{received, size, name}`, or `null` for an unknown or expired transfer |
+| `file.end` | `fileId` | `{name}`: the final name the file was saved under |
+| `file.cancel` | `fileId` | `{saved: false}`, or `{saved: true, name}` when the cancel arrived while `file.end` was already saving the file |
+
+- `{saved: false}` does **not** prove the file is absent: after a completed `file.end` the transfer no longer exists, so a later `file.cancel` also answers `{saved: false}` although the file is there.
+- **Errors (exact):** "Which file?" (missing `fileId`, or `file.begin` without a `name`), "That name isn't allowed.", "How big is that file?" (`size` is not a whole number of at least 1), "That file is too large to send (2 GB limit).", "The laptop doesn't have enough free space for that file.", "Too many transfers are running. Finish or cancel one first.", "That transfer isn't running any more.", "That file got out of order. Try again." (wrong `offset`; ask `file.status` and continue), "That part of the file isn't valid." (bad base64, empty, too long, or past `size`), "That file didn't arrive completely." (`file.end` before the last byte; the part is deleted), "The laptop couldn't save that file.", "Files are not available on this laptop."
+- **Limits.** A file is at most 2,147,483,648 bytes. At most 4 unfinished transfers on the laptop. `file.begin` needs free space of at least `size × 1.1 + 104,857,600` bytes on top of what the other unfinished transfers still need. File commands use the default limits (agent 5 s, phone 6 s).
+- **Names.** Only the last part of the path is kept (split on `/` and `\`). `<>:"|?*`, control characters, bidirectional controls and look-alikes of separators become `_`; trailing dots and spaces go; a Windows device name (`CON`, `NUL`, `COM1`…) gets a leading `_`; `.` or `..` becomes `_`; an empty result becomes `file`; at most 150 characters, keeping the extension. A name longer than 2,000 characters is refused. An existing file is never overwritten: the new one becomes `name (2).ext`, `name (3).ext`…
+- **Folder.** Received files go to `Downloads\Dashy` in the laptop user's home folder (`%USERPROFILE%`, even when Downloads has been moved elsewhere). The agent prints the path at start.
+- **The `.part` file.** Bytes are written to `Downloads\Dashy\dashy-<24 hex>.part`. The final name appears only at `file.end`, after the size matches, by an atomic step that refuses an existing name. A part is deleted on cancel, on a failed write or save, and after 10 minutes with no activity (600,000 ms; checked every minute). Parts left by a killed agent are deleted once they are 10 minutes old (checked at start and every minute). Only files with that exact name pattern are touched.
+- **Phone.** One chunk in flight per file, 2 files at a time, the rest wait. After a lost link or a missing answer it asks `file.status` and continues from the laptop's count; if the laptop no longer knows the transfer it starts that file once more. If the answer to `file.end` is lost and the transfer is gone, the row says to check the folder rather than sending a second copy. A `file.begin` with no answer is tried up to 3 times (a lost reply can leave an empty part until it expires). Transfers continue while you move between pages. Pairing with a different laptop stops them.
+
+### Send files: laptop to phone
+
+| cmd | args | data |
+|---|---|---|
+| `file.list` | none | `{name, size, at}[]`: the files in `Downloads\Dashy\To phone`, newest first (`at` = last change, epoch ms), at most 200. Cached 1 s |
+| `file.read` | `name` (exactly as listed), `offset`, `length` (1 or more; at most 262,144 is returned) | `{data, size, eof}`: base64 bytes, the file's size now, and whether this reaches the end |
+
+- Only ordinary files directly in the folder are listed: no subfolders or links, no names starting with a dot, no `desktop.ini` or `Thumbs.db`. `file.read` serves only a listed name.
+- **Errors:** "Which file?" (no `name`), "That file isn't in the To phone folder any more.", "That part of the file isn't valid." (bad `offset` or `length`), "Couldn't read the To phone folder." (`file.list` and `file.read`).
+- **Phone.** It polls `file.list` every 5 s while the Files page is open. It saves files up to 209,715,200 bytes (200 MB), 2 at a time, fails if the size changes on the way, and when all bytes are in waits for a tap on **Save** before handing the file to Android.
+
+### Big replies and live links
+
+- Every message to a phone goes through one queue per socket, so messages never interleave. A message over 262,144 bytes is sent as WebSocket fragments of that size, each one after the previous was written, so pings travel in between. Statistics wait behind a big reply. A socket with more than 64,000,000 bytes queued is terminated.
+- **The agent** counts a phone as alive when it answers a ping or sends anything, when bytes keep arriving from it, or when a backlog of queued output is actually draining. 5 s of none of those ends the socket.
+- **The phone** drops the link after 8 s without any message from the laptop (statistics arrive every second), except while it waits for a command whose own timeout is longer than 8 s (for example `clip.get` or `screen.peek`) and that time has not run out. Commands with the default 6 s never hold a dead link open.
 
 ### `ytAccount` (server push)
 `{"type":"ytAccount","account":{"signedIn":bool,"avatar":string|null,"name":string|null},"timedOut":bool}`. After `yt.signin` the agent checks every 1 s for up to 5 minutes and pushes this once: when the sign-in is seen (`timedOut:false`) or at the timeout (`timedOut:true`). When you are already signed in and tap **Switch account**, the watcher waits for the account to really change; if it doesn't within 5 minutes it ends with `signedIn:true, timedOut:true`.

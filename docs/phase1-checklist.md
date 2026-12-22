@@ -4,7 +4,7 @@ For you, on your real phone and laptop. It takes about 15 minutes. For each step
 
 ## A. Install the test build
 
-1. On the phone, open the test build's page on GitHub Releases (the newest one marked **Pre-release**) and download **dashy.apk**. Install it over the current Dashy.
+1. On the phone, open the test build's page on GitHub Releases (the newest one marked **Pre-release**) and download the app file (named like **dashy-v0.10.0-beta.1.apk**, with the version you are testing). Install it over the current Dashy.
    You should see: it installs as an update (no uninstall needed). Open Dashy: you are still paired, with no QR scan.
 2. Start **Start Dashy.bat** on the laptop if it is not running, and open the app.
    You should see: the **Home** screen, with a stats strip at the top and a grid of cards under "Everything".

@@ -14,6 +14,8 @@ export type ServerOpts = { port: number; info?: { name: string; version: string 
 const SLOW_COMMANDS = new Set<Cmd>(['pc.boost']); // trimming every app's memory takes many seconds on a real laptop
 // Commands with their own limit. Each is shorter than what the phone waits (setBrowser 15 s, signin 20 s, clip.get 30 s), so the laptop's own message always arrives first.
 export const COMMAND_TIMEOUTS_MS: Partial<Record<Cmd, number>> = { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000, 'apps.list': 15_000, 'apps.icons': 15_000, 'apps.open': 15_000, 'screen.list': 10_000, 'screen.peek': 10_000 };
+// Start with Windows runs a PowerShell that compiles a little C#: slow on a busy laptop.
+const STARTUP_TIMEOUTS_MS: Partial<Record<Cmd, number>> = { 'startup.get': 12_000, 'startup.set': 12_000 };
 const MAX_AUTHED_MESSAGE = 16_000_000; // clipboard pictures; before login only 4 KB is accepted
 const FEATURES = ['watch', 'history', 'alerts'];
 
@@ -21,7 +23,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
   const { token, intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
   const { normalMs = 5000, slowMs = 35_000, perCommandMs = COMMAND_TIMEOUTS_MS } = o.timeouts ?? {};
   const { pingMs = 2000, deadMs = 5000 } = o.heartbeat ?? {}; // a phone whose Wi-Fi died is noticed within deadMs (a browser answers pings by itself)
-  const limitFor = (cmd: Cmd) => perCommandMs[cmd] ?? (SLOW_COMMANDS.has(cmd) ? slowMs : normalMs);
+  const limitFor = (cmd: Cmd) => perCommandMs[cmd] ?? STARTUP_TIMEOUTS_MS[cmd] ?? (SLOW_COMMANDS.has(cmd) ? slowMs : normalMs);
   return new Promise((resolve, reject) => {
     const wss = new WebSocketServer({ port: o.port, maxPayload: MAX_AUTHED_MESSAGE });
     const authed = new Set<WebSocket>();

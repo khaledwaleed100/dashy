@@ -18,6 +18,7 @@ export const CMDS = [
   'mixer.list', 'mixer.set', 'mixer.mute',
   'history.get',
   'alerts.get', 'alerts.set', 'alerts.test',
+  'startup.get', 'startup.set',
   'power.get', 'power.keepAwake', 'power.mode',
   'input.key', 'input.text', 'input.click', 'input.release',
   'screen.list', 'screen.peek',

@@ -9,6 +9,7 @@ import type { FilesHub } from './files.ts';
 import type { ScreenHub } from './screen.ts';
 import type { History } from './history.ts';
 import type { Alerts } from './alerts.ts';
+import type { Startup } from './startup.ts';
 import type { YouTube } from './youtube.ts';
 import { isBrowserId } from './browsers.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
@@ -51,8 +52,8 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub; history?: Pick<History, 'get'>; alerts?: Pick<Alerts, 'get' | 'set' | 'test' | 'ownPowerAction' | 'cancelOwnPowerAction'> } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history, alerts } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub; history?: Pick<History, 'get'>; alerts?: Pick<Alerts, 'get' | 'set' | 'test' | 'ownPowerAction' | 'cancelOwnPowerAction'>; startup?: Startup } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history, alerts, startup } = opts;
   const alertHub = () => { if (!alerts) throw new Error('Alerts are not available on this laptop.'); return alerts; };
   const historyHub = () => { if (!history) throw new Error('History is not available on this laptop.'); return history; };
   const screenHub = () => { if (!screen) throw new Error('Screen peek is not available on this laptop.'); return screen; };
@@ -161,6 +162,13 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'alerts.get': return alertHub().get();
       case 'alerts.set': return alertHub().set(args?.alerts);
       case 'alerts.test': return alertHub().test();
+      case 'startup.get': return startup ? { supported: true, on: await startup.get() } : { supported: false, on: false };
+      case 'startup.set': {
+        const on = args?.on;
+        if (typeof on !== 'boolean') throw new Error('Turn Start with Windows on or off.');
+        if (!startup) throw new Error("Start with Windows isn't available on this laptop.");
+        return { supported: true, on: await startup.set(on) };
+      }
       case 'power.get': return powHub().get();
       case 'power.keepAwake': {
         const h = powHub(), { on, minutes, screen } = args ?? {};

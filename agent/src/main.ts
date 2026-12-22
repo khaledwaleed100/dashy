@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { homedir, hostname, networkInterfaces, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { existsSync } from 'node:fs';
 import { loadOrCreateConfig, saveConfig } from './config.ts';
 import { createBrowserChoice, findBrowsers } from './browsers.ts';
-import { pairingPayload, pickLanAddress } from './network.ts';
+import { pairingPayload, pickLanAddress, waitForAddress } from './network.ts';
+import { isDashyRunning } from './running.ts';
+import { createPowerWatch } from './powerWatch.ts';
+import { createStartup, fakeStartup } from './startup.ts';
 import { startServer } from './server.ts';
 import { statusOf } from './watchers.ts';
 import type { Reading } from './collect.ts';
@@ -26,7 +29,7 @@ import { createMixer, fakeMixerSource } from './mixer.ts';
 import { createInput, fakeInputSink, loggingSink } from './input.ts';
 import { installShutdownRelease } from './shutdown.ts';
 import { createPower, fakePowerSource } from './power.ts';
-import { windowsAppSource } from './windowsApps.ts';
+import { runPowerShell, windowsAppSource } from './windowsApps.ts';
 import { createFiles } from './files.ts';
 import { createScreen, fakeScreenSource } from './screen.ts';
 import { windowsScreenSource } from './windowsScreen.ts';
@@ -46,7 +49,9 @@ const agentDir = dirname(fileURLToPath(import.meta.url)) + '/..';
 let config: ReturnType<typeof loadOrCreateConfig>;
 try { config = loadOrCreateConfig(agentDir); } catch (e) { console.error((e as Error).message); process.exit(1); }
 const { token, port } = config;
-const ip = pickLanAddress(networkInterfaces());
+// --startup: started by Windows at sign-in (see startup.ts), so the network may not be there yet, and nothing pops up.
+const atStartup = process.argv.includes('--startup');
+const ip = atStartup ? await waitForAddress({ interfaces: networkInterfaces }) : pickLanAddress(networkInterfaces());
 if (!ip) { console.error('No network connection found'); process.exit(1); }
 
 let version = '0.0.0';
@@ -85,7 +90,14 @@ setInterval(() => { files.expire().catch(() => {}); fileStore.cleanStale().catch
 process.on('exit', () => power.close());
 // Ctrl+C / closing the window: let go of any held button or key, save the history and the alert state, and let a queued alert out
 installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent]);
-const collector = createCollector();
+// Windows' own sleep, shutdown and battery notices. Started once the port is ours.
+const powerWatch = real ? createPowerWatch({
+  onEvent: (e) => {
+    alerts.event(e); // sends at once: there are only a second or two
+    if (e !== 'resume') { void saveHistory(); void saveAlerts(); } // there may be no other chance
+  },
+}) : null;
+const collector = createCollector(powerWatch ? { power: powerWatch.power } : {});
 // FAKE: an invented day, kept in memory so it never replaces a real history.json
 const history = createHistory(process.env.FAKE
   ? { now: Date.now, load: () => ({ points: fakeHistory() }) }
@@ -118,6 +130,7 @@ server = await startServer({
     screen,
     history,
     alerts,
+    startup: win ? createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }) : process.env.FAKE ? fakeStartup() : undefined,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async (t) => fakeLyrics(t),
@@ -137,6 +150,10 @@ const recorder = createRecorder({
 recorder.onReading((r) => { latest = r; });
 recorder.onReading((r, top) => history.add(r, top));
 recorder.onReading((r, top) => alerts.reading(r, top));
+if (powerWatch) {
+  process.on('exit', () => powerWatch.stop());
+  powerWatch.start();
+}
 recorder.start();
 saveHistory = () => history.flush();
 saveAlerts = async () => alertStore?.flush();
@@ -144,6 +161,8 @@ setInterval(() => void history.flush(), 600_000).unref();
 // Only now that this agent owns the port: a second launch must not delete the first agent's in-flight parts.
 fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] could not clean old partial files: ${(e as Error).message}`)); // never fatal
 } catch (e) {
+  // Started by Windows while Dashy is already open: nothing to say.
+  if (atStartup && (e as Error).message === 'PORT_IN_USE' && await isDashyRunning(port, token)) process.exit(0);
   console.error((e as Error).message === 'PORT_IN_USE'
     ? `Port ${port} is already in use — is the agent already running?`
     : (e as Error).message);
@@ -155,5 +174,5 @@ console.log('Pairing code (scan the QR or paste this in the app):\n' + payload);
 const page = await startPairingPage(payload, 8788, () => ({ phones: server.phones() }));
 if (page) {
   console.log(`\nA bigger QR code is at ${page.url}`);
-  if (!process.env.NO_BROWSER) openBrowser(page.url);
+  if (!process.env.NO_BROWSER && !atStartup) openBrowser(page.url);
 }

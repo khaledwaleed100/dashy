@@ -184,3 +184,11 @@ The laptop sends, in this order:
 
 A watcher gets nothing else (no stats, songs, clipboard or files), does not count as a connected phone, and causes no polling. Nothing it sends is acted on or answered; more than 20 messages in a minute closes it (1008 `too many messages`). The laptop pings watchers every 2 minutes and drops one after 6 minutes without a message, ping, pong or any bytes. At most 5 watchers: a further one is closed with 1013 `too many`.
 
+
+## Start with Windows
+| cmd | args | data |
+|---|---|---|
+| `startup.get` | | `{supported, on}`. `supported` is `false` on a laptop that isn't Windows (`on` is then `false`). `on` is `true` only when the shortcut in the Startup folder starts Dashy from the folder it is running in now |
+| `startup.set` | `on` (boolean) | `{supported, on}` as read back afterwards. Errors: "Turn Start with Windows on or off.", "Move the Dashy folder out of the temporary folder first." (turning it on from inside the temporary folder), "Couldn't change the Windows start-up setting.", "Start with Windows isn't available on this laptop." |
+
+The laptop allows 12 s for each, so the phone should wait at least 15 s. An older laptop ignores both commands (no reply), so the phone times out.

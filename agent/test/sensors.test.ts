@@ -65,6 +65,16 @@ test('parseLhmCpu: 0, absurd or missing values are no reading, and the next name
   assert.equal(parseLhmCpu(intel('150 °C')).temp, 150);
   assert.equal(parseLhmCpu(pc(ryzen(s('Core (Tctl/Tdie)', '0,0 °C'), s('Core (Tdie)', '58 °C')))).temp, 58);
 });
+// The owner's laptop: Intel processor with its integrated graphics, plus an NVIDIA card.
+const igpu = hw('Intel(R) UHD Graphics', 'intel.png', '/gpu-intel-integrated/0',
+  group('Temperatures', s('GPU Core', '48,0 °C')), group('Powers', s('GPU Power', '3,1 W'), s('CPU Package', '99,0 W')));
+test("parseLhmCpu: Intel processor beside Intel and NVIDIA graphics", () => {
+  const cpu = hw('13th Gen Intel Core i7-13700H', 'cpu.png', '/intelcpu/0',
+    group('Temperatures', s('Core Max', '88,0 °C'), s('Core Average', '71,0 °C'), s('P-Core #1', '88,0 °C'), s('CPU Package', '86,0 °C'), s('P-Core #1 Distance to TjMax', '12,0 °C')),
+    group('Powers', s('CPU Package', '45,2 W'), s('CPU Cores', '38,0 W')));
+  for (const nodes of [[igpu, cpu, nvidia], [cpu, igpu, nvidia]]) assert.deepEqual(parseLhmCpu(pc(board, ...nodes)), { temp: 86, power: 45.2 });
+  assert.deepEqual(parseLhmCpu(pc(igpu, nvidia)), { temp: null, power: null });
+});
 test('parseLhmCpu: empty tree or junk -> nulls', () => {
   for (const t of [null, 1, {}, { nope: 1 }, pc(), { Children: [null] }]) assert.deepEqual(parseLhmCpu(t), { temp: null, power: null });
 });

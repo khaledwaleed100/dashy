@@ -33,6 +33,9 @@ function setup(over: Partial<Record<keyof CollectorDeps['si'], () => Promise<unk
     readGpu: count('gpu', async () => GPU),
     readLhm: count('lhm', async () => ({ temp: 63, power: 20 })),
     now: () => t,
+    wait: async (ms) => { t += ms; },
+    totalmem: () => 16,
+    freemem: () => 12,
     cpus: (() => cores) as unknown as CollectorDeps['cpus'],
     ...deps,
   });
@@ -141,4 +144,147 @@ test('full: battery keeps its 10 s refresh; a failing disk or process list does 
   const s = await setup({ fsSize: fail, processes: fail }).c.full();
   assert.equal(s.disk, null);
   assert.deepEqual(s.procs, []);
+});
+
+// Slow reads on a simulated clock: nothing settles until tick() moves time past it.
+function slow() {
+  let t = 0;
+  const due: { at: number; done: () => void }[] = [];
+  const after = <T>(ms: number, v: T) => new Promise<T>((resolve) => due.push({ at: t + ms, done: () => resolve(v) }));
+  const flush = () => new Promise((r) => setImmediate(r));
+  const tick = async (ms: number) => {
+    for (const end = t + ms; t < end;) {
+      t += 100;
+      for (const d of due.filter((x) => x.at <= t)) { due.splice(due.indexOf(d), 1); d.done(); }
+      await flush();
+    }
+  };
+  return { now: () => t, after, tick, flush };
+}
+
+test('full: a 3.5 s process list never holds up the 1 Hz tick once there is one', async () => {
+  const clock = slow();
+  let reads = 0;
+  const { c } = setup({ processes: () => clock.after(3_500, { list: [{ pid: 1, name: `read${++reads}.exe`, cpu: 1, memRss: 1 }] }) }, { now: clock.now });
+  const first = c.full();
+  await clock.tick(3_500);
+  assert.equal((await first).procs[0].name, 'read1.exe');
+  const seen = new Set<string>();
+  for (let i = 0; i < 30; i++) {
+    let got: string | undefined;
+    void c.full().then((s) => { got = s.procs[0].name; });
+    await clock.flush();
+    assert.ok(got, `tick ${i} waited for the process list`);
+    seen.add(got);
+    await clock.tick(1_000);
+  }
+  assert.ok(seen.size >= 4 && reads <= 6, `${seen.size} lists from ${reads} reads`); // 3.5 s to read, then good for 3 s
+});
+
+test('full and light together share one battery and sensor read', async () => {
+  const { c, calls } = setup();
+  const [f, l] = await Promise.all([c.full(), c.light({ gpu: false })]);
+  assert.deepEqual([calls.battery, calls.lhm, calls.currentLoad, calls.mem], [1, 1, 1, 1]);
+  assert.equal(f.battery?.percent, l.battery?.percent);
+  assert.equal(f.cpu.temp, l.cpuTemp);
+});
+
+test('a read that never comes back is given up after 30 s, not shared for ever', async () => {
+  let reads = 0;
+  const { c, advance } = setup({}, { readLhm: () => (++reads === 1 ? new Promise(() => {}) : Promise.resolve({ temp: 50, power: 1 })) });
+  void c.light({ gpu: false });
+  advance(31_000);
+  assert.equal((await c.light({ gpu: false })).cpuTemp, 50);
+});
+
+test('full: failing LibreHardwareMonitor or graphics card gives nulls, the tick still arrives', async () => {
+  const fail = async () => { throw new Error('nope'); };
+  const s = await setup({}, { readGpu: fail, readLhm: fail }).c.full();
+  assert.deepEqual([s.gpu, s.cpu.temp, s.cpu.power, s.cpu.load], [null, null, null, 42]);
+});
+
+test('light: memory comes from the OS, without a query', async () => {
+  const { c, calls } = setup({}, { totalmem: () => 1000, freemem: () => 250 });
+  assert.equal((await c.light({ gpu: false })).ram, 75);
+  assert.equal(calls.mem, undefined);
+});
+
+test('battery: an injected power source wins, and si.battery is not asked', async () => {
+  let p: { percent: number | null; plugged: boolean } | null = { percent: 99.6, plugged: true };
+  const { c, calls } = setup({}, { power: () => p });
+  assert.deepEqual((await c.light({ gpu: false })).battery, { percent: 100, plugged: true });
+  assert.deepEqual((await c.full()).battery, { percent: 100, charging: false, plugged: true });
+  p = { percent: 40, plugged: true };
+  assert.deepEqual((await c.full()).battery, { percent: 40, charging: true, plugged: true });
+  p = { percent: 4, plugged: false };
+  assert.deepEqual((await c.light({ gpu: false })).battery, { percent: 4, plugged: false });
+  p = { percent: null, plugged: true }; // a desktop
+  assert.equal((await c.light({ gpu: false })).battery, null);
+  assert.equal((await c.full()).battery, null);
+  assert.equal(calls.battery, undefined);
+  p = null; // nothing from it yet: fall back
+  assert.equal((await c.light({ gpu: false })).battery?.percent, 72);
+  assert.equal(calls.battery, 1);
+});
+
+test('battery from si: a level that is missing is unknown, not 0 %', async () => {
+  const read = async (b: object) => (await setup({ battery: async () => [{ isCharging: false, acConnected: false, ...b }] }).c.light({ gpu: false })).battery;
+  for (const percent of [null, undefined, NaN, '50', 0]) assert.equal(await read({ percent, currentCapacity: 0 }), null, String(percent));
+  assert.deepEqual(await read({ percent: 0, currentCapacity: 300 }), { percent: 0, plugged: false });
+});
+
+test('battery from si: plugged only when it can be told', async () => {
+  // Windows: acConnected is "isCharging || status 2", so low/critical on battery reads as connected,
+  // and a full battery on the charger reads as not connected.
+  const read = async (percent: number, acConnected: boolean) => {
+    const { c } = setup({ battery: async () => [{ percent, acConnected, isCharging: acConnected }] });
+    return [(await c.light({ gpu: false })).battery!.plugged, (await c.full()).battery!.plugged];
+  };
+  assert.deepEqual(await read(80, true), [true, true]);
+  assert.deepEqual(await read(12, true), [null, undefined]);
+  assert.deepEqual(await read(50, true), [null, undefined]);
+  assert.deepEqual(await read(12, false), [false, false]);
+  assert.deepEqual(await read(80, false), [false, false]);
+  assert.deepEqual(await read(100, false), [null, undefined]);
+  assert.deepEqual(await read(95, false), [null, undefined]);
+});
+
+// si's per-process CPU covers the time since its previous call.
+function processClock() {
+  const log: string[] = [];
+  let t = 1_000_000, reads = 0, last = 0;
+  const made = setup({ processes: async () => {
+    const covers = reads++ ? t - last : Infinity;
+    last = t; log.push('read');
+    return { list: [{ pid: 1, name: covers <= 10_000 ? 'now.exe' : 'lifetime.exe', cpu: 50, memRss: 1 }] };
+  } }, { now: () => t, wait: async (ms) => { log.push(`wait ${ms}`); t += ms; } });
+  return { ...made, log, advance: (ms: number) => { t += ms; } };
+}
+
+test('topProgram: after a long quiet spell it takes a baseline, waits 2 s and reads again', async () => {
+  const { c, log, advance } = processClock();
+  assert.equal(await c.topProgram(), 'now');
+  assert.deepEqual(log.splice(0), ['read', 'wait 2000', 'read']);
+  advance(3_600_000);
+  assert.equal(await c.topProgram(), 'now');
+  assert.deepEqual(log.splice(0), ['read', 'wait 2000', 'read']);
+  advance(5_000);
+  assert.equal(await c.topProgram(), 'now'); // recent enough: one read
+  assert.deepEqual(log.splice(0), ['read']);
+});
+
+test("topProgram: a recent list that itself covers hours (a phone's first tick) is read again", async () => {
+  const { c, log, advance } = processClock();
+  await c.topProgram();
+  advance(3_600_000);
+  await c.full(); // serves the old list and starts a read covering the whole hour
+  advance(1_000); log.length = 0;
+  assert.equal(await c.topProgram(), 'now');
+  assert.deepEqual(log, ['wait 2000', 'read']);
+});
+
+test('topProgram: never two baselines at once', async () => {
+  const { c, log } = processClock();
+  assert.deepEqual(await Promise.all([c.topProgram(), c.topProgram()]), ['now', 'now']);
+  assert.deepEqual(log, ['read', 'wait 2000', 'read']);
 });

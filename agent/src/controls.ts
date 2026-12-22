@@ -7,6 +7,7 @@ import type { PowerHub } from './power.ts';
 import type { InputHub } from './input.ts';
 import type { FilesHub } from './files.ts';
 import type { ScreenHub } from './screen.ts';
+import type { History } from './history.ts';
 import type { YouTube } from './youtube.ts';
 import { isBrowserId } from './browsers.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
@@ -49,8 +50,9 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub; history?: Pick<History, 'get'> } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history } = opts;
+  const historyHub = () => { if (!history) throw new Error('History is not available on this laptop.'); return history; };
   const screenHub = () => { if (!screen) throw new Error('Screen peek is not available on this laptop.'); return screen; };
   const fileHub = () => { if (!files) throw new Error('Files are not available on this laptop.'); return files; };
   // Transfer ids and names: only presence is checked here; the hub validates the rest.
@@ -144,6 +146,11 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'file.cancel': { const h = fileHub(); return h.cancel(fileId(args)); }
       case 'file.list': return fileHub().list();
       case 'file.read': { const h = fileHub(); return h.read({ name: fileName(args), offset: args?.offset, length: args?.length }); }
+      case 'history.get': {
+        const h = historyHub(), n = args?.hours;
+        if (n !== 1 && n !== 6 && n !== 24) throw new Error('Pick 1, 6 or 24 hours.');
+        return h.get(n);
+      }
       case 'power.get': return powHub().get();
       case 'power.keepAwake': {
         const h = powHub(), { on, minutes, screen } = args ?? {};

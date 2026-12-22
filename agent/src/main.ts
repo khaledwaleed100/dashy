@@ -29,6 +29,9 @@ import { createFiles } from './files.ts';
 import { createScreen, fakeScreenSource } from './screen.ts';
 import { windowsScreenSource } from './windowsScreen.ts';
 import { nodeFileStore } from './nodeFileStore.ts';
+import { createHistory, fileHistoryStore } from './history.ts';
+import { createRecorder } from './recorder.ts';
+import { fakeHistory, fakeStats } from './fakeStats.ts';
 import type { ServerMsg } from './protocol.ts';
 
 // One stray error must never take the whole agent down: log it in this window and keep serving.
@@ -47,6 +50,7 @@ const info = { name: hostname(), version };
 
 let push: (m: ServerMsg) => void = () => {};
 let server: Awaited<ReturnType<typeof startServer>>;
+let saveHistory: () => Promise<void> = async () => {}; // a second launch that never gets the port must not write
 try {
   const real = process.platform === 'win32' && !process.env.FAKE;
 if (!real) console.warn('Controls are simulated on this machine (not Windows, or FAKE=1).');
@@ -72,11 +76,17 @@ const fileStore = nodeFileStore({ dir: filesDir });
 const files = createFiles({ store: fileStore });
 setInterval(() => { files.expire().catch(() => {}); fileStore.cleanStale().catch(() => {}); }, 60_000).unref(); // cleanStale skips live transfers and parts younger than 10 min
 process.on('exit', () => power.close());
-installShutdownRelease(input, process); // Ctrl+C / closing the window: let go of any held button or key first
+// Ctrl+C / closing the window: let go of any held button or key, and save the history
+installShutdownRelease(input, process, 1000, [() => saveHistory()]);
+const collector = createCollector();
+// FAKE: an invented day, kept in memory so it never replaces a real history.json
+const history = createHistory(process.env.FAKE
+  ? { now: Date.now, load: () => ({ points: fakeHistory() }) }
+  : { now: Date.now, ...fileHistoryStore(join(agentDir, 'history.json')) });
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
 server = await startServer({
   port, token, info, input,
-  getStats: process.env.FAKE ? undefined : createCollector().full,
+  getStats: process.env.FAKE ? undefined : collector.full,
   clipboard: win ? win.clipboard : fakeClip.source,
   clipFiles: win ? nodeClipFiles(CLIP_DIR) : fakeClip.files, // the server empties it at start
   dispatchFor: (clipboard) => createDispatcher(win ? win.controls : fakeControls(fake.control, fake.pick), {
@@ -89,12 +99,26 @@ server = await startServer({
     input,
     files,
     screen,
+    history,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async (t) => fakeLyrics(t),
 });
 push = (m) => server.broadcast(m);
 console.log(`Received files go to: ${filesDir}`);
+// Record only as the agent that owns the port.
+const recorder = createRecorder({
+  light: process.env.FAKE ? async () => {
+    const s = fakeStats();
+    return { t: s.ts, cpu: s.cpu.load, cpuTemp: s.cpu.temp, gpu: s.gpu!.load, gpuTemp: s.gpu!.temp, ram: Math.round((s.ram.used / s.ram.total) * 100), battery: { percent: s.battery!.percent, plugged: true } };
+  } : collector.light,
+  topProgram: process.env.FAKE ? async () => 'chrome' : collector.topProgram,
+  phones: () => server.phones(),
+});
+recorder.onReading((r, top) => history.add(r, top));
+recorder.start();
+saveHistory = () => history.flush();
+setInterval(() => void history.flush(), 600_000).unref();
 // Only now that this agent owns the port: a second launch must not delete the first agent's in-flight parts.
 fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] could not clean old partial files: ${(e as Error).message}`)); // never fatal
 } catch (e) {

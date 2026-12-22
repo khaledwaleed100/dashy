@@ -45,3 +45,25 @@ test('normal exit: a best-effort release is started', () => {
   f.e.emit('exit');
   return Promise.resolve().then(() => assert.equal(calls, 1));
 });
+
+test('history is flushed beside the release: both finish before the exit, and one failing loses neither', async () => {
+  const f = fakeProc(), log: string[] = [];
+  installShutdownRelease({ release: async () => { throw new Error('x'); } }, f.proc, 500,
+    [async () => { await new Promise((r) => setTimeout(r, 30)); log.push('flushed'); }]);
+  f.e.emit('SIGINT');
+  await new Promise((r) => setTimeout(r, 90));
+  assert.deepEqual(log, ['flushed']);
+  assert.deepEqual(f.exits, [0]);
+});
+
+test('a flush that hangs or fails does not delay the release or hold the exit past the limit', async () => {
+  for (const flush of [() => new Promise<void>(() => {}), () => { throw new Error('sync'); }]) {
+    const f = fakeProc(), log: string[] = [];
+    installShutdownRelease({ release: async () => { log.push('released'); } }, f.proc, 40, [flush]);
+    f.e.emit('SIGHUP');
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(log, ['released']);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(f.exits, [0]);
+  }
+});

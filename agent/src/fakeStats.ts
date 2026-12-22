@@ -1,4 +1,5 @@
 import type { Stats } from './protocol.ts';
+import type { Point } from './history.ts';
 
 const wave = (t: number, period: number, lo: number, hi: number) =>
   lo + ((Math.sin((t / period) * Math.PI * 2) + 1) / 2) * (hi - lo);
@@ -20,4 +21,22 @@ export function fakeStats(now = Date.now()): Stats {
       { name: 'node.exe', cpu: 2, mem: 0.1 * 1024 ** 3 },
     ],
   };
+}
+
+// A made-up last 24 hours: quiet and busy spells, a 3-hour sleep, one hot spell. The same for the same `now`.
+export function fakeHistory(now = Date.now()): Point[] {
+  const end = Math.floor(now / 60_000) * 60_000, points: Point[] = [];
+  let seed = 7, battery = 90;
+  const noise = (n: number) => { seed = (seed * 48271) % 2147483647; return (seed % (2 * n + 1)) - n; };
+  for (let ago = 1439; ago >= 0; ago--) {
+    if (ago > 420 && ago <= 600) continue; // asleep from 10 to 7 hours ago
+    const hot = ago >= 130 && ago < 145;
+    const [load, top] = hot ? [92, 'Blender'] : ago % 240 < 30 ? [68, 'Code'] : ago % 97 < 12 ? [57, 'chrome'] : [16, 'chrome'];
+    const cpu = Math.max(1, Math.min(100, load + noise(6)));
+    const plugged = ago <= 300 || ago > 900;
+    battery = Math.max(5, Math.min(100, battery + (plugged ? 0.4 : -0.12)));
+    points.push([end - ago * 60_000, cpu, Math.round(38 + cpu * 0.6) + noise(2), Math.round(cpu * (hot ? 0.95 : 0.4)),
+      Math.round(40 + cpu * (hot ? 0.5 : 0.25)) + noise(2), 45 + Math.round(cpu / 5) + noise(3), Math.round(battery), cpu >= 50 ? top : null]);
+  }
+  return points;
 }

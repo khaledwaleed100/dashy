@@ -1,6 +1,8 @@
 node_modules
 dist
 agent/config.json
+agent/history.json
+agent/history.json.tmp
 app/android/app/build
 .superpowers
 agent/chrome-profile

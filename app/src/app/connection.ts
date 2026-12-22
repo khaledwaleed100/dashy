@@ -33,7 +33,7 @@ export class Connection {
   ) {}
 
   private nextId = 1;
-  private pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }>();
+  private pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout>; deadline: number }>();
 
   /** Run a command on the laptop. Rejects with a message fit to show the user. */
   send(cmd: string, args?: Record<string, unknown>, timeoutMs = this.timeoutMs): Promise<unknown> {
@@ -42,7 +42,7 @@ export class Connection {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('The laptop took too long to respond.')); }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, deadline: Date.now() + timeoutMs });
       ws.send(JSON.stringify({ type: 'cmd', id, cmd, args }));
     });
   }
@@ -55,6 +55,14 @@ export class Connection {
     const k = (msg as { k?: unknown }).k;
     if ((k === 'move' || k === 'scroll') && ws.bufferedAmount > 65536) return false; // link is backed up: drop stale movement, never buttons
     try { ws.send(JSON.stringify(msg)); return true; } catch { return false; }
+  }
+
+  // A big reply (a clipboard picture, a screen capture) arrives as one message and is queued behind it: while a command
+  // is still within its own timeout, silence is expected. Ordinary 6 s commands never extend the 8 s rule.
+  private latestDeadline(): number {
+    let d = 0;
+    for (const p of this.pending.values()) if (p.deadline > d) d = p.deadline;
+    return d;
   }
 
   private failPending(msg: string): void {
@@ -74,7 +82,7 @@ export class Connection {
     this.open();
     // a dead Wi-Fi link often never closes the socket: notice the silence ourselves
     this.watchdog = setInterval(() => {
-      if (this.state() === 'online' && this.ws && Date.now() - this.lastMsg > this.staleMs) this.lost(this.ws);
+      if (this.state() === 'online' && this.ws && Date.now() - this.lastMsg > this.staleMs && Date.now() >= this.latestDeadline()) this.lost(this.ws);
     }, 1000);
   }
 

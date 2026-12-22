@@ -250,6 +250,58 @@ describe('Connection', () => {
       expect(FakeSocket.all.length).toBe(2);
       c.disconnect();
     });
+    describe('slow commands', () => {
+      const pendingCmd = (c: Connection, ms?: number) => { const p = c.send('clip.get', { id: 1 }, ms); p.catch(() => undefined); return p; };
+      it('a pending long command survives silence beyond the stale limit, and its own timeout still fires', async () => {
+        vi.useFakeTimers();
+        const { c } = online(1000);
+        const p = pendingCmd(c, 5000);
+        const assertion = expect(p).rejects.toThrow('The laptop took too long to respond.');
+        vi.advanceTimersByTime(4500);
+        expect(c.state()).toBe('online');
+        vi.advanceTimersByTime(600);
+        await assertion;
+        vi.advanceTimersByTime(1500);                 // nothing pending any more: the ordinary rule applies
+        expect(c.state()).toBe('reconnecting');
+        c.disconnect();
+      });
+      it('once the command settles an ordinary silent link drops at the stale limit', () => {
+        vi.useFakeTimers();
+        const { c, s } = online(1000);
+        pendingCmd(c, 5000);
+        vi.advanceTimersByTime(3000);
+        const id = JSON.parse(s.sent[s.sent.length - 1]).id;
+        s.recv({ type: 'result', id, ok: true, data: 1 });
+        vi.advanceTimersByTime(900);
+        expect(c.state()).toBe('online');
+        vi.advanceTimersByTime(1500);
+        expect(c.state()).toBe('reconnecting');
+        c.disconnect();
+      });
+      it('ordinary commands (6 s default) keep the 8 s rule', () => {
+        vi.useFakeTimers();
+        FakeSocket.all = [];
+        const c = new Connection((u) => new FakeSocket(u) as unknown as WebSocket, () => 0, 6000, 8000);
+        c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+        c.send('file.chunk', {}).catch(() => undefined);           // 6 s: below the stale limit
+        vi.advanceTimersByTime(9100);
+        expect(c.state()).toBe('reconnecting');
+        c.disconnect();
+      });
+      it('two overlapping commands (6 s and 30 s): the link is held for the longer one only', () => {
+        vi.useFakeTimers();
+        FakeSocket.all = [];
+        const c = new Connection((u) => new FakeSocket(u) as unknown as WebSocket, () => 0, 6000, 8000);
+        c.connect(P); const s = FakeSocket.all[0]; s.open(); s.recv({ type: 'ready' });
+        c.send('file.read', {}).catch(() => undefined);
+        c.send('clip.get', {}, 30_000).catch(() => undefined);
+        vi.advanceTimersByTime(20_000);
+        expect(c.state()).toBe('online');
+        vi.advanceTimersByTime(11_000);
+        expect(c.state()).toBe('reconnecting');
+        c.disconnect();
+      });
+    });
     it('retryNow reconnects immediately instead of waiting out the backoff', () => {
       vi.useFakeTimers();
       FakeSocket.all = [];

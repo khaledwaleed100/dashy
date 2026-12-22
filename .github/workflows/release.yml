@@ -48,6 +48,7 @@ jobs:
           npx ng test --watch=false
           npx ng build
           npx cap sync android
+          (cd android && ./gradlew :app:testReleaseUnitTest)
           export DASHY_KEYSTORE="$RUNNER_TEMP/dashy.keystore"
           if [ -n "$KS_B64" ]; then
             # forgive a pasted line break, spaces or quotes; explain clearly if it still is not usable

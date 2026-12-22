@@ -20,6 +20,8 @@ jobs:
       - run: npx ng test --watch=false
       - run: npx ng build
       - run: npx cap sync android
+      - run: ./gradlew :app:testDebugUnitTest
+        working-directory: app/android
       - run: ./gradlew assembleDebug
         working-directory: app/android
       - uses: actions/upload-artifact@v4

@@ -161,11 +161,31 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 }
+// Keep awake (SetThreadExecutionState lasts while the calling thread lives, so it is only ever called from the helper's main loop)
+// and the Windows power mode (overlay scheme, Windows 10 1709+; missing API = unsupported).
+public static class Pwr {
+  [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+  [DllImport("powrprof.dll")] static extern uint PowerGetEffectiveOverlayScheme(out Guid scheme);
+  [DllImport("powrprof.dll")] static extern uint PowerSetActiveOverlayScheme(Guid scheme);
+  const uint ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x1, ES_DISPLAY_REQUIRED = 0x2;
+  public static void Hold(bool on, bool screen) {
+    uint f = ES_CONTINUOUS;
+    if (on) { f |= ES_SYSTEM_REQUIRED; if (screen) f |= ES_DISPLAY_REQUIRED; }
+    if (SetThreadExecutionState(f) == 0) throw new Exception("SetThreadExecutionState failed");
+  }
+  public static Guid GetOverlay() { Guid g; if (PowerGetEffectiveOverlayScheme(out g) != 0) throw new Exception("overlay unavailable"); return g; }
+  public static void SetOverlay(Guid g) { if (PowerSetActiveOverlayScheme(g) != 0) throw new Exception("overlay refused"); }
+}
 "@
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation*' })[0]
+$script:awakeOn = $false; $script:awakeScreen = $false
+$PowerGuids = @{ efficiency = '961cc777-2547-4f9d-8174-7d86181b8a7a'; balanced = '00000000-0000-0000-0000-000000000000'; performance = 'ded574b5-45a0-4f42-8737-46345c09c238' }
+function Get-PowerMode {
+  try { $g = [Pwr]::GetOverlay().ToString(); foreach ($k in $PowerGuids.Keys) { if ($PowerGuids[$k] -eq $g) { return $k } }; return $null } catch { return $null }
+}
 function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
 $mgr = $null
 try {
@@ -256,6 +276,12 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       }
       'mixerSet'   { try { $data = [bool][Mix]::Set([string]$r.app, [float]($r.level / 100.0)) } catch { $data = $false } }
       'mixerMute'  { try { $data = [Mix]::Mute([string]$r.app) } catch { $data = $null } }
+      'awake'      { [Pwr]::Hold([bool]$r.on, [bool]$r.screen); $script:awakeOn = [bool]$r.on; $script:awakeScreen = ([bool]$r.on -and [bool]$r.screen) }
+      'awakeGet'   { $data = @{ holding = $script:awakeOn; screen = $script:awakeScreen } }
+      'powerMode'  { try { $data = Get-PowerMode } catch { $data = $null } }
+      'powerModeSet' {
+        try { [Pwr]::SetOverlay([Guid]$PowerGuids[[string]$r.mode]); $data = Get-PowerMode } catch { $data = $null }
+      }
       'brightness' { Set-Bright $r.level }
       'playPause'  { [Keys]::Tap(0xB3) }
       'next'       { [Keys]::Tap(0xB0) }

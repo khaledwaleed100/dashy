@@ -27,3 +27,12 @@ test('normaliseMixer: a bare object becomes a list, empty stays empty, null stay
   assert.equal(normaliseMixer(null), null);
   assert.equal(normaliseMixer(undefined), null);
 });
+
+import { composePowerState } from '../src/windows.ts';
+
+test('composePowerState: missing or null helper answers become safe values', () => {
+  assert.deepEqual(composePowerState({ holding: true, screen: true }, 'performance'), { holding: true, screen: true, mode: 'performance' });
+  assert.deepEqual(composePowerState(null, null), { holding: false, screen: false, mode: null });
+  assert.deepEqual(composePowerState(undefined, undefined), { holding: false, screen: false, mode: null });
+  assert.equal(composePowerState({ holding: false, screen: false }, 'nonsense').mode, null);
+});

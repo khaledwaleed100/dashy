@@ -14,7 +14,8 @@ import { WORKER_PS1 } from './winScript.ts';
 import si from 'systeminformation';
 import type { TaskSource } from './tasks.ts';
 import type { MixerSource } from './mixer.ts';
-import type { MixerApp } from './protocol.ts';
+import type { MixerApp, PowerMode } from './protocol.ts';
+import type { PowerSource } from './power.ts';
 import { windowsTaskSource } from './windowsTasks.ts';
 
 // Where clipboard pictures live; the helper uses the same folder (%TEMP%\dashy-clips).
@@ -50,7 +51,15 @@ export function normaliseMixer(r: unknown): MixerApp[] | null {
   return typeof r === 'object' ? [r as MixerApp] : [];
 }
 
-export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource } {
+const MODES: readonly string[] = ['efficiency', 'balanced', 'performance'];
+const asMode = (m: unknown): PowerMode | null => (typeof m === 'string' && MODES.includes(m) ? (m as PowerMode) : null);
+// Missing or null answers from the helper become "not holding, mode unknown", never an error.
+export function composePowerState(awake: { holding?: unknown; screen?: unknown } | null | undefined, mode: unknown): { holding: boolean; screen: boolean; mode: PowerMode | null } {
+  const holding = awake?.holding === true;
+  return { holding, screen: holding && awake?.screen === true, mode: asMode(mode) };
+}
+
+export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource } {
   const w = createWindowsWorker();
   return {
     // Reading is systeminformation (no helper work); ending is process.kill; only bringing to front uses the helper.
@@ -58,6 +67,11 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
       processes: async () => (await si.processes()).list,
       focus: async (pids) => (await w.call('focus', undefined, { pids })) === true,
     }),
+    power: {
+      state: async () => composePowerState(await w.call('awakeGet'), await w.call('powerMode')),
+      hold: async (on, screen) => { await w.call('awake', undefined, { on, screen }); },
+      setMode: async (mode) => asMode(await w.call('powerModeSet', undefined, { mode })),
+    },
     mixer: {
       list: async () => normaliseMixer(await w.call('mixerList')),
       set: async (app, level) => (await w.call('mixerSet', level, { app })) === true,

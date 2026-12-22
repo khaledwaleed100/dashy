@@ -91,3 +91,19 @@ test('mixer ops: a program with many sessions is handled as one (all muted -> un
   assert.match(cs, /allMuted/);
   assert.match(cs, /Math\.Max/);
 });
+
+test('worker script: keep awake and power mode ops use the execution state and overlay APIs on the main thread', () => {
+  assert.ok(WORKER_PS1.includes('SetThreadExecutionState'));
+  assert.ok(WORKER_PS1.includes('PowerGetEffectiveOverlayScheme') && WORKER_PS1.includes('PowerSetActiveOverlayScheme'));
+  assert.ok(WORKER_PS1.includes('powrprof.dll'));
+  for (const g of ['961cc777-2547-4f9d-8174-7d86181b8a7a', '00000000-0000-0000-0000-000000000000', 'ded574b5-45a0-4f42-8737-46345c09c238']) assert.ok(WORKER_PS1.toLowerCase().includes(g), g);
+  for (const op of ["'awake'", "'awakeGet'", "'powerMode'", "'powerModeSet'"]) assert.ok(WORKER_PS1.includes(op), op);
+  for (const f of ['0x80000000', '0x1', '0x2']) assert.ok(WORKER_PS1.includes(f), f);
+  assert.match(block('awake'), /\[Pwr\]::Hold\(/);
+  assert.match(block('powerMode'), /catch \{ \$data = \$null \}/);
+  assert.match(block('powerModeSet'), /catch \{ \$data = \$null \}/);
+  // never in a background job or runspace
+  const awake = block('awake') + block('awakeGet');
+  assert.ok(!/Start-Job|Runspace|Start-ThreadJob/.test(awake));
+  assert.ok(WORKER_PS1.includes('public static class Vol {'));
+});

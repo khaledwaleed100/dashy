@@ -3,6 +3,7 @@ import type { ClipboardHub } from './clipboard.ts';
 import type { AppsHub } from './apps.ts';
 import type { TasksHub } from './tasks.ts';
 import type { MixerHub } from './mixer.ts';
+import type { PowerHub } from './power.ts';
 import type { YouTube } from './youtube.ts';
 import { isBrowserId } from './browsers.ts';
 import { parseYoutubeUrl } from './youtubeScripts.ts';
@@ -45,8 +46,9 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power } = opts;
+  const powHub = () => { if (!power) throw new Error('Power controls are not available on this laptop.'); return power; };
   const mixHub = () => { if (!mixer) throw new Error("Sound by app isn't available on this laptop."); return mixer; };
   const mixApp = (a?: CmdArgs) => { if (typeof a?.app !== 'string' || a.app.length < 1 || a.app.length > 200) throw new Error('Which program?'); return a.app; };
   const appHub = () => { if (!apps) throw new Error('Apps are not available on this laptop.'); return apps; };
@@ -120,6 +122,19 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'mixer.list': return mixHub().list();
       case 'mixer.set': { const h = mixHub(), a = mixApp(args); return h.set(a, level(args)); }
       case 'mixer.mute': { const h = mixHub(); return h.mute(mixApp(args)); }
+      case 'power.get': return powHub().get();
+      case 'power.keepAwake': {
+        const h = powHub(), { on, minutes, screen } = args ?? {};
+        if (typeof on !== 'boolean') throw new Error('Turn Keep awake on or off.');
+        if (minutes !== undefined && minutes !== 0 && minutes !== 60 && minutes !== 120) throw new Error('Pick 1 hour, 2 hours or until you turn it off.');
+        if (screen !== undefined && typeof screen !== 'boolean') throw new Error('Keep screen on must be on or off.');
+        return h.keepAwake({ on, minutes, screen });
+      }
+      case 'power.mode': {
+        const h = powHub(), m = args?.mode;
+        if (m !== 'efficiency' && m !== 'balanced' && m !== 'performance') throw new Error('Which power mode?');
+        return h.setMode(m);
+      }
       case 'yt.state': return yt().state();
       case 'yt.playPause': return yt().playPause();
       case 'yt.fullscreen': return yt().fullscreen();

@@ -89,3 +89,23 @@ test('dispatcher: sleep, shutdown and boost; sleep and shutdown have a cooldown,
   assert.deepEqual(await d('pc.boost'), { freed: 123 });
   assert.deepEqual(calls, ['sleep', 'shutdown', 'cancel', 'cancel']);
 });
+
+import { createPower, fakePowerSource } from '../src/power.ts';
+
+test('dispatcher: power commands validate arguments and reach the hub', async () => {
+  const d = createDispatcher(fakeControls(), { power: createPower({ source: fakePowerSource() }) });
+  assert.equal(((await d('power.get')) as any).keepAwake, false);
+  assert.equal(((await d('power.keepAwake', { on: true, minutes: 60, screen: true })) as any).keepAwake, true);
+  assert.equal(((await d('power.keepAwake', { on: true, minutes: 0 })) as any).until, null);
+  assert.equal(((await d('power.keepAwake', { on: false })) as any).keepAwake, false);
+  for (const minutes of [5, '60' as any, NaN, 90]) await assert.rejects(d('power.keepAwake', { on: true, minutes }), /Pick 1 hour, 2 hours or until you turn it off\./);
+  for (const on of [undefined as any, 'true' as any, 1 as any]) await assert.rejects(d('power.keepAwake', { on }), /Turn Keep awake on or off\./);
+  await assert.rejects(d('power.keepAwake', { on: true, screen: 'x' as any }), /Keep screen on/);
+  assert.equal(((await d('power.mode', { mode: 'performance' })) as any).mode, 'performance');
+  for (const mode of [undefined as any, 'turbo', 5 as any]) await assert.rejects(d('power.mode', { mode }), /Which power mode\?/);
+});
+
+test('dispatcher: power commands without a hub say so', async () => {
+  const d = createDispatcher(fakeControls());
+  for (const c of ['power.get', 'power.keepAwake', 'power.mode'] as const) await assert.rejects(d(c, { on: true, mode: 'balanced' }), /Power controls are not available on this laptop\./);
+});

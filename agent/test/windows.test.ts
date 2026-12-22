@@ -54,5 +54,4 @@ test('windowsBackend exposes an input sink built on INPUT_PS1 and a separate wor
   const fn = src.slice(src.indexOf('export function createInputWorker'), src.indexOf('// A phone picture'));
   assert.ok(fn.includes('INPUT_PS1') && !fn.includes('WORKER_PS1'));
   assert.ok(fn.includes('laptop-dashboard-input.ps1'), 'its own script file');
-  assert.ok(!fn.includes("'-STA'") || true);
 });

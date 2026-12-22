@@ -39,6 +39,8 @@ test('input script: ops, and which of them reply', () => {
 test('input script: release lets go of every modifier and both mouse buttons', () => {
   const rel = cs().slice(cs().indexOf('public static void ReleaseAll'));
   for (const vk of ['0xA0', '0xA1', '0xA2', '0xA3', '0xA4', '0xA5', '0x5B', '0x5C']) assert.ok(rel.includes(vk), vk);
+  assert.match(rel, /GetAsyncKeyState\(0x01\) & 0x8000\) != 0\) Send\([^;]*MOUSEEVENTF_LEFTUP/, 'left up only when the left button is down');
+  assert.match(rel, /GetAsyncKeyState\(0x02\) & 0x8000\) != 0\) Send\([^;]*MOUSEEVENTF_RIGHTUP/, 'right up only when the right button is down (a lone right-up opens a context menu)');
   assert.ok(rel.includes('MOUSEEVENTF_LEFTUP') && rel.includes('MOUSEEVENTF_RIGHTUP'));
 });
 
@@ -66,4 +68,16 @@ test('input script C#: no dollar sign or backtick, quote-at at column 0, braces 
 test('input script is separate from the existing helper and does not touch it', () => {
   assert.ok(!WORKER_PS1.includes('SendInput') && !WORKER_PS1.includes('class Inp'));
   assert.ok(!INPUT_PS1.includes('class Vol') && !INPUT_PS1.includes('class Keys'));
+});
+
+test('input script: exact virtual-key codes for the navigation keys', () => {
+  const want: Record<string, string> = { Left: '25', Up: '26', Right: '27', Down: '28', PageUp: '21', PageDown: '22', End: '23', Home: '24', F5: '74', Delete: '2E', Backspace: '08', Space: '20', Tab: '09', a: '41', z: '5A', '0': '30', '9': '39', F1: '70' };
+  for (const [k, v] of Object.entries(want)) assert.match(INPUT_PS1, new RegExp(`'${k}' = 0x${v}[ ;\\n]`), `${k} = 0x${v}`);
+});
+
+test('input script: typed text fails loudly when SendInput reports nothing sent; the loop end releases everything', () => {
+  assert.match(cs(), /static void TypeUnit\(char c\) \{ if \(!UnicodeUnit\(c\)\) throw/);
+  const t = cs().slice(cs().indexOf('public static void TypeText'), cs().indexOf('public static void ReleaseAll'));
+  assert.ok(!/UnicodeUnit\(/.test(t), 'TypeText only goes through the throwing TypeUnit');
+  assert.match(INPUT_PS1, /^}\n# stdin closed[^\n]*\ntry \{ \[Inp\]::ReleaseAll\(\) \} catch \{ \}$/m);
 });

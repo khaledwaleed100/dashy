@@ -28,13 +28,18 @@ function fakeClock() {
 function fakeWorkers() {
   const log: unknown[][] = []; // [workerNo, kind, op, extra]
   let count = 0;
-  const made: { dead: boolean; closed: boolean }[] = [];
+  const made: { dead: boolean; closed: boolean; failRelease: number }[] = [];
   const spawn = (): Worker => {
-    const no = ++count, st = { dead: false, closed: false };
+    const no = ++count, st = { dead: false, closed: false, failRelease: 0 };
     made.push(st);
+    // like the real Worker: writing to a dead helper starts a new process (dead clears); a release can be made to fail
+    const revive = () => { if (st.dead) { st.dead = false; log.push([no, 'restart']); } };
     return {
-      call: async (op, _l, extra) => { log.push([no, 'call', op, extra]); },
-      fire: (op, extra) => { log.push([no, 'fire', op, extra]); },
+      call: async (op, _l, extra) => {
+        revive(); log.push([no, 'call', op, extra]);
+        if (op === 'release' && st.failRelease > 0) { st.failRelease--; st.dead = true; throw new Error('The helper process stopped unexpectedly.'); }
+      },
+      fire: (op, extra) => { revive(); log.push([no, 'fire', op, extra]); },
       alive: () => !st.dead && !st.closed,
       close: () => { st.closed = true; log.push([no, 'close']); },
     };
@@ -124,7 +129,7 @@ test('helper died: the new one gets release first, before the move, and nothing 
   f.made[0].dead = true;
   s.move(4, 4); c.advance(16);
   await flushPromises();
-  assert.deepEqual(f.log, [[1, 'call', 'release', undefined], [1, 'fire', 'move', { dx: 4, dy: 4 }]]);
+  assert.deepEqual(f.log, [[1, 'restart'], [1, 'call', 'release', undefined], [1, 'fire', 'move', { dx: 4, dy: 4 }]]);
 });
 
 test('a key during the restart waits for the release', async () => {
@@ -132,7 +137,7 @@ test('a key during the restart waits for the release', async () => {
   const s = windowsInputSink({ spawn: f.spawn, ...c });
   await s.key('a', []); f.log.length = 0; f.made[0].dead = true;
   await s.key('b', []);
-  assert.deepEqual(f.log.map((l) => l[2]), ['release', 'key']);
+  assert.deepEqual(f.log.map((l) => l[2]), [undefined, 'release', 'key']);
 });
 
 // ---- real processes through the fixture ----
@@ -189,4 +194,61 @@ test('real helper process: moves reach the helper as summed lines without ids; i
   assert.deepEqual(l.map((x) => x.msg), [{ op: 'move', dx: 3, dy: 3 }, { op: 'move', dx: 5, dy: 6 }]);
   assert.equal(new Set(l.map((x) => x.pid)).size, 2);
   c.advance(1000); r.sink.close(); r.done();
+});
+
+test('(a) a button pressed while the helper is found dead: the release goes first, the down follows, and the idle timer does not close the helper with the button down', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, idleMs: 1000, ...c });
+  await s.key('a', []); f.log.length = 0; f.made[0].dead = true;
+  s.button('left', true);
+  await flushPromises();
+  assert.deepEqual(f.log.map((l) => l[2]), [undefined, 'release', 'btn']);
+  c.advance(5000);
+  assert.equal(f.made[0].closed, false, 'held button keeps the helper');
+  f.log.length = 0;
+  await s.releaseAll();
+  assert.deepEqual(f.log, [[1, 'call', 'release', undefined]], 'releaseAll does not return early');
+});
+
+test('(b) a helper that dies mid-chord and then sits idle: the next helper still gets a release first, and releaseAll releases', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, idleMs: 1000, ...c });
+  await s.key('a', []); f.made[0].dead = true;
+  c.advance(1000); // idle() notices the death and drops the helper
+  f.log.length = 0;
+  await s.releaseAll();
+  assert.equal(f.count(), 2);
+  assert.deepEqual(f.log.map((l) => l[2]), ['release', 'release']);
+  // and without releaseAll: the first write to the next helper is the release
+  const g = fakeWorkers(), c2 = fakeClock();
+  const s2 = windowsInputSink({ spawn: g.spawn, idleMs: 1000, ...c2 });
+  await s2.key('a', []); g.made[0].dead = true; c2.advance(1000); g.log.length = 0;
+  await s2.text('x');
+  assert.deepEqual(g.log.map((l) => l[2]), ['release', 'text']);
+});
+
+test('(c) a failed release: the queued operations are not written to an unreleased helper; the next attempt releases first', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  await s.key('a', []); f.made[0].dead = true; f.made[0].failRelease = 1; f.log.length = 0;
+  await assert.rejects(s.text('must not be typed'), /try again/);
+  s.button('left', true); s.move(1, 1); c.advance(16); await flushPromises();
+  assert.ok(!f.log.some((l) => l[2] === 'text'), 'the text was never written');
+  const afterFail = f.log.map((l) => l[2]);
+  assert.ok(afterFail.includes('release'));
+  assert.ok(!afterFail.slice(0, afterFail.indexOf('release') + 1).some((x) => x === 'btn' || x === 'move'), 'nothing before a release');
+  f.log.length = 0;
+  await s.text('now');
+  assert.deepEqual(f.log.map((l) => l[2]), ['release', 'text'].slice(f.log[0]?.[2] === 'release' ? 0 : 1));
+  assert.equal(f.count(), 1, 'never a third process behind the gate');
+});
+
+test('close() during a pending restart does not respawn a helper', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  await s.key('a', []); f.made[0].dead = true;
+  s.move(1, 1); c.advance(16); // starts the gate
+  s.close();
+  await flushPromises();
+  assert.ok(!f.log.some((l) => l[2] === 'move'), 'the queued move is not written after close');
 });

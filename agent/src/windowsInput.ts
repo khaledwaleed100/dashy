@@ -16,32 +16,41 @@ const COALESCE_MS = 16;
 export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number } & Timers): InputSink & { close(): void } {
   const { spawn, idleMs = 120_000, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) } = o;
   let w: Worker | null = null, started = false, gate: Promise<void> | null = null;
+  // owesRelease: a helper that was started died, so something it pressed may still be down. Cleared ONLY when a release succeeds;
+  // until then nothing is written to a helper that has not first been released.
+  let owesRelease = false;
   let flushT: unknown = null, idleT: unknown = null;
   let mx = 0, my = 0, sx = 0, sy = 0;
-  const held = { left: false, right: false }; // mouse buttons believed down; only these can stay down when the helper goes away
+  const held = { left: false, right: false }; // mouse buttons believed down; the helper is not closed while one is
   const anyHeld = () => held.left || held.right;
+  const RESTARTING = 'The laptop input is restarting — try again.';
 
+  const noteDeath = () => { if (w && started && !w.alive()) { owesRelease = true; held.left = held.right = false; } };
   const idle = () => {
     idleT = null;
-    if (flushT !== null || anyHeld()) { idleT = setTimer(idle, idleMs); return; } // busy or something held: keep the helper
+    noteDeath(); // a helper that died while idle still owes its release
+    if (flushT !== null || anyHeld()) { idleT = setTimer(idle, idleMs); return; }
     const c = w; w = null; started = false; c?.close();
   };
-  // The helper to use now, started if needed. Counts as activity.
+  const doRelease = (c: Worker): Promise<void> => c.call('release').then(() => { owesRelease = false; });
+  // The helper to use now, started if needed. Counts as activity. If a release is owed it is the first line written to that helper.
   const touch = (): Worker => {
     if (idleT !== null) clearTimer(idleT);
     idleT = setTimer(idle, idleMs);
+    noteDeath();
     if (!w) { w = spawn(); started = false; }
-    else if (started && !w.alive()) { // it died: let go of anything it left held before anything else is written
-      const c = w;
-      const g: Promise<void> = c.call('release').then(() => {}, () => {}).then(() => { if (gate === g) gate = null; });
-      gate = g; held.left = held.right = false;
+    if (owesRelease && !gate) {
+      const g: Promise<void> = doRelease(w).then(() => {}, () => {}).then(() => { if (gate === g) gate = null; });
+      gate = g; started = true; // the release call starts the helper
     }
-    started = true;
     return w;
   };
+  // Usable only if still the current helper, alive, and nothing is owed.
+  const usable = (c: Worker): boolean => { if (w !== c) return false; noteDeath(); return !owesRelease && (!started || c.alive()); }; // before its first write a helper is not running yet
   const write = (op: string, extra: Record<string, unknown>) => {
     const c = touch();
-    if (gate) gate.then(() => c.fire(op, extra)); else c.fire(op, extra);
+    const send = () => { c.fire(op, extra); started = true; };
+    if (gate) gate.then(() => { if (usable(c)) send(); }); else send();
   };
   const flush = () => {
     if (flushT !== null) { clearTimer(flushT); flushT = null; }
@@ -55,6 +64,8 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number } & T
     flush();
     const c = touch();
     if (gate) await gate;
+    if (!usable(c)) throw new Error(RESTARTING); // never typed into a helper that has not been released, never retried
+    started = true;
     await c.call(op, undefined, extra);
   };
 
@@ -63,13 +74,13 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number } & T
     scroll(dx, dy) { sx += dx; sy += dy; arm(); },
     button(b, down) {
       flush();
-      held[b] = down;
       write('btn', { b, down });
+      held[b] = down; // after write(): touch() may have found a dead helper and reset what was held
     },
     // Stops the helper and every timer (agent shutdown, tests). Pending movement is dropped.
     close() {
       for (const h of [flushT, idleT]) if (h !== null) clearTimer(h);
-      flushT = idleT = null; mx = my = sx = sy = 0;
+      flushT = idleT = null; mx = my = sx = sy = 0; gate = null;
       const c = w; w = null; started = false; c?.close();
     },
     key: (key, mods) => call('key', { key, mods }),
@@ -77,11 +88,13 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number } & T
     async releaseAll() {
       if (flushT !== null) { clearTimer(flushT); flushT = null; }
       mx = my = sx = sy = 0; // movement that was never written is dropped
-      if (!w && !anyHeld()) return; // no helper, nothing held
-      held.left = held.right = false;
+      noteDeath();
+      if (!w && !anyHeld() && !owesRelease) return; // no helper, nothing held, nothing owed
       const c = touch();
       if (gate) await gate;
-      await c.call('release');
+      held.left = held.right = false;
+      started = true;
+      await doRelease(c);
     },
   };
 }

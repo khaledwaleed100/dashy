@@ -51,6 +51,10 @@ public static class Inp {
     return Send(new INPUT[] { Kbd(0, (ushort)c, KEYEVENTF_UNICODE), Kbd(0, (ushort)c, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP) });
   }
 
+  // SendInput reporting 0 events (for example input blocked) is an error, so typed text never claims success silently.
+  // Being blocked by an elevated window is not reliably detectable: SendInput can still report success there.
+  static void TypeUnit(char c) { if (!UnicodeUnit(c)) throw new InvalidOperationException("typing blocked"); }
+
   // Relative pointer move.
   public static void Move(int dx, int dy) { if (!Send(new INPUT[] { Mouse(dx, dy, 0, MOUSEEVENTF_MOVE) })) throw new InvalidOperationException("move blocked"); }
   // Whole wheel notches (120 units each). Positive dy scrolls the page down, positive dx scrolls right.
@@ -84,10 +88,10 @@ public static class Inp {
       else if (c == '\t') Tap(none, 0x09);
       else if (c < ' ' || c == (char)0x7F) continue;
       else if (char.IsHighSurrogate(c)) {
-        if (i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) { UnicodeUnit(c); UnicodeUnit(s[i + 1]); i++; }
+        if (i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) { TypeUnit(c); TypeUnit(s[i + 1]); i++; }
       }
       else if (char.IsLowSurrogate(c)) continue;
-      else UnicodeUnit(c);
+      else TypeUnit(c);
     }
   }
   // Lets go of any modifier that is down (left and right) and of both mouse buttons.
@@ -95,8 +99,10 @@ public static class Inp {
     foreach (ushort vk in new ushort[] { 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C }) {
       if ((GetAsyncKeyState(vk) & 0x8000) != 0) VkEvent(vk, true);
     }
-    Send(new INPUT[] { Mouse(0, 0, 0, MOUSEEVENTF_LEFTUP) });
-    Send(new INPUT[] { Mouse(0, 0, 0, MOUSEEVENTF_RIGHTUP) });
+    // Only a button that is really down gets an up: a lone right-button-up opens a context menu, and a stray left-up can end a drag the owner is doing.
+    // GetAsyncKeyState reports the physical buttons (UNVERIFIED how this pairs with MOUSEEVENTF_* when the buttons are swapped).
+    if ((GetAsyncKeyState(0x01) & 0x8000) != 0) Send(new INPUT[] { Mouse(0, 0, 0, MOUSEEVENTF_LEFTUP) });
+    if ((GetAsyncKeyState(0x02) & 0x8000) != 0) Send(new INPUT[] { Mouse(0, 0, 0, MOUSEEVENTF_RIGHTUP) });
   }
 }
 "@
@@ -142,4 +148,6 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   }
   [Console]::Out.Flush()
 }
+# stdin closed (the agent quit or crashed): let go of anything still held
+try { [Inp]::ReleaseAll() } catch { }
 `;

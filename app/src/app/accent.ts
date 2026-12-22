@@ -72,17 +72,22 @@ export function pickAccents(px: Uint8ClampedArray): { mint: string; sky: string 
   return mint && sky ? { mint, sky } : null;
 }
 
-const LIGHTEST = 104 / 255; // light grey text (#e4ecf5) reads at 4.5:1 on this grey and anything darker
+/** The lightest a pixel of the owner's photo may get (as a grey, 0 to 1): light text (#f2f6fb) reads at 4.5:1 on 113/255, less some room for JPEG. */
+export const LIGHTEST = 100 / 255;
 
-/** How much black (0 to 1) a photo needs over it before the app's light text can be read on its bright parts. */
-export function dimFor(px: Uint8ClampedArray): number {
-  const greys: number[] = [];
+/**
+ * Darkens a picture (RGBA, in place) by the owner's `darken` (0 to 100) and then rolls off its bright parts, each pixel on its own, so
+ * light text can be read over any of them: a lamp or a white sky turns grey while the dark around it stays as it is.
+ */
+export function shadeForText(px: Uint8ClampedArray, darken: number): void {
+  const linear = Float32Array.from({ length: 256 }, (_, v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+  const keep = 1 - darken / 100, N = 4096;
+  const scale = Float32Array.from({ length: N + 1 }, (_, i) => { // by luminance: how much of the colour is kept
+    const l = i / N, grey = l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055;
+    return grey > 0 ? (LIGHTEST * (1 - (1 - grey * keep) ** (1 / LIGHTEST))) / grey : keep;
+  });
   for (let i = 0; i + 3 < px.length; i += 4) {
-    const l = luminance([px[i], px[i + 1], px[i + 2]]);
-    greys.push(l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
+    const k = scale[Math.round((0.2126 * linear[px[i]] + 0.7152 * linear[px[i + 1]] + 0.0722 * linear[px[i + 2]]) * N)];
+    px[i] *= k; px[i + 1] *= k; px[i + 2] *= k;
   }
-  if (!greys.length) return 0;
-  greys.sort((a, b) => a - b);
-  const bright = greys[Math.floor((greys.length - 1) * 0.98)]; // a lamp or a glint doesn't count
-  return bright <= LIGHTEST ? 0 : Math.ceil((1 - LIGHTEST / bright) * 100) / 100;
 }

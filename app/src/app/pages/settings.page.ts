@@ -66,10 +66,10 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
 
       @if (photoOn()) {
         <label class="slider"><span>Blur photo</span>
-          <input type="range" [min]="blur.min" [max]="blur.max" [value]="bg.prefs().blur" [style.--p]="fill(bg.prefs().blur, blur)" (input)="bg.setBlur(num($event))" (change)="bg.blurReleased()" />
+          <input type="range" [min]="blur.min" [max]="blur.max" [value]="bg.prefs().blur" [style.--p]="fill(bg.prefs().blur, blur)" (input)="bg.setBlur(num($event))" (change)="bg.sliderReleased()" />
         </label>
         <label class="slider"><span>Darken photo (keeps text readable)</span>
-          <input type="range" [min]="darken.min" [max]="darken.max" [value]="bg.prefs().darken" [style.--p]="fill(bg.prefs().darken, darken)" (input)="bg.setDarken(num($event))" />
+          <input type="range" [min]="darken.min" [max]="darken.max" [value]="bg.prefs().darken" [style.--p]="fill(bg.prefs().darken, darken)" (input)="bg.setDarken(num($event))" (change)="bg.sliderReleased()" />
         </label>
         <button class="switch" role="switch" [attr.aria-checked]="bg.prefs().photoAccents" (click)="bg.setPhotoAccents(!bg.prefs().photoAccents)">
           <span>Use colours from my photo</span><i class="knob"></i>

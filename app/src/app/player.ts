@@ -1,5 +1,6 @@
 import { Component, DestroyRef, computed, effect, inject, input, output, signal, viewChild, type ElementRef } from '@angular/core';
 import { appName } from './appname';
+import { Backgrounds } from './backdrop';
 import { BLUR_PHOTO } from './blur-photo';
 import { activeLine, fmtTime, positionAt, vivid } from './playback';
 import type { ArtState, LyricsState, TrackState } from './protocol';
@@ -105,7 +106,6 @@ const GLOW_PX = 40;
       min-height: calc(100dvh - var(--sat) - var(--sab) - (var(--s5) + 32px + var(--s4)) - (var(--tap) + var(--s3)) - var(--dock-h, 80px) - var(--s5)); }
     .ambient { position: fixed; inset: -10% -20% auto; height: 70vh; width: 140%; object-fit: cover; opacity: .2; z-index: -1; pointer-events: none;
       mask-image: linear-gradient(#000 40%, transparent); animation: ambient 1s var(--ease) both; }
-    :host-context(html.photo) .ambient { display: none; } /* the owner's photo is the light there, kept dark enough for text */
     @keyframes ambient { from { opacity: 0; } }
     .stage { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--s2); padding-top: var(--s1); }
     .art { position: relative; width: min(62vw, 300px, 24dvh); aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: linear-gradient(135deg, var(--track), var(--panel));
@@ -153,6 +153,9 @@ const GLOW_PX = 40;
     .scroll p { margin: 0; padding: var(--s2) 0; font: 600 24px/1.25 Barlow, sans-serif; color: var(--text); opacity: .32; transform-origin: center; transform: scale(.9); text-align: start; overflow-wrap: anywhere;
       transition: opacity .35s var(--ease), transform .35s var(--ease); }
     .scroll p.on { opacity: 1; transform: scale(1); color: var(--acc); text-shadow: 0 0 18px color-mix(in srgb, var(--acc) 45%, transparent); }
+    /* over the owner's photo: no coloured light behind text, and the sung line nearly as light as the rest */
+    :host-context(html.photo) .art, :host-context(html.photo) .art.paused { box-shadow: 0 0 0 1px #ffffff14; }
+    :host-context(html.photo) .scroll p.on { color: color-mix(in srgb, var(--acc) 8%, var(--text)); text-shadow: none; }
     .scroll p.past { opacity: .5; }
     .scroll.plain p { opacity: .85; transform: none; font-size: 18px; font-weight: 400; }
     .note { text-align: center; color: var(--dim); margin: var(--s5) 0; }
@@ -176,9 +179,10 @@ export class Player {
   // undefined = lyrics for this song haven't arrived yet
   protected readonly lines = computed(() => { const l = this.lyrics(), t = this.track(); return l && t && l.key === t.key ? l : undefined; });
   protected readonly active = computed(() => { const l = this.lines(); return l?.synced && l.lines ? activeLine(l.lines, this.pos() + 0.25) : -1; });
-  /** The cover, blurred once per song, as a soft light behind the page. */
+  /** The cover, blurred once per song, as a soft light behind the page. Not over the owner's photo: it would lift the shade its text needs. */
   protected readonly glow = signal<string | null>(null);
   private readonly blur = inject(BLUR_PHOTO);
+  private readonly bg = inject(Backgrounds);
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
   private holdUntil = 0;
 
@@ -193,7 +197,7 @@ export class Player {
     });
 
     effect((onCleanup) => {
-      const src = this.artSrc();
+      const src = this.bg.prefs().photo ? null : this.artSrc();
       let url: string | null = null, over = false;
       onCleanup(() => { over = true; this.glow.set(null); if (url) URL.revokeObjectURL(url); });
       if (!src?.startsWith('data:image/')) return;

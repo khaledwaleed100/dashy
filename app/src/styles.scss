@@ -45,7 +45,7 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
    the dock's active slot is a plain white tint, and list fades darken softly instead of painting black strips */
 html.photo {
   /* the photo's own colours can be anything: mix them well into the light text */
-  --mint-text: color-mix(in srgb, var(--mint) 20%, var(--text)); --sky-text: color-mix(in srgb, var(--sky) 20%, var(--text));
+  --mint-text: color-mix(in srgb, var(--mint) 8%, var(--text)); --sky-text: color-mix(in srgb, var(--sky) 8%, var(--text));
   body::before { background: var(--ink); } /* no wash under the photo */
   .glass, .tile, .dock, .top { text-shadow: 0 1px 2px #0005; }
   .dock .hl { background: rgba(255, 255, 255, .16); }

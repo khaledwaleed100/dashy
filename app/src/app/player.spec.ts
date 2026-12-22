@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { BG_DEFAULT, saveBg } from './bg-prefs';
 import { BLUR_PHOTO } from './blur-photo';
 import { Player } from './player';
 import type { ArtState, TrackState } from './protocol';
@@ -10,7 +11,7 @@ describe('player cover glow', () => {
   let blur: ReturnType<typeof vi.fn<(b: Blob, px: number) => Promise<Blob>>>;
   let urls: number, freed: string[];
   beforeEach(() => {
-    urls = 0; freed = [];
+    urls = 0; freed = []; localStorage.clear();
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => `blob:${urls++}`, revokeObjectURL: (u: string) => { freed.push(u); } }));
     blur = vi.fn(async () => new Blob(['soft']));
     TestBed.configureTestingModule({ providers: [{ provide: BLUR_PHOTO, useValue: blur }] });
@@ -60,5 +61,13 @@ describe('player cover glow', () => {
     await f.whenStable();
     expect(glow(f)).toBeUndefined();
     expect(f.nativeElement.querySelector('.art img').getAttribute('src')).toBe(cover('1'));
+  });
+
+  it('does not blur a cover over the owner\'s photo, where the glow is not shown', async () => {
+    saveBg({ ...BG_DEFAULT, photo: true });
+    const f = await mount(track('one'), { key: 'one', data: cover('1') } as ArtState);
+    await new Promise((r) => setTimeout(r, 30)); await f.whenStable();
+    expect(blur).not.toHaveBeenCalled();
+    expect(glow(f)).toBeUndefined();
   });
 });

@@ -1,5 +1,5 @@
-/** The photo blurred by `px`, and how much black it needs for readable text (accent.ts, dimFor). */
-export type BlurredPhoto = { blob: Blob; px: number; dim: number };
+/** The photo as it is drawn: blurred by `px`, darkened by `darken` percent and shaded for text (blur-photo.ts). Only a cache. */
+export type BlurredPhoto = { blob: Blob; px: number; darken: number };
 
 /** Where the custom background photo and its blurred copy live. IndexedDB on the phone; memory in tests. */
 export interface PhotoStore {
@@ -42,7 +42,7 @@ function committed(tx: IDBTransaction): Promise<void> {
 const asPhoto = (v: unknown) => (v instanceof Blob ? v : null);
 function asBlurred(v: unknown): BlurredPhoto | null {
   const c = v as Partial<BlurredPhoto> | null | undefined;
-  return c && c.blob instanceof Blob && Number.isFinite(c.px) && typeof c.dim === 'number' && c.dim >= 0 && c.dim <= 1 ? { blob: c.blob, px: c.px!, dim: c.dim } : null;
+  return c && c.blob instanceof Blob && c.blob.size > 0 && Number.isFinite(c.px) && Number.isFinite(c.darken) ? { blob: c.blob, px: c.px!, darken: c.darken! } : null;
 }
 
 /** Database `dashy`, store `bg`, keys `photo` (a Blob, as since the first version) and `photo-blurred`. */

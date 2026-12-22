@@ -8,7 +8,8 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "check:layout": "node e2e/layout-check.mjs",
-    "check:smooth": "node e2e/smoothness.mjs"
+    "check:smooth": "node e2e/smoothness.mjs",
+    "check:photo": "node e2e/photo-contrast.mjs"
   },
   "private": true,
   "packageManager": "npm@10.9.9",

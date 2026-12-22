@@ -4,11 +4,13 @@ describe('blurPhoto', () => {
   let drawn: { w: number; h: number }[];
   let out: { w: number; h: number; type?: string } | null;
   let closed: number;
+  let put: ArrayLike<number> | null;
   beforeEach(() => {
-    drawn = []; out = null; closed = 0;
+    drawn = []; out = null; closed = 0; put = null;
     vi.stubGlobal('screen', { width: 360, height: 780 });
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
-      return { fillStyle: '', imageSmoothingEnabled: true, imageSmoothingQuality: 'low', fillRect: () => {}, drawImage: () => { drawn.push({ w: this.width, h: this.height }); } } as unknown as CanvasRenderingContext2D;
+      return { fillStyle: '', imageSmoothingEnabled: true, imageSmoothingQuality: 'low', fillRect: () => {}, drawImage: () => { drawn.push({ w: this.width, h: this.height }); },
+        getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }), putImageData: (d: ImageData) => { put = d.data; } } as unknown as CanvasRenderingContext2D;
     } as never);
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, cb: BlobCallback, type?: string) {
       out = { w: this.width, h: this.height, type };
@@ -46,6 +48,23 @@ describe('blurPhoto', () => {
     bitmap(3, 2000); drawn = [];
     await blurPhoto(new Blob(['x']), 40);
     expect(drawn.every((d) => d.w >= 1 && d.h >= 1)).toBe(true);
+  });
+
+  it('with a darkening it keeps bright pixels dark enough for text; without one the colours stay', async () => {
+    bitmap(100, 100);
+    await blurPhoto(new Blob(['x']), 6);
+    expect(put).toBeNull();
+    await blurPhoto(new Blob(['x']), 6, 0);
+    expect(put![0]).toBeLessThanOrEqual(105);
+    expect(put![0]).toBeGreaterThan(95);
+  });
+
+  it('blur 0 keeps the photo sharp for the screen it is on', async () => {
+    vi.stubGlobal('devicePixelRatio', 3);
+    bitmap(1600, 1200);
+    await blurPhoto(new Blob(['x']), 0, 30);
+    expect(out).toMatchObject({ w: 1600, h: 1200 });
+    expect(drawn.length).toBe(1);
   });
 
   it('fails for a picture that cannot be read', async () => {

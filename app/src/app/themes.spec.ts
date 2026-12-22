@@ -51,7 +51,7 @@ describe('themes', () => {
     expect(st.getPropertyValue('--glass-strong')).toBe('rgba(92, 100, 126, .62)');
     expect(st.getPropertyValue('--glass-border')).toBe('rgba(255, 255, 255, .28)');
     expect(st.getPropertyValue('--glass-hi')).toBe('rgba(255, 255, 255, .45)');
-    expect(st.getPropertyValue('--dim')).toBe('#e4ecf5');
+    expect(st.getPropertyValue('--dim')).toBe('#f2f6fb');
     expect(st.getPropertyValue('--track')).toBe('rgba(255, 255, 255, .22)');
     expect(st.getPropertyValue('--tabbar')).toBe('rgba(24, 28, 44, .98)');
     expect(document.documentElement.classList.contains('photo')).toBe(true);

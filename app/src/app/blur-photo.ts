@@ -1,4 +1,5 @@
 import { InjectionToken } from '@angular/core';
+import { shadeForText } from './accent';
 import { fitWithin } from './cliputil';
 
 const FAILED = "Couldn't blur that picture.";
@@ -34,13 +35,14 @@ function draw(from: CanvasImageSource, w: number, h: number): HTMLCanvasElement 
 /**
  * A blurred copy (JPEG) of a picture that covers the screen: drawn small and scaled back up in steps, so it costs a few
  * milliseconds once instead of a live blur on every frame. `px` means what it means in CSS; never above the screen's size.
+ * With `darken` (0 to 100) the copy is also darkened and shaded so that light text can be read anywhere on it (accent.ts).
  */
-export async function blurPhoto(blob: Blob, px: number): Promise<Blob> {
+export async function blurPhoto(blob: Blob, px: number, darken?: number): Promise<Blob> {
   const pic = await decode(blob);
   try {
     if (!pic.width || !pic.height) throw new Error(FAILED);
     const sw = Math.min(screen.width, screen.height) || 360, sh = Math.max(screen.width, screen.height) || 780;
-    const full = fitWithin(pic.width, pic.height, sh);
+    const full = fitWithin(pic.width, pic.height, px > 0 ? sh : sh * (window.devicePixelRatio || 1)); // unblurred: every pixel the screen has
     const cover = Math.max(sw / full.w, sh / full.h); // how much the copy is enlarged to fill the screen
     // Each halving and doubling back spreads a dot by about half the small picture's pixel size.
     const steps = [full], most = Math.max(1, (px / cover) * 1.8);
@@ -50,7 +52,13 @@ export async function blurPhoto(blob: Blob, px: number): Promise<Blob> {
     let c = draw(pic.source, full.w, full.h);
     for (const s of steps.slice(1)) c = draw(c, s.w, s.h);
     for (const s of steps.slice(0, -1).reverse()) c = draw(c, s.w, s.h);
-    return await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error(FAILED))), 'image/jpeg', 0.9));
+    if (darken !== undefined) {
+      const g = c.getContext('2d')!, d = g.getImageData(0, 0, c.width, c.height);
+      shadeForText(d.data, darken);
+      g.putImageData(d, 0, 0);
+    }
+    // sharp edges: a stronger JPEG squeeze would add light specks beside them
+    return await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error(FAILED))), 'image/jpeg', px > 0 ? 0.9 : 0.97));
   } finally { pic.done(); }
 }
 

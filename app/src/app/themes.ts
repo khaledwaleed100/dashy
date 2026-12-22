@@ -57,9 +57,9 @@ export function applyTheme(id: ThemeId): void {
 }
 
 // Clear glass over a photo. The tint is a middle slate rather than white, so a card inside a card never gets too light for light text;
-// the photo itself is kept dark enough by dimFor (accent.ts).
+// the photo itself is shaded where it is bright (accent.ts, shadeForText).
 const PHOTO_GLASS: Record<string, string> = {
-  '--ink': '#000000', '--dim': '#e4ecf5', '--hot': '#ffdcba', '--alert': '#ffd6db',
+  '--ink': '#000000', '--dim': '#f2f6fb', '--hot': '#ffecdb', '--alert': '#ffe9ec',
   '--glass': 'rgba(84, 92, 116, .38)', '--glass-strong': 'rgba(92, 100, 126, .62)', '--glass-border': 'rgba(255, 255, 255, .28)', '--glass-hi': 'rgba(255, 255, 255, .45)',
   '--track': 'rgba(255, 255, 255, .22)', '--tabbar': 'rgba(24, 28, 44, .98)',
 };

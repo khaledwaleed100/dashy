@@ -65,7 +65,7 @@ describe('idbPhotoStore', () => {
   it('keeps the blurred copy beside the photo; a new photo or removing it drops the copy', async () => {
     const { factory, data } = fakeIdb({ fail: 'none' });
     const s = idbPhotoStore(factory);
-    const copy = { blob: new Blob(['b']), px: 24, dim: 0.4 };
+    const copy = { blob: new Blob(['b']), px: 24, darken: 30 };
     await s.put(new Blob(['one']));
     expect(await s.blurred()).toBeNull();
     await s.putBlurred(copy);
@@ -85,7 +85,7 @@ describe('idbPhotoStore', () => {
     expect(await s.get()).toBe(old);
     data.set('photo', 'junk');
     expect(await s.get()).toBeNull();
-    for (const bad of ['junk', null, {}, { blob: 'x', px: 24, dim: 0 }, { blob: old, px: '24', dim: 0 }, { blob: old, px: 24, dim: 7 }, { blob: old, px: 24, dim: NaN }]) {
+    for (const bad of ['junk', null, {}, { blob: 'x', px: 24, darken: 0 }, { blob: old, px: '24', darken: 0 }, { blob: old, px: 24, dim: 0.4 }, { blob: old, px: 24, darken: NaN }, { blob: new Blob([]), px: 24, darken: 0 }]) {
       data.set('photo-blurred', bad);
       expect(await s.blurred()).toBeNull();
     }

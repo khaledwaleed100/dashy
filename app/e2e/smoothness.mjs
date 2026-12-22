@@ -81,7 +81,7 @@ async function seedPhoto(page) {
     const db = await new Promise((res, rej) => { const o = indexedDB.open('dashy', 1); o.onupgradeneeded = () => o.result.createObjectStore('bg'); o.onsuccess = () => res(o.result); o.onerror = () => rej(o.error); });
     await new Promise((res, rej) => { const t = db.transaction('bg', 'readwrite'); t.objectStore('bg').put(blob, 'photo'); t.oncomplete = res; t.onabort = t.onerror = () => rej(t.error); });
     db.close();
-    localStorage.setItem('bg-v1', JSON.stringify({ photo: true, blur: 24, darken: 30, photoAccents: true }));
+    localStorage.setItem('bg-v1', JSON.stringify({ v: 2, photo: true, blur: 6, darken: 30, photoAccents: true }));
   });
 }
 

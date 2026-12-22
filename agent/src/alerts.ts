@@ -10,7 +10,7 @@ const SLEPT = 10 * 60_000; // a silence this long, by the wall clock, was a slee
 const LOW_TOLD = 60 * 60_000; // after a restart, an older "battery low" is said again
 const AGAIN = 10 * 60_000, OWN = 60_000, TEST_EVERY = 5_000;
 const FRESH = 2 * 60_000, TOP_WAIT = 6_000; // how old a program name or a temperature may be
-const KEEP = 20, MISSED = 10 * 60_000;
+const KEEP = 20, MISSED = 30 * 60_000; // a phone may only try again every 15 to 26 minutes
 const FORGET = 12 * 3_600_000; // a saved state this old silences nothing
 const RESAVE = 10 * 60_000; // saved again this often, so a long quiet run doesn't look old
 const RANGE = { hot: [70, 105], low: [5, 50], charged: [60, 100] } as const;
@@ -117,7 +117,8 @@ export function createAlerts(deps: AlertDeps) {
   const old: Record<string, unknown> = isObject(deps.state) && deps.state.v === 1 ? deps.state : {};
   if (Number.isSafeInteger(old.lastId) && (old.lastId as number) < 2 ** 52) id = Math.max(id, old.lastId as number);
   if (Array.isArray(old.kept)) {
-    for (const a of old.kept.filter(isAlert).slice(-KEEP)) kept.push({ a, seen: mono() - Math.max(0, now() - a.at) });
+    // "shutting down" from an earlier run is stale: here we are again
+    for (const a of old.kept.filter(isAlert).filter((a) => a.kind !== 'shutdown').slice(-KEEP)) kept.push({ a, seen: mono() - Math.max(0, now() - a.at) });
   }
   if (Number.isFinite(old.savedAt) && Math.abs(now() - (old.savedAt as number)) <= FORGET) {
     const was = readAlertSettings(old.settings), sent = isObject(old.sent) ? old.sent : {};
@@ -225,6 +226,7 @@ export function createAlerts(deps: AlertDeps) {
     if (!b || b.plugged === null) return; // unknown: neither fires nor re-arms
     const { percent, plugged } = b;
     const low = settings.low.limit, full = settings.charged.limit;
+    if (plugged) dropMissed('low'); // on the charger since: not worth telling a phone that comes back
     if (plugged || percent >= low + 5) lowArmed = true;
     if (settings.low.on && lowArmed && !plugged && percent <= low && claim('low')) {
       lowArmed = false;
@@ -245,16 +247,16 @@ export function createAlerts(deps: AlertDeps) {
     fired.cpu = fired.gpu = false;
     if (unsent) unsent.fired = { cpu: false, gpu: false };
   };
-  // After waking, "going to sleep" is old news.
-  const dropSleepAlerts = () => {
-    for (let i = kept.length - 1; i >= 0; i--) if (kept[i].a.kind === 'sleep') kept.splice(i, 1);
+  // Takes a kind that is old news off the missed list.
+  const dropMissed = (kind: AlertKind) => {
+    for (let i = kept.length - 1; i >= 0; i--) if (kept[i].a.kind === kind) kept.splice(i, 1);
   };
   // By the wall clock: the monotonic one need not count the time asleep. Looked at on every reading and
   // on resume, whichever comes first after waking, and also when Windows announced neither.
   let seenAt: number | undefined;
   const awake = () => {
     elapsed(); // looked at often, so that a clock set back hides little of the time passed
-    if (seenAt !== undefined && now() - seenAt > SLEPT) { endEpisode(); dropSleepAlerts(); }
+    if (seenAt !== undefined && now() - seenAt > SLEPT) { endEpisode(); dropMissed('sleep'); }
     seenAt = now();
   };
 
@@ -288,7 +290,7 @@ export function createAlerts(deps: AlertDeps) {
       if (k === 'resume') {
         awake();
         for (const p of PARTS) streak[p].since = null;
-        dropSleepAlerts();
+        dropMissed('sleep'); // after waking, "going to sleep" is old news
         persist();
         return;
       }

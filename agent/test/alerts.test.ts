@@ -329,7 +329,7 @@ test('resume takes the "going to sleep" alerts off the missed list, and only tho
   await h.pass(MIN);
   h.alerts.event('resume');
   assert.deepEqual(h.alerts.missed(0).map((a) => a.kind), ['test', 'shutdown']);
-  assert.deepEqual(h.restart(S).alerts.missed(0).map((a) => a.kind), ['test', 'shutdown'], 'also in the saved state');
+  assert.deepEqual(h.restart(S).alerts.missed(0).map((a) => a.kind), ['test'], 'also in the saved state');
 });
 
 test('a long sleep without a resume notice drops the stale "going to sleep" at the next reading', async () => {
@@ -363,7 +363,33 @@ test('test alert: always sent, once per 5 s at most', async () => {
   assert.deepEqual(h.sent.map((a) => [a.kind, a.title, a.text]), Array(2).fill(['test', 'Test alert', 'Alerts from BIGPC reach this phone.']));
 });
 
-test('missed: higher numbers from the last 10 minutes, at most 20; numbers rise across restarts', async () => {
+test('missed: "shutting down" is stale once the agent has started again, "battery low" once it was plugged in', async () => {
+  const h = rig();
+  await h.run(1, { bat: 15, plugged: false });
+  h.alerts.event('shutdown');
+  h.alerts.test();
+  assert.deepEqual(h.alerts.missed(0).map((a) => a.kind), ['low', 'shutdown', 'test']);
+  const next = h.restart(2 * MIN);
+  assert.deepEqual(next.alerts.missed(0).map((a) => a.kind), ['low', 'test']);
+  await next.run(1, { bat: 15, plugged: null }); // can't tell
+  await next.run(1, { bat: 15, plugged: false });
+  assert.deepEqual(next.alerts.missed(0).map((a) => a.kind), ['low', 'test']);
+  await next.run(1, { bat: 15, plugged: true });
+  await next.run(1, { bat: 15, plugged: false });
+  assert.deepEqual(next.alerts.missed(0).map((a) => a.kind), ['test']);
+  assert.deepEqual(next.restart(S).alerts.missed(0).map((a) => a.kind), ['test'], 'also in the saved state');
+});
+
+test('a phone back after 29 minutes still gets it; a repeat still waits only 10', async () => {
+  const h = rig();
+  h.alerts.event('sleep');
+  await h.pass(29 * MIN);
+  assert.equal(h.alerts.missed(0).length, 1);
+  h.alerts.event('sleep');
+  assert.equal(h.sent.length, 2);
+});
+
+test('missed: higher numbers from the last 30 minutes, at most 20; numbers rise across restarts', async () => {
   const h = rig();
   h.alerts.test();
   await h.pass(5 * MIN);
@@ -372,7 +398,7 @@ test('missed: higher numbers from the last 10 minutes, at most 20; numbers rise 
   assert.deepEqual(h.alerts.missed(0), [a, b]);
   assert.deepEqual(h.alerts.missed(a.id), [b]);
   assert.deepEqual(h.alerts.missed(b.id), []);
-  await h.pass(5 * MIN);
+  await h.pass(25 * MIN);
   assert.deepEqual(h.alerts.missed(0), [b]);
   await h.pass(5 * MIN);
   assert.deepEqual(h.alerts.missed(0), []);
@@ -536,8 +562,8 @@ test('restart: nothing is repeated, the last alert can still be collected, numbe
   await next.run(8, { cpuT: 95, bat: 13, plugged: false });
   assert.deepEqual(next.sent, []);
   const soon = h.restart(MIN);
-  assert.deepEqual(soon.alerts.missed(0), h.sent);
-  assert.deepEqual(soon.alerts.missed(ids[0]), h.sent.slice(1));
+  assert.deepEqual(soon.alerts.missed(0), h.sent.slice(0, 2)); // not "shutting down": it has started again
+  assert.deepEqual(soon.alerts.missed(ids[0]), h.sent.slice(1, 2));
   soon.alerts.event('shutdown'); // within 10 minutes of the last
   assert.deepEqual(soon.sent, []);
   const back = h.restart(-5.5 * HOUR); // the clock was corrected backwards
@@ -629,7 +655,7 @@ test('missed: a wall clock that jumps forward does not drop a fresh alert', asyn
   h.alerts.test();
   h.now = h.now + HOUR;
   assert.equal(h.alerts.missed(0).length, 1);
-  await h.pass(10 * MIN);
+  await h.pass(30 * MIN);
   assert.equal(h.alerts.missed(0).length, 0);
 });
 

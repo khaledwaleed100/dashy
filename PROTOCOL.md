@@ -175,7 +175,7 @@ Login: `{"type":"hello","token":"<token>","role":"watch","since":<id>,"device":"
 
 The laptop sends, in this order:
 1. `ready`.
-2. The missed alerts, oldest first (those still held: at most 20, from the last 10 minutes).
+2. The missed alerts, oldest first (those still held: at most 20, from the last 30 minutes). Ones gone stale are left out: `sleep` once the laptop has woken, `shutdown` once the agent has started again, `low` once the laptop has been plugged in.
 3. One `status`.
 4. Then live: each new `alert` once, and a `status` every 2 minutes.
 

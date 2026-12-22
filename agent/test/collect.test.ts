@@ -4,6 +4,8 @@ import { createCollector, type CollectorDeps } from '../src/collect.ts';
 
 const GPU = { name: 'RTX', load: 30, temp: 55, vramUsed: 1, vramTotal: 2, fan: null, power: null };
 
+const core = () => ({ times: { user: 1000, nice: 0, sys: 0, idle: 1000, irq: 0 } });
+
 function setup(over: Partial<Record<keyof CollectorDeps['si'], () => Promise<unknown>>> = {}, deps: Partial<CollectorDeps> = {}) {
   const calls: Record<string, number> = {};
   let t = 1_000_000;
@@ -22,19 +24,53 @@ function setup(over: Partial<Record<keyof CollectorDeps['si'], () => Promise<unk
     ...over,
   };
   for (const k of Object.keys(si)) si[k] = count(k, si[k]);
+  // os.cpus(): cumulative ms per core. run(busy, idle) moves every core on.
+  let cores = [core(), core()];
+  const run = (busy: number, idle: number) => { cores = cores.map((x) => ({ times: { ...x.times, user: x.times.user + busy, idle: x.times.idle + idle } })); };
+  const setCores = (n: number) => { cores = Array.from({ length: n }, core); };
   const c = createCollector({
     si: si as unknown as CollectorDeps['si'],
     readGpu: count('gpu', async () => GPU),
     readLhm: count('lhm', async () => ({ temp: 63, power: 20 })),
     now: () => t,
+    cpus: (() => cores) as unknown as CollectorDeps['cpus'],
     ...deps,
   });
-  return { c, calls, advance: (ms: number) => { t += ms; } };
+  return { c, calls, run, setCores, advance: (ms: number) => { t += ms; } };
 }
 
 test('light: a small reading, load and memory in percent', async () => {
-  const { c } = setup();
+  const { c, run } = setup();
+  run(5, 7); // 41.7 % since the collector was made
   assert.deepEqual(await c.light({ gpu: true }), { t: 1_000_000, cpu: 42, cpuTemp: 63, gpu: 30, gpuTemp: 55, ram: 25, battery: { percent: 72, plugged: true } });
+});
+
+test('light: CPU load over its own interval, whatever full() does in between', async () => {
+  const { c, calls, run } = setup();
+  const load = async () => (await c.light({ gpu: false })).cpu;
+  run(30, 70);
+  assert.equal(await load(), 30);
+  assert.equal(calls.currentLoad, undefined);
+  run(900, 100);
+  await c.full(); // uses si.currentLoad, leaves light's snapshot alone
+  run(100, 900);
+  assert.equal(await load(), 50);
+});
+
+test('light: no time passed or a changed core count keeps the last load, never NaN', async () => {
+  const { c, run, setCores } = setup();
+  const load = async () => (await c.light({ gpu: false })).cpu;
+  assert.equal(await load(), 0); // nothing measured yet
+  run(60, 40);
+  assert.equal(await load(), 60);
+  assert.equal(await load(), 60); // zero delta
+  setCores(4);
+  assert.equal(await load(), 60); // not comparable with two cores
+  run(20, 80);
+  assert.equal(await load(), 20);
+  setCores(0);
+  assert.equal(await load(), 20);
+  assert.equal(await load(), 20);
 });
 
 test('light: gpu false never reads the graphics card', async () => {
@@ -70,6 +106,10 @@ test('light: no battery on a desktop', async () => {
 
 test('topProgram: busiest program without .exe, never the idle process', async () => {
   assert.equal(await setup().c.topProgram(), 'Blender');
+  const p = (pid: number, name: string, cpu: number) => ({ pid, name, cpu, memRss: 1 });
+  const many = async () => ({ list: [p(1, 'Blender.exe', 30), p(2, 'chrome.exe', 20), p(3, 'Chrome.EXE', 15), p(4, 'CHROME', 1), p(0, 'System Idle Process', 90)] });
+  assert.equal(await setup({ processes: many }).c.topProgram(), 'chrome'); // 36 % together
+  assert.equal(await setup({ processes: async () => ({ list: [p(0, 'System Idle Process', 90)] }) }).c.topProgram(), null);
   assert.equal(await setup({ processes: async () => ({ list: [] }) }).c.topProgram(), null);
   assert.equal(await setup({ processes: async () => { throw new Error('nope'); } }).c.topProgram(), null);
 });
@@ -85,7 +125,6 @@ test("full: today's fields, plus battery.plugged", async () => {
     net: { rx: 15, tx: 1 },
     battery: { percent: 72, charging: false, plugged: true },
     procs: [
-      { name: 'System Idle Process', cpu: 80, mem: 0 },
       { name: 'Blender.EXE', cpu: 44.4, mem: 2048 },
       { name: 'low.exe', cpu: 1, mem: 1024 },
     ],

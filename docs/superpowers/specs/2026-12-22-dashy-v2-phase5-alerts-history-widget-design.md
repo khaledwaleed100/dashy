@@ -68,7 +68,7 @@ Settings live in `agent/config.json`, shared by every paired phone (call). Defau
 - No alert of the same kind within 10 minutes. The first reading after starting never fires "charging finished" (it was already full).
 - "Charging finished" has a limit because many laptops stop at 80% to protect the battery.
 - A sleep or shutdown the owner started from Dashy in the last 60 s is not announced (call).
-- The last 20 alerts are kept with a rising number. A phone reconnecting within 10 minutes gets those it missed, once.
+- The last 20 alerts are kept with a rising number. A phone reconnecting within 30 minutes gets those it missed, once (30, because a phone may retry only every 15 to 26 minutes after the laptop slept).
 - Wording: "Laptop is hot — Processor at 94 °C. Busiest: Blender." / "Laptop battery low — 18% left." / "Laptop charged — 100%." / "Laptop is going to sleep." / "Laptop is shutting down."
 
 ### Background connection

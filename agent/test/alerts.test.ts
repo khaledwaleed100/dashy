@@ -287,6 +287,60 @@ test('resume clears the hot streak', async () => {
   assert.equal(h.sent.length, 1);
 });
 
+test('a sleep over 10 minutes ends the heat episode: waking still hot alerts again after 30 s', async () => {
+  const h = rig();
+  await h.run(3, { cpuT: 95 });
+  h.alerts.event('sleep');
+  await h.pass(11 * MIN);
+  h.alerts.event('resume');
+  await h.run(2, { cpuT: 95 });
+  assert.deepEqual(h.kinds(), ['hot', 'sleep']);
+  await h.run(1, { cpuT: 95 });
+  assert.deepEqual(h.kinds(), ['hot', 'sleep', 'hot']);
+});
+
+test('a short sleep keeps the heat episode', async () => {
+  const h = rig();
+  await h.run(3, { cpuT: 95 });
+  await h.pass(9 * MIN);
+  h.alerts.event('resume');
+  await h.run(60, { cpuT: 95 }, 30 * S);
+  assert.deepEqual(h.kinds(), ['hot']);
+});
+
+test('the sleep is measured by the wall clock, whether or not resume is heard, or heard before the next reading', async () => {
+  for (const resume of ['none', 'before', 'after']) {
+    const h = rig();
+    await h.run(3, { cpuT: 95 });
+    h.now = h.now + HOUR; // asleep: the monotonic clock need not have moved
+    if (resume === 'before') h.alerts.event('resume');
+    await h.read({ cpuT: 95 });
+    if (resume === 'after') h.alerts.event('resume'); // which starts the 30 s again
+    await h.run(3, { cpuT: 95 });
+    assert.deepEqual(h.kinds(), ['hot', 'hot'], resume);
+  }
+});
+
+test('resume takes the "going to sleep" alerts off the missed list, and only those', async () => {
+  const h = rig();
+  h.alerts.test();
+  h.alerts.event('sleep');
+  h.alerts.event('shutdown');
+  await h.pass(MIN);
+  h.alerts.event('resume');
+  assert.deepEqual(h.alerts.missed(0).map((a) => a.kind), ['test', 'shutdown']);
+  assert.deepEqual(h.restart(S).alerts.missed(0).map((a) => a.kind), ['test', 'shutdown'], 'also in the saved state');
+});
+
+test('a long sleep without a resume notice drops the stale "going to sleep" at the next reading', async () => {
+  const h = rig();
+  await h.run(1);
+  h.alerts.event('sleep');
+  h.now = h.now + HOUR;
+  await h.read();
+  assert.deepEqual(h.alerts.missed(0), []);
+});
+
 test('a sleep or shutdown started from Dashy is not announced for 60 s', async () => {
   const h = rig();
   h.alerts.ownPowerAction();
@@ -456,14 +510,14 @@ test('episode: a steady hot processor and a swinging graphics card give one aler
 test('episode: it ends only when every readable part is 5 below; then each may alert again', async () => {
   const h = rig();
   await h.run(3, { cpuT: 95 });
-  await h.pass(10 * MIN);
+  await h.run(20, { cpuT: 95 }, 30 * S);
   await h.run(1, { cpuT: 85, gpuT: 86 });
   await h.run(3, { cpuT: 95 });
   assert.equal(h.sent.length, 1);
   await h.run(1, { cpuT: 85, gpuT: null }); // the card can't be read: it doesn't hold the episode open
   await h.run(3, { cpuT: 95 });
   assert.equal(h.sent.length, 2);
-  await h.pass(10 * MIN);
+  await h.run(20, { cpuT: 95 }, 30 * S);
   await h.run(1, { cpuT: null, gpuT: null }); // nothing readable ends nothing
   await h.run(3, { cpuT: 95 });
   assert.equal(h.sent.length, 2);
@@ -503,11 +557,22 @@ test('restart: a state over 12 h old does not silence a real alert', async () =>
 
 test('restart: a long quiet run keeps its state fresh', async () => {
   const h = rig();
-  await h.run(1, { bat: 15, plugged: false });
-  await h.run(13 * 60, { bat: 15, plugged: false }, MIN);
+  await h.run(3, { cpuT: 95 });
+  await h.run(13 * 60, { cpuT: 95 }, 30 * S);
+  await h.run(13 * 60, { cpuT: 95 }, MIN / 2);
   const next = h.restart(MIN);
-  await next.run(1, { bat: 15, plugged: false });
+  await next.run(3, { cpuT: 95 });
   assert.deepEqual(next.sent, []);
+});
+
+test('restart: a low battery already told counts for an hour only', async () => {
+  for (const [later, kinds] of [[59 * MIN, []], [HOUR, ['low']], [-MIN, ['low']]] as const) {
+    const h = rig();
+    await h.run(1, { bat: 15, plugged: false });
+    const next = h.restart(later - 0);
+    await next.run(3, { bat: 15, plugged: false });
+    assert.deepEqual(next.kinds(), kinds, String(later / MIN));
+  }
 });
 
 test('restart: what no longer holds at the first reading is forgotten', async () => {

@@ -36,6 +36,7 @@ test('random days with restarts and heat episodes match a plain reading of the r
     // the oracle's memory
     const sent: Record<string, number> = {}, fired = { cpu: false, gpu: false };
     let since: Record<'cpu' | 'gpu', number | null> = { cpu: null, gpu: null }, prev = 0;
+    let readAt: number | undefined; // by the wall clock; over 10 minutes of silence ends the heat episode
     let lowArmed = true, chargedArmed = true, chargedSeen = false, lowUnsure = false;
     let unsure = { cpu: false, gpu: false };
     const due = (kind: string) => sent[kind] === undefined || t - sent[kind] >= 10 * MIN;
@@ -49,7 +50,10 @@ test('random days with restarts and heat episodes match a plain reading of the r
       if (R() < 0.01) {
         engine = boot(); restarts++;
         since = { cpu: null, gpu: null };
-        chargedSeen = false; chargedArmed = true; lowUnsure = true; unsure = { cpu: true, gpu: true };
+        readAt = undefined;
+        chargedSeen = false; chargedArmed = true; lowUnsure = true;
+        if (sent.low === undefined || t - sent.low >= 60 * MIN || t < sent.low) lowArmed = true; // told over an hour ago: say it again
+        unsure = { cpu: true, gpu: true };
       }
       if (R() < 0.01) { t += pick([-1, 1]) * 20 * S; } // a small clock correction
       for (const part of ['cpu', 'gpu'] as const) if (R() < 0.15) temps[part] = pick([null, limit - 20, limit - 5, limit - 4, limit, limit + 3, limit + 6]);
@@ -58,6 +62,8 @@ test('random days with restarts and heat episodes match a plain reading of the r
       engine.reading({ t, cpu: 10, cpuTemp: temps.cpu, gpu: 0, gpuTemp: temps.gpu, ram: 1, battery: { percent: pct, plugged } }, 'Prog');
 
       // heat
+      if (readAt !== undefined && t - readAt > 10 * MIN) { fired.cpu = false; fired.gpu = false; }
+      readAt = t;
       const ready: ('cpu' | 'gpu')[] = [];
       for (const part of ['cpu', 'gpu'] as const) {
         const v = temps[part];

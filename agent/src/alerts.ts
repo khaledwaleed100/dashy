@@ -6,6 +6,8 @@ export type { Alert, AlertKind, AlertSettings };
 
 const HOT_FOR = 30_000, JITTER = 1_000; // timers drift: a reading 29.99 s after the first still counts
 const GAP = 45_000, GAP_SAVING = 90_000; // a longer silence is not "hot all along"
+const SLEPT = 10 * 60_000; // a silence this long, by the wall clock, was a sleep
+const LOW_TOLD = 60 * 60_000; // after a restart, an older "battery low" is said again
 const AGAIN = 10 * 60_000, OWN = 60_000, TEST_EVERY = 5_000;
 const FRESH = 2 * 60_000, TOP_WAIT = 6_000; // how old a program name or a temperature may be
 const KEEP = 20, MISSED = 10 * 60_000;
@@ -111,7 +113,7 @@ export function createAlerts(deps: AlertDeps) {
       if (JSON.stringify(was[kind]) !== JSON.stringify(settings[kind])) continue; // changed meanwhile: start afresh
       for (const k of SENT[kind]) if (Number.isFinite(sent[k])) sentAt[k] = sent[k] as number;
       if (kind === 'hot' && isObject(old.fired)) for (const p of PARTS) unconfirmed[p] = fired[p] = old.fired[p] === true;
-      if (kind === 'low' && old.lowArmed === false) { lowArmed = false; lowUnconfirmed = true; }
+      if (kind === 'low' && old.lowArmed === false && within(sentAt.low, LOW_TOLD)) { lowArmed = false; lowUnconfirmed = true; }
     }
   }
 
@@ -186,10 +188,7 @@ export function createAlerts(deps: AlertDeps) {
       s.last = r.t;
       if (!fired[part] && r.t - s.since >= HOT_FOR - JITTER) ready.push({ part, temp });
     }
-    if (readable.length && readable.every((t) => t <= limit - 5)) {
-      fired.cpu = fired.gpu = false;
-      if (unsent) unsent.fired = { cpu: false, gpu: false };
-    }
+    if (readable.length && readable.every((t) => t <= limit - 5)) endEpisode();
     if (!settings.hot.on || !ready.length) return;
     const before = { fired: { ...fired }, at: sentAt.hot };
     if (!claim('hot')) return;
@@ -227,6 +226,23 @@ export function createAlerts(deps: AlertDeps) {
     }
   };
 
+  // Heat starts over: the next hot spell is a new episode.
+  const endEpisode = () => {
+    fired.cpu = fired.gpu = false;
+    if (unsent) unsent.fired = { cpu: false, gpu: false };
+  };
+  // After waking, "going to sleep" is old news.
+  const dropSleepAlerts = () => {
+    for (let i = kept.length - 1; i >= 0; i--) if (kept[i].a.kind === 'sleep') kept.splice(i, 1);
+  };
+  // By the wall clock: the monotonic one need not count the time asleep. Looked at on every reading and
+  // on resume, whichever comes first after waking, and also when Windows announced neither.
+  let seenAt: number | undefined;
+  const awake = () => {
+    if (seenAt !== undefined && now() - seenAt > SLEPT) { endEpisode(); dropSleepAlerts(); }
+    seenAt = now();
+  };
+
   // Forget what has happened for one setting, as if just started.
   const startOver = (kind: (typeof KINDS)[number]) => {
     if (kind === 'power') {
@@ -245,6 +261,7 @@ export function createAlerts(deps: AlertDeps) {
 
   return {
     reading(r: Reading, program: string | null): void {
+      awake();
       if (program) top = { name: program, at: now() };
       heat(r);
       power(r.battery);
@@ -253,9 +270,13 @@ export function createAlerts(deps: AlertDeps) {
 
     event(k: 'sleep' | 'shutdown' | 'resume'): void {
       if (k === 'resume') {
+        awake();
         for (const p of PARTS) streak[p].since = null;
+        dropSleepAlerts();
+        persist();
         return;
       }
+      if (k === 'sleep') seenAt = now();
       if (!settings.power.on || within(ownAction?.at, OWN) || !claim(k)) return;
       emit(k, k === 'sleep' ? 'Laptop is going to sleep.' : 'Laptop is shutting down.', '');
     },

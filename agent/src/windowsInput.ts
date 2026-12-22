@@ -13,9 +13,18 @@ const COALESCE_MS = 16;
 // - Every promise returned settles: the worker's own 5 s limit rejects a helper that never answers. Typing is never
 //   retried after a failure (it could be typed twice). Known limit: an abandoned operation may still be performed
 //   late by a slow helper.
-export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owesRelease?: boolean } & Timers): InputSink & { close(): void } {
+export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owesRelease?: boolean; firstCallMs?: number } & Timers): InputSink & { close(): void } {
   const { spawn, idleMs = 120_000, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>) } = o;
   let w: Worker | null = null, started = false, gate: Promise<void> | null = null;
+  // A helper that has answered nothing yet may still be starting (PowerShell compiling its C# can take well over the worker's 5 s):
+  // its first call gets a longer limit so a slow start is waited for instead of killed and restarted from zero.
+  let answered = false;
+  const firstCallMs = o.firstCallMs ?? 20_000;
+  const limitFor = (): number | undefined => (answered ? undefined : firstCallMs);
+  const callOn = (c: Worker, op: string, extra?: Record<string, unknown>): Promise<void> => c.call(op, undefined, extra, limitFor()).then(() => { if (w === c) answered = true; });
+  // Waits until no release is running; a release that starts meanwhile is waited for too (overlapping releases).
+  // No await between the loop's last check and what the caller does next, so a release started by someone else a moment later cannot slip in between.
+  const settled = async (): Promise<void> => { while (gate) await gate; };
   // owesRelease: a helper that was started died, so something it pressed may still be down. Cleared ONLY when a release succeeds;
   // until then nothing is written to a helper that has not first been released.
   // `o.owesRelease`: the agent itself may be a restart, and a killed predecessor's helper can have left a button or modifier down; the
@@ -38,7 +47,7 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owes
   // killed: the next call starts a fresh one, which is released first.
   const doRelease = (c: Worker): Promise<void> => {
     owesRelease = true;
-    return c.call('release').then(() => { owesRelease = false; }, (e) => {
+    return callOn(c, 'release').then(() => { owesRelease = false; }, (e) => {
       if (c.alive()) { if (w === c) { w = null; started = false; } c.close(); }
       throw e;
     });
@@ -55,7 +64,7 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owes
     if (idleT !== null) clearTimer(idleT);
     idleT = setTimer(idle, idleMs);
     noteDeath();
-    if (!w) { w = spawn(); started = false; }
+    if (!w) { w = spawn(); started = false; answered = false; }
     if (owesRelease && !gate) release(w).catch(() => {});
     return w;
   };
@@ -64,7 +73,7 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owes
   const write = (op: string, extra: Record<string, unknown>) => {
     const c = touch();
     const send = () => { c.fire(op, extra); started = true; };
-    if (gate) gate.then(() => { if (usable(c)) send(); }); else send();
+    if (gate) void (async () => { while (gate) await gate; if (usable(c)) send(); })(); else send();
   };
   const flush = () => {
     if (flushT !== null) { clearTimer(flushT); flushT = null; }
@@ -77,10 +86,10 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owes
   const call = async (op: string, extra: Record<string, unknown>): Promise<void> => {
     flush();
     const c = touch();
-    if (gate) await gate;
+    while (gate) await gate;
     if (!usable(c)) throw new Error(RESTARTING); // never typed into a helper that has not been released, never retried
     started = true;
-    await c.call(op, undefined, extra);
+    await callOn(c, op, extra);
   };
 
   return {
@@ -104,10 +113,12 @@ export function windowsInputSink(o: { spawn: () => Worker; idleMs?: number; owes
       mx = my = sx = sy = 0; // movement that was never written is dropped
       noteDeath();
       if (!w && !anyHeld() && !owesRelease) return; // no helper, nothing held, nothing owed
+      const had = gate !== null;
       const c = touch();
+      const mine = !had && gate !== null; // this call's own touch() started the release: one is enough
       held.left = held.right = false; // before waiting: a button pressed while the gate is open is held again and must stay noted
-      if (gate) await gate;
-      if (w !== c) return; // closed (or replaced) while waiting: never start another helper for it
+      await settled();
+      if (w !== c || (mine && !owesRelease)) return; // closed or replaced while waiting, or the release it started has already succeeded
       await release(c);
     },
   };

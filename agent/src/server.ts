@@ -3,6 +3,7 @@ import { fakeStats } from './fakeStats.ts';
 import { createClipboardHub, memoryClipFiles, noClipboard, type ClipboardHub, type ClipFiles, type ClipSource } from './clipboard.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
 import type { InputHub } from './input.ts';
+import { createLiveness } from './liveness.ts';
 import { createLyricsFetcher } from './lyrics.ts';
 import { createMediaHub, noMedia, type MediaSource } from './mediaHub.ts';
 import { parseClientMsg, type Cmd, type CmdArgs, type Lyrics, type NowPlaying, type ServerMsg, type Stats } from './protocol.ts';
@@ -22,7 +23,8 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
   return new Promise((resolve, reject) => {
     const wss = new WebSocketServer({ port: o.port, maxPayload: MAX_AUTHED_MESSAGE });
     const authed = new Set<WebSocket>();
-    const heard = new Map<WebSocket, number>(); // last time each signed-in socket answered a ping or sent anything
+    const live = createLiveness(deadMs); // answered a ping, sent something, or bytes are still arriving
+    const bytesOf = (ws: WebSocket): number => (ws as unknown as { _socket?: { bytesRead?: number } })._socket?.bytesRead ?? 0;
     const held = new Map<WebSocket, Set<string>>(); // mouse buttons each signed-in socket pressed and has not let go
     const releaseInput = () => { held.clear(); Promise.resolve().then(() => o.input!.release()).catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] input release failed: ${(e as Error).message}`)); };
     const send = (ws: WebSocket, m: ServerMsg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
@@ -60,9 +62,8 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     }, intervalMs);
 
     const beat = setInterval(() => {
-      const t = Date.now();
       for (const ws of authed) {
-        if (t - (heard.get(ws) ?? t) > deadMs) { ws.terminate(); continue; } // its 'close' releases whatever it held
+        if (!live.alive(ws, bytesOf(ws))) { ws.terminate(); continue; } // its 'close' releases whatever it held
         try { ws.ping(); } catch { /* socket already going away */ }
       }
     }, pingMs);
@@ -75,16 +76,16 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
       ws.on('close', () => {
         clearTimeout(timer);
         const was = authed.delete(ws);
-        heard.delete(ws);
+        live.remove(ws);
         const mine = held.get(ws); held.delete(ws);
         // the last phone left, or this one still held a button (its phone may already be reconnected on a new socket): nothing may stay held down
         if (was && o.input && (authed.size === 0 || (mine && mine.size > 0))) releaseInput();
       });
-      ws.on('pong', () => { if (authed.has(ws)) heard.set(ws, Date.now()); });
+      ws.on('pong', () => { if (authed.has(ws)) live.heard(ws); });
       ws.on('message', async (data, isBinary) => {
         const msg = isBinary ? null : parseClientMsg(data.toString(), authed.has(ws) ? MAX_AUTHED_MESSAGE : 4096);
         if (authed.has(ws)) {
-          heard.set(ws, Date.now());
+          live.heard(ws);
           if (msg?.type === 'in') {
             if (data.toString().length > 4096) return;
             if (msg.k === 'btn') { let h = held.get(ws); if (!h) held.set(ws, h = new Set()); if (msg.down) h.add(msg.b); else h.delete(msg.b); }
@@ -108,7 +109,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         if (msg?.type !== 'hello' || msg.token !== token) return ws.close(1008, 'unauthorized');
         clearTimeout(timer);
         authed.add(ws);
-        heard.set(ws, Date.now());
+        live.add(ws, bytesOf(ws));
         send(ws, { type: 'ready', ...(o.info ? { name: o.info.name, version: o.info.version } : {}) });
         hub.snapshot().forEach((m) => send(ws, m)); // late joiners get the current song at once
         send(ws, clip.snapshot());

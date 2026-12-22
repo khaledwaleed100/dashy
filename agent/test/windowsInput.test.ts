@@ -144,9 +144,9 @@ test('a key during the restart waits for the release', async () => {
 
 // ---- real processes through the fixture ----
 const fixture = 'test/fixtures/input-worker.mjs';
-function real(timeoutMs = 400, idleMs?: number, clock?: ReturnType<typeof fakeClock>) {
+function real(timeoutMs = 400, idleMs?: number, clock?: ReturnType<typeof fakeClock>, extra: { firstCallMs?: number; owesRelease?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'dashy-in-')), file = join(dir, 'log.jsonl');
-  const sink = windowsInputSink({ spawn: () => createWorker(process.execPath, [fixture, file], { timeoutMs }), idleMs, ...(clock ?? {}) });
+  const sink = windowsInputSink({ spawn: () => createWorker(process.execPath, [fixture, file], { timeoutMs }), idleMs, firstCallMs: timeoutMs, ...extra, ...(clock ?? {}) });
   const lines = () => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { pid: number; msg: Record<string, unknown> }) : []);
   return { sink, lines, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
@@ -220,7 +220,7 @@ test('(b) a helper that dies mid-chord and then sits idle: the next helper still
   f.log.length = 0;
   await s.releaseAll();
   assert.equal(f.count(), 2);
-  assert.deepEqual(f.log.map((l) => l[2]), ['release', 'release']);
+  assert.deepEqual(f.log.map((l) => l[2]), ['release'], 'the release that starts the new helper is the one releaseAll needs: no second one');
   // and without releaseAll: the first write to the next helper is the release
   const g = fakeWorkers(), c2 = fakeClock();
   const s2 = windowsInputSink({ spawn: g.spawn, idleMs: 1000, ...c2 });
@@ -302,4 +302,73 @@ test('M3: close() during a gated releaseAll does not start another helper or wri
   open(); await p; await flushPromises();
   assert.equal(f.count(), 1);
   assert.deepEqual(f.log, [], 'nothing written after close');
+});
+
+// ---- N1: a slow first start must not lose input ----
+function slowFirst() {
+  const f = fakeWorkers(), c = fakeClock();
+  let open!: () => void;
+  const hold = new Promise<void>((r) => { open = r; });
+  const spawn = () => { const w = f.spawn(); const call = w.call; w.call = async (op, l, e, t) => { if (op === 'release' && !slowFirst.done) { slowFirst.done = true; await hold; } return call(op, l, e, t); }; return w; };
+  return { f, c, spawn, open };
+}
+slowFirst.done = false;
+
+test('N1: a slow startup release: a key and a button-down pressed meanwhile are both delivered, in order, after exactly one release', async () => {
+  slowFirst.done = false;
+  const { f, c, spawn, open } = slowFirst();
+  const s = windowsInputSink({ spawn, owesRelease: true, ...c });
+  const rel = s.releaseAll(); // what opening the Touchpad page sends
+  const key = s.key('a', []);
+  s.button('left', true);
+  await flushPromises();
+  assert.deepEqual(f.log.map((l) => l[2]), [], 'nothing written to the helper before it answered the release');
+  open();
+  await rel; await key; await flushPromises();
+  assert.deepEqual(f.log.map((l) => l[2]), ['release', 'key', 'btn']);
+  assert.equal(f.log.filter((l) => l[2] === 'release').length, 1);
+});
+
+test('N1: two overlapping releaseAll calls (leaving Touchpad for Remote) with input in between: the input is delivered', async () => {
+  slowFirst.done = false;
+  const { f, c, spawn, open } = slowFirst();
+  const s = windowsInputSink({ spawn, owesRelease: true, ...c });
+  const r1 = s.releaseAll();
+  const r2 = s.releaseAll();
+  const key = s.key('b', []);
+  s.button('right', true);
+  open();
+  await Promise.all([r1, r2, key]); await flushPromises();
+  const ops = f.log.map((l) => l[2]);
+  assert.ok(ops.includes('key') && ops.includes('btn'), `delivered: ${ops}`);
+  assert.ok(ops.indexOf('key') > ops.lastIndexOf('release') || ops.filter((o) => o === 'release').length >= 1);
+  assert.deepEqual(ops.filter((o) => o !== 'release'), ['key', 'btn']);
+});
+
+test('N1: a release that overlaps one already running (not started by this call) still lets waiting writes through', async () => {
+  const f = fakeWorkers(), c = fakeClock();
+  const s = windowsInputSink({ spawn: f.spawn, ...c });
+  await s.key('a', []); f.log.length = 0;
+  let open!: () => void; f.made[0].hold = new Promise<void>((r) => { open = r; });
+  const r1 = s.releaseAll();
+  const key = s.key('c', []);
+  const r2 = s.releaseAll();
+  open();
+  await Promise.all([r1, r2, key]);
+  assert.deepEqual(f.log.map((l) => l[2]).filter((o) => o !== 'release'), ['key']);
+});
+
+// ---- N2: a helper that needs longer than the worker limit to start ----
+test('N2: a helper that needs 6 s to become ready is started once and waited for; the key presses then work', async () => {
+  process.env.DASHY_FIXTURE_START_MS = '6000';
+  try {
+    const r = real(2000, undefined, undefined, { firstCallMs: 15000, owesRelease: true });
+    await r.sink.key('a', []);
+    await r.sink.key('b', []);
+    await r.sink.text('c');
+    const l = r.lines();
+    assert.equal(l.filter((x) => x.msg.op === 'start').length, 1, 'one helper');
+    assert.deepEqual(l.filter((x) => x.msg.op !== 'start').map((x) => x.msg.op), ['release', 'key', 'key', 'text']);
+    r.sink.close(); r.done();
+  } finally { delete process.env.DASHY_FIXTURE_START_MS; }
 });

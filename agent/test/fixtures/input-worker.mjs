@@ -3,6 +3,12 @@
 import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 const file = process.argv[2];
+// DASHY_FIXTURE_START_MS: a helper that is slow to become ready (the real one compiles C#); it logs one {op:'start'} line when it begins.
+const startMs = Number(process.env.DASHY_FIXTURE_START_MS || 0);
+if (startMs) {
+  appendFileSync(file, JSON.stringify({ pid: process.pid, msg: { op: 'start' } }) + '\n');
+  await new Promise((r) => setTimeout(r, startMs));
+}
 for await (const line of createInterface({ input: process.stdin })) {
   appendFileSync(file, JSON.stringify({ pid: process.pid, msg: JSON.parse(line) }) + '\n');
   const r = JSON.parse(line);

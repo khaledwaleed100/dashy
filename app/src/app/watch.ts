@@ -8,6 +8,8 @@ import { parsePairing } from './pairing';
 const STATES = ['off', 'connecting', 'watching', 'unreachable', 'old-laptop', 'refused', 'stopped'] as const;
 export type WatchState = (typeof STATES)[number];
 const CANT_STOP = "Couldn't turn alerts off. Free some space on your phone and try again.";
+const NOT_ALLOWED = "Alerts stay off: Dashy isn't allowed to show notifications. Allow them, then turn this on again.";
+const WANTED = 'alerts-wanted'; // alerts were on when a refused code ended the pairing: the next scan turns them on again
 const SETTLE_LOOKS = 10; // one a second after a start, while the service comes up
 export type WatchStatus = { running: boolean; state: WatchState; notifications: boolean; batteryUnrestricted: boolean };
 /** The native plugin (WatchPlugin.java). */
@@ -62,7 +64,7 @@ export class Watch {
     return this.queue(async (p) => {
       try {
         const s = this.take(await p.status());
-        if (s.notifications) this._problem.set('');
+        if (s.notifications && this._problem() === NOT_ALLOWED) this._problem.set('');
       } catch { /* quiet: keep what is shown */ }
     });
   }
@@ -71,16 +73,19 @@ export class Watch {
     return this.change(async (p) => {
       const s = this.take(await p.askNotifications());
       if (!s.notifications) {
-        this._problem.set("Alerts stay off: Dashy isn't allowed to show notifications. Allow them, then turn this on again.");
+        this._problem.set(NOT_ALLOWED);
         return;
       }
       await this.startWithPairing(p);
     });
   }
 
-  disable(): Promise<void> {
+  /** keepWanted: the pairing is ending by itself (refused code), so remember whether alerts were on. */
+  disable(keepWanted = false): Promise<void> {
     this.quiet();
     return this.change(async (p) => {
+      if (!keepWanted) localStorage.removeItem(WANTED);
+      else if (this.take(await p.status()).state !== 'off') localStorage.setItem(WANTED, '1');
       try { await p.stop(); } catch { throw new Error(CANT_STOP); }
       this.take(await p.status());
     });
@@ -90,7 +95,9 @@ export class Watch {
   repaired(): Promise<void> {
     return this.change(async (p) => {
       const s = this.take(await p.status());
-      if (s.state !== 'off') await this.startWithPairing(p);
+      const wanted = localStorage.getItem(WANTED) !== null;
+      localStorage.removeItem(WANTED);
+      if (s.state !== 'off' || wanted) await this.startWithPairing(p);
     });
   }
 

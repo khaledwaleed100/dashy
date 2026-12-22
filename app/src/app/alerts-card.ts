@@ -74,7 +74,7 @@ const ROWS: Row[] = [
           }
           @if (watch.on() && watch.status()?.state !== 'stopped') {
             <button class="btn ghost rip" (click)="test()">Test alert</button>
-            <p class="hint" role="status">{{ sent() ? 'Sent. It should appear in a few seconds.' : '' }}</p>
+            <p class="hint" role="status">{{ tested() }}</p>
           }
         } @else if (old()) {
           @if (!watch.status()) { <p class="warn">Update Dashy on your laptop to use alerts.</p> }
@@ -90,7 +90,7 @@ const ROWS: Row[] = [
     :host { display: block; }
     .hint, .warn { margin: 0; }
     .warn { font-size: 14px; color: var(--text); border-left: 3px solid var(--hot); padding-left: var(--s3); }
-    .warns { display: grid; gap: var(--s2); &:empty { display: none; } }
+    .warns { display: grid; gap: var(--s2); &:empty { margin-top: calc(var(--s2) * -1); } } /* stays rendered, or it isn't announced */
     .sub { margin-top: var(--s3); }
     .kind { display: grid; border-top: 1px solid var(--line); padding-top: var(--s1); }
     .slider { gap: 0; }`,
@@ -102,7 +102,7 @@ export class AlertsCard {
   protected readonly rows = ROWS;
   protected readonly laptop = signal<Laptop | null>(null);
   protected readonly failed = signal(false);
-  protected readonly sent = signal(false);
+  protected readonly tested = signal(''); // what became of the test alert
   private readonly dragged = signal<Partial<Record<Limited, number>>>({});
   protected readonly old = computed(() => this.conn.state() === 'online' && !!this.conn.features() && !this.conn.features()!.includes('alerts'));
   private readonly ready = computed(() => this.conn.state() === 'online' && !!this.conn.features()?.includes('alerts'));
@@ -110,7 +110,7 @@ export class AlertsCard {
   private generation = 0; // a reply for an earlier laptop or connection is dropped
   private lastSet = 0;
   private recheck: ReturnType<typeof setTimeout> | null = null;
-  private rechecks = 0;
+  private connectingSince: number | null = null;
 
   constructor() {
     if (this.watch.supported) {
@@ -122,23 +122,25 @@ export class AlertsCard {
           this.generation++;
           this.laptop.set(null);
           this.failed.set(false);
-          this.sent.set(false);
+          this.tested.set('');
           this.dragged.set({});
           void this.read();
         });
       });
-      // the service needs a moment after starting: look again a few times
+      // the service may take two minutes to give up on 'connecting': keep looking for three
       effect(() => {
         const s = this.watch.status();
-        this.watch.settling();
+        const settling = this.watch.settling();
         untracked(() => {
           this.clearRecheck();
-          if (s?.state !== 'connecting' || this.watch.settling()) this.rechecks = 0;
-          else if (this.rechecks++ < 20) this.recheck = setTimeout(() => void this.watch.refresh(), 3000);
+          if (s?.state !== 'connecting' || settling) this.connectingSince = null;
+          else if (Date.now() - (this.connectingSince ??= Date.now()) < 180_000) this.recheck = setTimeout(() => void this.watch.refresh(), 3000);
         });
       });
-      const stop = onResume(() => { this.rechecks = 0; void this.watch.refresh(); void this.read(); });
-      inject(DestroyRef).onDestroy(() => { stop(); this.clearRecheck(); this.watch.quiet(); this.rechecks = Infinity; });
+      const stop = onResume(() => { this.connectingSince = null; void this.watch.refresh(); void this.read(); });
+      // "Off" in the notification shade doesn't take the app from the front
+      const look = setInterval(() => { if (this.watch.on() && document.visibilityState === 'visible') void this.watch.refresh(); }, 10_000);
+      inject(DestroyRef).onDestroy(() => { stop(); clearInterval(look); this.clearRecheck(); this.watch.quiet(); });
     }
   }
 
@@ -159,7 +161,7 @@ export class AlertsCard {
   }
 
   protected toggle(): Promise<void> {
-    this.sent.set(false);
+    this.tested.set('');
     return this.watch.on() ? this.watch.disable() : this.watch.enable();
   }
 
@@ -202,13 +204,22 @@ export class AlertsCard {
 
   protected async test(): Promise<void> {
     const mine = this.generation;
-    this.sent.set(false);
+    this.tested.set('');
     try {
       await this.conn.send('alerts.test');
-      if (mine === this.generation) this.sent.set(true);
+      await this.watch.refresh();
+      if (mine === this.generation) this.tested.set(this.arrival());
     } catch (e) {
       if (mine === this.generation) this.session.say((e as Error).message, true);
     }
+  }
+
+  private arrival(): string {
+    const s = this.watch.status();
+    if (s?.state === 'unreachable') return "It can't arrive: this phone can't reach the laptop.";
+    if (s?.state === 'old-laptop') return "It can't arrive: update Dashy on your laptop.";
+    if (s?.state !== 'watching') return "It can't arrive yet: this phone is still connecting to your laptop.";
+    return s.notifications ? 'Sent. It should appear in a few seconds.' : "It can't show: notifications are blocked.";
   }
 
   protected watched(l: Laptop): string {

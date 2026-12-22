@@ -144,6 +144,84 @@ describe('Watch', () => {
     expect(plugin.start).toHaveBeenCalledWith({ ...PAIR, name: '' });
   });
 
+  const refusedByApp = async () => {
+    const conn = TestBed.inject(CONNECTION) as unknown as ReturnType<typeof fakeConn>;
+    session();
+    TestBed.tick();
+    conn.badCode.set(true);
+    TestBed.tick();
+    await settle();
+  };
+
+  it('a refused code noticed by the app: the service stops, and scanning again turns alerts back on', async () => {
+    pair();
+    plugin.set({ state: 'refused' });
+    await refusedByApp();
+    expect(plugin.stop).toHaveBeenCalled();
+    expect(localStorage.getItem('alerts-wanted')).toBe('1');
+    session().pairWith({ url: 'ws://10.0.0.9:8787', token: 'new-code' });
+    await settle();
+    expect(plugin.start).toHaveBeenCalledWith({ url: 'ws://10.0.0.9:8787', token: 'new-code', name: '' });
+    expect(localStorage.getItem('alerts-wanted')).toBeNull();
+  });
+
+  it('a refused code after Off in the notification leaves alerts off', async () => {
+    pair();
+    plugin.set({ state: 'off' });
+    await refusedByApp();
+    session().pairWith(PAIR);
+    await settle();
+    expect(plugin.start).not.toHaveBeenCalled();
+  });
+
+  it('a manual unpair forgets that alerts were wanted', async () => {
+    localStorage.setItem('alerts-wanted', '1');
+    session().unpair();
+    await settle();
+    session().pairWith(PAIR);
+    await settle();
+    expect(plugin.start).not.toHaveBeenCalled();
+  });
+
+  it('a start error survives looking again', async () => {
+    pair();
+    plugin.start.mockRejectedValueOnce(new Error("Android didn't let alerts start."));
+    const a = watch().enable(), b = watch().refresh();
+    await a;
+    await b;
+    expect(watch().problem()).toBe("Android didn't let alerts start.");
+  });
+
+  it('the refused-permission line goes once notifications are allowed', async () => {
+    plugin.set({ notifications: false });
+    await watch().enable();
+    plugin.set({ notifications: true });
+    await watch().refresh();
+    expect(watch().problem()).toBe('');
+  });
+
+  it('says so when a re-pair could not restart alerts', async () => {
+    plugin.set({ state: 'watching' });
+    plugin.start.mockRejectedValueOnce(new Error("Android didn't let alerts start."));
+    session().pairWith(PAIR);
+    await settle();
+    expect(session().notice()?.text).toBe("Android didn't let alerts start.");
+  });
+
+  it('a permission answer that comes after unpairing starts nothing', async () => {
+    pair();
+    let answer!: (s: WatchStatus) => void;
+    plugin.askNotifications.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    const enabling = watch().enable();
+    await settle();
+    session().unpair();
+    answer({ running: false, state: 'off', notifications: true, batteryUnrestricted: true });
+    await enabling;
+    await settle();
+    expect(plugin.start).not.toHaveBeenCalled();
+    expect(watch().on()).toBe(false);
+  });
+
   it('pairing while alerts are off starts nothing', async () => {
     session().pairWith(PAIR);
     await settle();

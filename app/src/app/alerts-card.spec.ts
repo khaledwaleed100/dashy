@@ -283,6 +283,80 @@ describe('Alerts card', () => {
     });
   }
 
+  it('keeps looking for two and a half minutes while connecting', async () => {
+    plugin.set({ state: 'connecting' });
+    await render();
+    for (let i = 0; i < 50; i++) { await vi.advanceTimersByTimeAsync(3000); f.detectChanges(); }
+    plugin.set({ state: 'unreachable' });
+    for (let i = 0; i < 2; i++) { await vi.advanceTimersByTimeAsync(3000); f.detectChanges(); }
+    expect(text()).toContain("can't reach the laptop");
+  });
+
+  it('notices Off from the notification while Settings stays open', async () => {
+    plugin.set({ state: 'watching' });
+    await render();
+    plugin.set({ state: 'off' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    f.detectChanges();
+    expect(checked('Alerts on this phone')).toBe('false');
+    plugin.status.mockClear();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(plugin.status).not.toHaveBeenCalled(); // off: nothing to watch for
+  });
+
+  const testLines: [string, Parameters<ReturnType<typeof fakePlugin>['set']>[0], string][] = [
+    ['connecting', { state: 'connecting' }, "It can't arrive yet: this phone is still connecting to your laptop."],
+    ['unreachable', { state: 'unreachable' }, "It can't arrive: this phone can't reach the laptop."],
+    ['old laptop', { state: 'old-laptop' }, "It can't arrive: update Dashy on your laptop."],
+    ['blocked', { state: 'watching', notifications: false }, "It can't show: notifications are blocked."],
+  ];
+  for (const [name, status, line] of testLines) {
+    it(`after a test alert says why it can't arrive: ${name}`, async () => {
+      plugin.set(status);
+      await render();
+      await tap('Test alert');
+      expect(text()).toContain(line);
+      expect(text()).not.toContain('Sent. It should appear');
+    });
+  }
+
+  it('keeps the live region rendered while it is empty', async () => {
+    plugin.set({ state: 'watching' });
+    await render();
+    expect(el.querySelector('.warns[role=status]')!.textContent).toBe('');
+    const css = [...document.querySelectorAll('style')].map((s) => s.textContent).join('');
+    expect(css).toContain('.warns');
+    expect(css).not.toMatch(/:empty[^{}]*\{[^}]*display:\s*none/);
+  });
+
+  it('drops the old laptop\'s answer when the pairing changes', async () => {
+    let late!: (v: unknown) => void;
+    await render();
+    answer = (c) => (c === 'alerts.set' ? new Promise((r) => { late = r; }) : undefined);
+    await tap('Too hot');
+    settings.hot.limit = 75; // the other laptop's
+    TestBed.inject(Session).pairingId.set('another');
+    await flush();
+    late({ ...defaults(), hot: { on: false, limit: 105 } });
+    await flush();
+    expect(checked('Too hot')).toBe('true');
+    expect(range('Too hot limit').value).toBe('75');
+  });
+
+  it('a second change that overtakes the first wins', async () => {
+    const replies: ((v: unknown) => void)[] = [];
+    await render();
+    answer = (c) => (c === 'alerts.set' ? new Promise((r) => { replies.push(r); }) : undefined);
+    await tap('Too hot');
+    await tap('Battery low');
+    replies[1]({ ...defaults(), low: { on: false, limit: 20 } });
+    await flush();
+    replies[0]({ ...defaults(), hot: { on: false, limit: 90 } });
+    await flush();
+    expect(checked('Too hot')).toBe('true');
+    expect(checked('Battery low')).toBe('false');
+  });
+
   it('offers the test alert only while alerts are on, and confirms it', async () => {
     await render();
     expect(button('Test alert')).toBeUndefined();

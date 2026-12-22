@@ -38,7 +38,7 @@ export class Session {
     });
     effect(() => {
       // the laptop's code changed (reinstall): the saved pairing can never work again
-      if (this.conn.badCode()) untracked(() => { this.unpair(); this.error.set(PAIR_MESSAGES.badCode); });
+      if (this.conn.badCode()) untracked(() => { this.unpair(true); this.error.set(PAIR_MESSAGES.badCode); });
     });
   }
 
@@ -69,17 +69,22 @@ export class Session {
     localStorage.setItem(KEY, JSON.stringify(p));
     this.setName(name);
     this.start(p);
-    void this.watch.repaired(); // alerts that are on move to the new pairing
+    void this.watch.repaired().then(() => this.sayAlertProblem()); // alerts that are on move to the new pairing
   }
 
-  unpair(): void {
+  /** refused: the laptop turned our code down, as opposed to the user unpairing. */
+  unpair(refused = false): void {
     this.conn.disconnect();
     localStorage.removeItem(KEY);
     this.setName(null);
     this._paired.set(false);
     this.pairingId.set('');
     // the alert service must not outlive the pairing
-    void this.watch.disable().then(() => { if (this.watch.problem()) this.say(this.watch.problem(), true); });
+    void this.watch.disable(refused).then(() => this.sayAlertProblem());
+  }
+
+  private sayAlertProblem(): void {
+    if (this.watch.problem()) this.say(this.watch.problem(), true);
   }
 
   private setName(name: string | null): void {

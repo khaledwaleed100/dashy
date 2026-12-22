@@ -6,16 +6,18 @@ import type { InputHub } from './input.ts';
 import { createLiveness } from './liveness.ts';
 import { createLyricsFetcher } from './lyrics.ts';
 import { createMediaHub, noMedia, type MediaSource } from './mediaHub.ts';
-import { parseClientMsg, type Cmd, type CmdArgs, type Lyrics, type NowPlaying, type ServerMsg, type Stats } from './protocol.ts';
+import { parseClientMsg, type Alert, type Cmd, type CmdArgs, type Lyrics, type NowPlaying, type ServerMsg, type Stats } from './protocol.ts';
+import { createWatchers, statusOf, type WatchOpts } from './watchers.ts';
 
-export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub; heartbeat?: { pingMs?: number; deadMs?: number } };
+export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub; heartbeat?: { pingMs?: number; deadMs?: number }; watch?: WatchOpts };
 
 const SLOW_COMMANDS = new Set<Cmd>(['pc.boost']); // trimming every app's memory takes many seconds on a real laptop
 // Commands with their own limit. Each is shorter than what the phone waits (setBrowser 15 s, signin 20 s, clip.get 30 s), so the laptop's own message always arrives first.
 export const COMMAND_TIMEOUTS_MS: Partial<Record<Cmd, number>> = { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000, 'apps.list': 15_000, 'apps.icons': 15_000, 'apps.open': 15_000, 'screen.list': 10_000, 'screen.peek': 10_000 };
 const MAX_AUTHED_MESSAGE = 16_000_000; // clipboard pictures; before login only 4 KB is accepted
+const FEATURES = ['watch', 'history', 'alerts'];
 
-export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; broadcast(m: ServerMsg): void }> {
+export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; broadcast(m: ServerMsg): void; alert(a: Alert): Promise<void> }> {
   const { token, intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
   const { normalMs = 5000, slowMs = 35_000, perCommandMs = COMMAND_TIMEOUTS_MS } = o.timeouts ?? {};
   const { pingMs = 2000, deadMs = 5000 } = o.heartbeat ?? {}; // a phone whose Wi-Fi died is noticed within deadMs (a browser answers pings by itself)
@@ -35,28 +37,32 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     // Trade-off: stats / now-playing messages wait behind a big reply instead of overtaking it. A socket that closes drops the rest of its queue.
     const FRAGMENT = 262_144;
     const MAX_QUEUED = 64_000_000; // a phone that never reads must not make the agent hold gigabytes: past this it is dropped (its close releases held buttons)
-    const outq = new WeakMap<WebSocket, { q: Buffer[]; busy: boolean; bytes: number }>();
-    const send = (ws: WebSocket, m: ServerMsg) => {
-      if (ws.readyState !== WebSocket.OPEN) return;
+    type Queued = { buf: Buffer; done?: () => void }; // done: handed to the network, or given up on
+    const outq = new WeakMap<WebSocket, { q: Queued[]; busy: boolean; bytes: number }>();
+    const send = (ws: WebSocket, m: ServerMsg, done?: () => void) => {
+      if (ws.readyState !== WebSocket.OPEN) return done?.();
       let st = outq.get(ws);
       if (!st) outq.set(ws, st = { q: [], busy: false, bytes: 0 });
       const buf = Buffer.from(JSON.stringify(m));
-      st.q.push(buf); st.bytes += buf.length;
-      if (st.bytes > MAX_QUEUED) { st.q.length = 0; st.bytes = 0; ws.terminate(); return; }
+      st.q.push({ buf, done }); st.bytes += buf.length;
+      const discard = () => { st.q.splice(0).forEach((x) => x.done?.()); st.bytes = 0; };
+      if (st.bytes > MAX_QUEUED) { discard(); ws.terminate(); return; }
       if (st.busy) return;
       st.busy = true;
-      const stop = () => { st.q.length = 0; st.bytes = 0; st.busy = false; };
-      const pump = (b?: Buffer, i = 0): void => {
-        b ??= st.q.shift();
-        if (b && i === 0) st.bytes -= b.length;
-        if (!b || ws.readyState !== WebSocket.OPEN) return stop();
-        const end = i + FRAGMENT, fin = end >= b.length;
+      const stop = (x?: Queued) => { x?.done?.(); discard(); st.busy = false; };
+      const pump = (x?: Queued, i = 0): void => {
+        x ??= st.q.shift();
+        if (x && i === 0) st.bytes -= x.buf.length;
+        if (!x || ws.readyState !== WebSocket.OPEN) return stop(x);
+        const it = x, b = it.buf, end = i + FRAGMENT, fin = end >= b.length;
         try {
-          ws.send(fin && i === 0 ? b : b.subarray(i, end), { binary: false, fin }, (err) => { if (err) return stop(); if (fin) pump(); else pump(b, end); });
-        } catch { stop(); }
+          ws.send(fin && i === 0 ? b : b.subarray(i, end), { binary: false, fin }, (err) => { if (err) return stop(it); if (!fin) return pump(it, end); it.done?.(); pump(); });
+        } catch { stop(it); }
       };
       pump();
     };
+
+    const watchers = createWatchers({ missed: () => [], status: () => statusOf(null, 0), ...o.watch, send, bytesOf });
 
     const hub = createMediaHub({ source: media, lyrics, emit: (m) => authed.forEach((ws) => send(ws, m)) });
     const clipFiles = o.clipFiles ?? memoryClipFiles().files; // picture files; in memory unless the laptop provides a temp folder
@@ -98,20 +104,24 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     }, pingMs);
     beat.unref();
 
-    wss.on('error', (e: NodeJS.ErrnoException) => { clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat); reject(e.code === 'EADDRINUSE' ? new Error('PORT_IN_USE') : e); });
+    wss.on('error', (e: NodeJS.ErrnoException) => { clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat); watchers.close(); reject(e.code === 'EADDRINUSE' ? new Error('PORT_IN_USE') : e); });
     wss.on('connection', (ws) => {
       const timer = setTimeout(() => ws.close(1008, 'hello timeout'), helloTimeoutMs);
       ws.on('error', () => ws.terminate());
+      let watching = false; // stays true once said, so a watcher turned away or replaced can't log in again as a phone
       ws.on('close', () => {
         clearTimeout(timer);
+        watchers.remove(ws);
         const was = authed.delete(ws);
         live.remove(ws);
         const mine = held.get(ws); held.delete(ws);
         // the last phone left, or this one still held a button (its phone may already be reconnected on a new socket): nothing may stay held down
         if (was && o.input && (authed.size === 0 || (mine && mine.size > 0))) releaseInput();
       });
-      ws.on('pong', () => { if (authed.has(ws)) live.heard(ws); });
+      ws.on('pong', () => { if (authed.has(ws)) live.heard(ws); else watchers.heard(ws); });
+      ws.on('ping', () => watchers.heard(ws));
       ws.on('message', async (data, isBinary) => {
+        if (watching) return watchers.message(ws);
         const msg = isBinary ? null : parseClientMsg(data.toString(), authed.has(ws) ? MAX_AUTHED_MESSAGE : 4096);
         if (authed.has(ws)) {
           live.heard(ws);
@@ -137,9 +147,11 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         }
         if (msg?.type !== 'hello' || msg.token !== token) return ws.close(1008, 'unauthorized');
         clearTimeout(timer);
+        const ready: ServerMsg = { type: 'ready', ...(o.info ? { name: o.info.name, version: o.info.version } : {}), ...(o.watch ? { features: FEATURES } : {}) };
+        if (msg.role === 'watch') { watching = true; return watchers.join(ws, ready, msg.since, msg.device); }
         authed.add(ws);
         live.add(ws, bytesOf(ws), writtenOf(ws), ws.bufferedAmount);
-        send(ws, { type: 'ready', ...(o.info ? { name: o.info.name, version: o.info.version } : {}) });
+        send(ws, ready);
         hub.snapshot().forEach((m) => send(ws, m)); // late joiners get the current song at once
         send(ws, clip.snapshot());
       });
@@ -151,8 +163,10 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         port: (wss.address() as { port: number }).port,
         phones: () => authed.size,
         broadcast: (m: ServerMsg) => authed.forEach((ws) => send(ws, m)),
+        alert: (a: Alert) => watchers.alert(a), // to watchers only
         close: () => new Promise<void>((r) => {
           clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat);
+          watchers.close();
           wss.clients.forEach((c) => c.terminate());
           wss.close(() => r());
         }),

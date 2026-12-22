@@ -8,6 +8,8 @@ import { loadOrCreateConfig, saveConfig } from './config.ts';
 import { createBrowserChoice, findBrowsers } from './browsers.ts';
 import { pairingPayload, pickLanAddress } from './network.ts';
 import { startServer } from './server.ts';
+import { statusOf } from './watchers.ts';
+import type { Reading } from './collect.ts';
 import { openBrowser, startPairingPage } from './pairingPage.ts';
 import { createCollector } from './collect.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
@@ -52,6 +54,7 @@ const info = { name: hostname(), version };
 let push: (m: ServerMsg) => void = () => {};
 let server: Awaited<ReturnType<typeof startServer>>;
 let saveHistory: () => Promise<void> = async () => {}; // a second launch that never gets the port must not write
+let alertSent: Promise<void> = Promise.resolve(); // the latest alert on its way to the watching phones
 try {
   const real = process.platform === 'win32' && !process.env.FAKE;
 if (!real) console.warn('Controls are simulated on this machine (not Windows, or FAKE=1).');
@@ -77,8 +80,8 @@ const fileStore = nodeFileStore({ dir: filesDir });
 const files = createFiles({ store: fileStore });
 setInterval(() => { files.expire().catch(() => {}); fileStore.cleanStale().catch(() => {}); }, 60_000).unref(); // cleanStale skips live transfers and parts younger than 10 min
 process.on('exit', () => power.close());
-// Ctrl+C / closing the window: let go of any held button or key, and save the history
-installShutdownRelease(input, process, 1000, [() => saveHistory()]);
+// Ctrl+C / closing the window: let go of any held button or key, save the history, and let a queued alert out
+installShutdownRelease(input, process, 1000, [() => saveHistory(), () => alertSent]);
 const collector = createCollector();
 // FAKE: an invented day, kept in memory so it never replaces a real history.json
 const history = createHistory(process.env.FAKE
@@ -89,9 +92,11 @@ const alerts = createAlerts({
   settings: config.alerts, name: info.name, startId: Date.now(), topProgram,
   saveSettings: (s) => { const was = config.alerts; config.alerts = s; try { saveConfig(agentDir, config); } catch (e) { config.alerts = was; throw e; } },
 });
+let latest: Reading | null = null; // what watching phones are told
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
 server = await startServer({
   port, token, info, input,
+  watch: { missed: (since) => alerts.missed(since), status: () => statusOf(latest, Date.now()) },
   getStats: process.env.FAKE ? undefined : collector.full,
   clipboard: win ? win.clipboard : fakeClip.source,
   clipFiles: win ? nodeClipFiles(CLIP_DIR) : fakeClip.files, // the server empties it at start
@@ -112,6 +117,7 @@ server = await startServer({
   lyrics: win ? undefined : async (t) => fakeLyrics(t),
 });
 push = (m) => server.broadcast(m);
+alerts.onAlert((a) => { alertSent = server.alert(a); });
 console.log(`Received files go to: ${filesDir}`);
 // Record only as the agent that owns the port.
 const recorder = createRecorder({
@@ -122,6 +128,7 @@ const recorder = createRecorder({
   topProgram,
   phones: () => server.phones(),
 });
+recorder.onReading((r) => { latest = r; });
 recorder.onReading((r, top) => history.add(r, top));
 recorder.onReading((r, top) => alerts.reading(r, top));
 recorder.start();

@@ -165,3 +165,22 @@ The pairing page server (loopback only, port 8788) also answers `GET /status` wi
 Each browser has its own Dashy profile folder, `agent/<id>-profile` (Chrome keeps `agent/chrome-profile`). The chosen browser is saved in `agent/config.json` as `browser`.
 
 Before login only 4 KB messages are accepted; after login up to 16 MB (clipboard pictures).
+
+## Watch connection (alerts in the background)
+A second kind of connection, for the phone's background service. The laptop's `ready` (to ordinary phones and watchers alike) carries `features: ["watch","history","alerts"]`. An older laptop sends no `features` and treats a watcher as an ordinary phone, so the service disconnects unless `watch` is listed.
+
+Login: `{"type":"hello","token":"<token>","role":"watch","since":<id>,"device":"<random id>"}`. Any other `role`, or none, is an ordinary phone.
+- `since` (optional): the last alert number seen, a number of 0 or more. Left out on a first connection (or if invalid): nothing old is sent, only new alerts. Higher than every alert the laptop holds: nothing old is sent.
+- `device` (optional, at most 64 characters): made up once by the phone. A new watcher with the same `device` replaces the old one (closed with 1000 `replaced`).
+
+The laptop sends, in this order:
+1. `ready`.
+2. The missed alerts, oldest first (those still held: at most 20, from the last 10 minutes).
+3. One `status`.
+4. Then live: each new `alert` once, and a `status` every 2 minutes.
+
+`{"type":"alert","id":<int>,"at":<ms>,"kind":"hot|low|charged|sleep|shutdown|test","title":"...","text":"..."}` (`text` is empty for `sleep` and `shutdown`).
+`{"type":"status","cpu":0-100|null,"temp":celsius|null,"battery":0-100|null,"plugged":bool|null}`: `temp` is the hotter of processor and graphics card; `null` means unknown.
+
+A watcher gets nothing else (no stats, songs, clipboard or files), does not count as a connected phone, and causes no polling. Nothing it sends is acted on or answered; more than 20 messages in a minute closes it (1008 `too many messages`). The laptop pings watchers every 2 minutes and drops one after 6 minutes without a message, ping, pong or any bytes. At most 5 watchers: a further one is closed with 1013 `too many`.
+

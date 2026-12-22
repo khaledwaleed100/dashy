@@ -48,7 +48,7 @@ export type YtState = { title: string; playing: boolean; ended: boolean; positio
 export type ControlsState = { volume: number; muted: boolean; brightness: number | null };
 
 export type ClientMsg =
-  | { type: 'hello'; token: string }
+  | { type: 'hello'; token: string; role?: 'watch'; since?: number; device?: string } // since = the last alert number seen; device = the phone's random id
   | { type: 'cmd'; id: number; cmd: Cmd; args?: CmdArgs }
   | InMsg;
 export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number;
@@ -59,8 +59,12 @@ export type Lyrics = { synced: boolean; lines: LyricLine[] };
 
 export type YtAccount = { signedIn: boolean; avatar: string | null; name: string | null };
 
+export type WatchStatus = { cpu: number | null; temp: number | null; battery: number | null; plugged: boolean | null };
+
 export type ServerMsg =
-  | { type: 'ready'; name?: string; version?: string }
+  | { type: 'ready'; name?: string; version?: string; features?: string[] }
+  | ({ type: 'alert' } & Alert) // watchers only
+  | ({ type: 'status' } & WatchStatus) // watchers only
   | ({ type: 'stats' } & Stats)
   | { type: 'nowPlaying'; track: NowPlaying | null }
   | { type: 'art'; key: string; data: string | null }
@@ -76,7 +80,14 @@ export function parseClientMsg(raw: string, maxLen = 4096): ClientMsg | null {
   try {
     const m = JSON.parse(raw);
     if (!m || typeof m !== 'object') return null;
-    if (m.type === 'hello' && typeof m.token === 'string') return { type: 'hello', token: m.token };
+    if (m.type === 'hello' && typeof m.token === 'string') {
+      return {
+        type: 'hello', token: m.token,
+        ...(m.role === 'watch' ? { role: 'watch' as const } : {}),
+        ...(Number.isFinite(m.since) && m.since >= 0 ? { since: m.since } : {}),
+        ...(typeof m.device === 'string' && m.device.length > 0 && m.device.length <= 64 ? { device: m.device } : {}),
+      };
+    }
     if (m.type === 'in') { // shape only: the input hub validates and clamps the values
       if ((m.k === 'move' || m.k === 'scroll') && 'dx' in m && 'dy' in m) return { type: 'in', k: m.k, dx: m.dx, dy: m.dy };
       if (m.k === 'btn' && (m.b === 'left' || m.b === 'right') && typeof m.down === 'boolean') return { type: 'in', k: 'btn', b: m.b, down: m.down };

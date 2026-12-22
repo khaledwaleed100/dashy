@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Without the Android SDK: compiles all of the app's Java and its tests against Android's own classes (about 200 MB,
-# downloaded once), then runs the tests of the background service's plain Java.
+# downloaded once), then runs the tests of the app's plain Java.
 # Downloads are kept in $DASHY_JAVA_CACHE (default ~/.cache/dashy-java), outside the repository.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -28,7 +28,7 @@ OKIO="$(get com/squareup/okio okio-jvm 3.6.0)"
 KOTLIN="$(get org/jetbrains/kotlin kotlin-stdlib 1.8.21)"
 
 MAIN=app/src/main/java/dev/laptopdashboard/app
-TESTS=app/src/test/java/dev/laptopdashboard/app/watch
+TESTS=app/src/test/java/dev/laptopdashboard/app
 mkdir -p "$OUT/app" "$OUT/tests" "$OUT/gen/dev/laptopdashboard/app"
 # what the Android build generates from res/
 { echo 'package dev.laptopdashboard.app; public final class R { public static final class drawable {'
@@ -42,10 +42,10 @@ mkdir -p "$OUT/app" "$OUT/tests" "$OUT/gen/dev/laptopdashboard/app"
 find "$MAIN" "$OUT/gen" test-stubs -name '*.java' -print0 | xargs -0 \
   javac -Xlint:unchecked -Werror -proc:none -encoding UTF-8 -d "$OUT/app" -cp "$ANDROID:$OKHTTP:$OKIO:$KOTLIN"
 echo "All of the app's Java compiles against Android 16."
-javac -Xlint:unchecked -Werror -proc:none -encoding UTF-8 -d "$OUT/tests" -cp "$OUT/app:$ANDROID:$JUNIT:$HAMCREST" "$TESTS"/*.java
+javac -Xlint:unchecked -Werror -proc:none -encoding UTF-8 -d "$OUT/tests" -cp "$OUT/app:$ANDROID:$JUNIT:$HAMCREST" "$TESTS"/*/*.java
 echo "The tests compile against Android 16."
 
-CLASSES="$(cd "$TESTS" && for t in *Test.java; do printf 'dev.laptopdashboard.app.watch.%s ' "${t%.java}"; done)"
+CLASSES="$(cd "$TESTS" && for t in */*Test.java; do t="${t%.java}"; printf 'dev.laptopdashboard.app.%s ' "${t/\//.}"; done)"
 # Twice: with the org.json that Gradle's unit tests use, and with Android's own, which is what runs on the phone.
 for json in "$JSON" "$ANDROID"; do
   echo "tests with org.json from $(basename "$json")"

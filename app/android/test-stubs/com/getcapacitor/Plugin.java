@@ -12,4 +12,8 @@ public class Plugin {
     protected void requestPermissionForAlias(String alias, PluginCall call, String callbackName) {}
 
     protected void handleOnResume() {}
+
+    protected void handleOnPause() {}
+
+    protected void handleOnDestroy() {}
 }

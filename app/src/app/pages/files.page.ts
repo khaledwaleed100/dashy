@@ -1,7 +1,6 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { formatBytes } from '../bytes';
 import { PageHead } from '../page-head';
-import { ScrollFade } from '../scroll-fade';
 import { Session } from '../session';
 import { MAX_SAVE, MAX_SEND, type Download, type Upload } from '../transfer-engine';
 import { Transfers } from '../transfers';
@@ -13,10 +12,10 @@ const POLL_MS = 5000;
 
 @Component({
   selector: 'app-files-page',
-  imports: [PageHead, ScrollFade],
+  imports: [PageHead],
   template: `
     <app-page-head section="files" />
-    <div class="scroll-area body">
+    <div class="body">
       <section class="glass card" aria-labelledby="send-h">
         <h2 id="send-h">Send to laptop</h2>
         <label class="btn pick" [class.off]="!online()">
@@ -74,7 +73,7 @@ const POLL_MS = 5000;
     </div>`,
   styles: `
     :host { display: block; }
-    .body { --scroll-max: 72dvh; display: grid; gap: var(--s3); }
+    .body { display: grid; gap: var(--s3); } /* the page itself scrolls: an inner list ran under the dock and a swipe on it could not move the page */
     .card { padding: var(--s3); display: grid; gap: var(--s2); }
     h2 { margin: 0; font: 600 18px Barlow, sans-serif; }
     .hint, small { color: var(--dim); font: 500 13px Barlow, sans-serif; margin: 0; }

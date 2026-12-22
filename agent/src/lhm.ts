@@ -1,5 +1,7 @@
 // LibreHardwareMonitor's optional local web server (Options -> Remote Web Server) exposes a JSON sensor tree:
 // computer -> hardware -> group ("Temperatures", "Powers") -> sensor, with each value as formatted text.
+import type { LhmState } from './protocol.ts';
+
 type Node = { Text?: string; Value?: string; ImageURL?: string; HardwareId?: string; Children?: (Node | null)[] };
 
 // In order of preference: Intel, then Ryzen (Tdie is the real die temperature, Tctl can carry an offset),
@@ -40,11 +42,17 @@ export function parseLhmCpu(tree: unknown): { temp: number | null; power: number
   return all.find((c) => c.temp !== null) ?? all.find((c) => c.power !== null) ?? { temp: null, power: null };
 }
 
-export async function readLhmCpu(url = 'http://127.0.0.1:8085/data.json') {
+// state says why there is no temperature, for the phone's set-up guide.
+export async function readLhmCpu(url = 'http://127.0.0.1:8085/data.json'): Promise<{ temp: number | null; power: number | null; state: LhmState }> {
+  const none = (state: LhmState) => ({ temp: null, power: null, state }); // CPU temp shows "—"
   try {
     const r = await fetch(url, { signal: AbortSignal.timeout(1000) });
-    return parseLhmCpu(await r.json());
+    if (r.status === 401) return none('locked');
+    const tree: unknown = await r.json();
+    const cpu = parseLhmCpu(tree);
+    const isLhm = r.ok && Array.isArray((tree as Node | null)?.Children); // its answer is a tree of sensors
+    return { ...cpu, state: cpu.temp !== null ? 'ok' : isLhm ? 'no-temp' : 'off' };
   } catch {
-    return { temp: null, power: null }; // LHM not running: CPU temp shows "—"
+    return none('off');
   }
 }

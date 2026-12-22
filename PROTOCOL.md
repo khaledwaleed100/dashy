@@ -192,3 +192,10 @@ A watcher gets nothing else (no stats, songs, clipboard or files), does not coun
 | `startup.set` | `on` (boolean) | `{supported, on}` as read back afterwards. `true` takes over a shortcut that starts another folder; `false` removes `Dashy.lnk` whichever folder it starts. A result that differs from the request is the "Couldn't change" error. Errors: "Turn Start with Windows on or off.", "Move the Dashy folder out of the temporary folder first." (turning it on from inside the temporary folder), "Couldn't change the Windows start-up setting.", "Start with Windows isn't available on this laptop." |
 
 The laptop allows 12 s for each, so the phone should wait at least 15 s. An older laptop ignores both commands (no reply), so the phone times out.
+
+## Temperature set-up
+| cmd | args | data |
+|---|---|---|
+| `sensors.get` | | `{lhm}`: why there is or isn't a processor temperature from LibreHardwareMonitor's web server on the laptop. `ok`; `off` (nothing answers within 1 s, or what answers isn't LibreHardwareMonitor); `locked` (it asks for a password); `no-temp` (it answers without a usable processor temperature). Reads once per request; requests at the same moment share the read |
+
+An older laptop ignores it (no reply), so the phone times out.

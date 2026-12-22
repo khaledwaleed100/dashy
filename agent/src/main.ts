@@ -38,7 +38,7 @@ import { createHistory, fileHistoryStore } from './history.ts';
 import { createRecorder } from './recorder.ts';
 import { createAlerts } from './alerts.ts';
 import { fileAlertStore } from './alertStore.ts';
-import { fakeHistory, fakeStats } from './fakeStats.ts';
+import { fakeHistory, fakeLhm, fakeStats } from './fakeStats.ts';
 import type { ServerMsg } from './protocol.ts';
 
 // One stray error must never take the whole agent down: log it in this window and keep serving.
@@ -98,9 +98,11 @@ const powerWatch = real ? createPowerWatch({
   },
 }) : null;
 const collector = createCollector(powerWatch ? { power: powerWatch.power } : {});
+const lhmAsIf = fakeLhm(process.env.FAKE_LHM); // only read with FAKE
+const noCpuTemp = lhmAsIf !== 'ok';
 // FAKE: an invented day, kept in memory so it never replaces a real history.json
 const history = createHistory(process.env.FAKE
-  ? { now: Date.now, load: () => ({ points: fakeHistory() }) }
+  ? { now: Date.now, load: () => ({ points: fakeHistory(Date.now(), noCpuTemp) }) }
   : { now: Date.now, ...fileHistoryStore(join(agentDir, 'history.json')) });
 const topProgram = process.env.FAKE ? async () => 'chrome' : collector.topProgram;
 // FAKE keeps nothing: the real file must not learn invented alerts
@@ -115,7 +117,7 @@ void apps.list().catch(() => {}); // warm the program list so the first Quick ac
 server = await startServer({
   port, token, info, input,
   watch: { missed: (since) => alerts.missed(since), status: () => statusOf(latest, Date.now()) },
-  getStats: process.env.FAKE ? undefined : collector.full,
+  getStats: process.env.FAKE ? () => fakeStats(Date.now(), noCpuTemp) : collector.full,
   clipboard: win ? win.clipboard : fakeClip.source,
   clipFiles: win ? nodeClipFiles(CLIP_DIR) : fakeClip.files, // the server empties it at start
   dispatchFor: (clipboard) => createDispatcher(win ? win.controls : fakeControls(fake.control, fake.pick), {
@@ -130,6 +132,7 @@ server = await startServer({
     screen,
     history,
     alerts,
+    sensors: process.env.FAKE ? async () => ({ lhm: lhmAsIf }) : collector.sensors,
     startup: win ? createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }) : process.env.FAKE ? fakeStartup() : undefined,
   }),
   media: win ? win.media : fake.source,
@@ -141,7 +144,7 @@ console.log(`Received files go to: ${filesDir}`);
 // Record only as the agent that owns the port.
 const recorder = createRecorder({
   light: process.env.FAKE ? async () => {
-    const s = fakeStats();
+    const s = fakeStats(Date.now(), noCpuTemp);
     return { t: s.ts, cpu: s.cpu.load, cpuTemp: s.cpu.temp, gpu: s.gpu!.load, gpuTemp: s.gpu!.temp, ram: Math.round((s.ram.used / s.ram.total) * 100), battery: { percent: s.battery!.percent, plugged: true } };
   } : collector.light,
   topProgram,

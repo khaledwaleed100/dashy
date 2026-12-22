@@ -1,4 +1,4 @@
-import type { Cmd, CmdArgs, ControlsState, StartupInfo } from './protocol.ts';
+import type { Cmd, CmdArgs, ControlsState, LhmState, StartupInfo } from './protocol.ts';
 import type { ClipboardHub } from './clipboard.ts';
 import type { AppsHub } from './apps.ts';
 import type { TasksHub } from './tasks.ts';
@@ -52,8 +52,8 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub; history?: Pick<History, 'get'>; alerts?: Pick<Alerts, 'get' | 'set' | 'test' | 'ownPowerAction' | 'cancelOwnPowerAction'>; startup?: Startup } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history, alerts, startup } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub; history?: Pick<History, 'get'>; alerts?: Pick<Alerts, 'get' | 'set' | 'test' | 'ownPowerAction' | 'cancelOwnPowerAction'>; startup?: Startup; sensors?: () => Promise<{ lhm: LhmState }> } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history, alerts, startup, sensors } = opts;
   const alertHub = () => { if (!alerts) throw new Error('Alerts are not available on this laptop.'); return alerts; };
   const historyHub = () => { if (!history) throw new Error('History is not available on this laptop.'); return history; };
   const screenHub = () => { if (!screen) throw new Error('Screen peek is not available on this laptop.'); return screen; };
@@ -169,6 +169,10 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
         if (typeof on !== 'boolean') throw new Error('Turn Start with Windows on or off.');
         if (!startup) throw new Error("Start with Windows isn't available on this laptop.");
         return startupInfo(await startup.set(on));
+      }
+      case 'sensors.get': {
+        if (!sensors) throw new Error("This laptop can't check its temperature sensor.");
+        try { return await sensors(); } catch { throw new Error("Couldn't check the temperature sensor."); } // the real reason can hold an address
       }
       case 'power.get': return powHub().get();
       case 'power.keepAwake': {

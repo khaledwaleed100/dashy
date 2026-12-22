@@ -2,7 +2,7 @@ import { cpus, freemem, totalmem } from 'node:os';
 import si from 'systeminformation';
 import { readGpu } from './nvidia.ts';
 import { readLhmCpu } from './lhm.ts';
-import type { Stats } from './protocol.ts';
+import type { LhmState, Stats } from './protocol.ts';
 
 // One small sample for history and alerts. cpu, gpu and ram are percentages.
 export type Reading = {
@@ -13,7 +13,7 @@ export type Reading = {
 export type CollectorDeps = {
   si: Pick<typeof si, 'currentLoad' | 'mem' | 'networkStats' | 'fsSize' | 'battery' | 'processes'>;
   readGpu: typeof readGpu;
-  readLhm: () => Promise<{ temp: number | null; power: number | null }>;
+  readLhm: () => Promise<{ temp: number | null; power: number | null; state?: LhmState }>;
   now: () => number;
   cpus: typeof cpus;
   totalmem: typeof totalmem;
@@ -184,6 +184,12 @@ export function createCollector(deps: Partial<CollectorDeps> = {}) {
         ram: percent(((total - d.freemem()) / total) * 100), // what si calls active, without its query
         battery: b && { percent: b.percent, plugged: b.plugged },
       };
+    },
+
+    // Read now, not from the cache: the owner is setting it up. Callers at the same moment share the read.
+    async sensors(): Promise<{ lhm: LhmState }> {
+      const r = await lhm.read();
+      return { lhm: r?.state ?? (typeof r?.temp === 'number' ? 'ok' : 'off') };
     },
 
     topProgram(): Promise<string | null> {

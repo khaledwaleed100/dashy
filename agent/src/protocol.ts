@@ -19,6 +19,7 @@ export const CMDS = [
   'history.get',
   'alerts.get', 'alerts.set', 'alerts.test',
   'startup.get', 'startup.set',
+  'sensors.get',
   'power.get', 'power.keepAwake', 'power.mode',
   'input.key', 'input.text', 'input.click', 'input.release',
   'screen.list', 'screen.peek',
@@ -28,6 +29,8 @@ export type Cmd = (typeof CMDS)[number];
 export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number; videoId?: string; app?: string; title?: string; channel?: string; duration?: string; next?: boolean; browser?: string; name?: string; appId?: string; appIds?: string[]; refresh?: boolean; on?: boolean; minutes?: number; screen?: boolean; mode?: string; key?: string; mods?: string[]; b?: string; double?: boolean; fileId?: string; offset?: number; length?: number; size?: number; data?: string; maxSide?: number; quality?: number; screenId?: number; hours?: number; alerts?: unknown };
 // Start with Windows. other: the Startup folder's Dashy.lnk starts Dashy from another folder (left out otherwise).
 export type StartupInfo = { supported: boolean; on: boolean; other?: boolean };
+// Why there is or isn't a processor temperature from LibreHardwareMonitor. off: nothing answers, or it is something else.
+export type LhmState = 'ok' | 'off' | 'locked' | 'no-temp';
 export type AlertKind = 'hot' | 'low' | 'charged' | 'sleep' | 'shutdown' | 'test';
 export type AlertSettings = { hot: { on: boolean; limit: number }; low: { on: boolean; limit: number }; charged: { on: boolean; limit: number }; power: { on: boolean } };
 export type Alert = { id: number; at: number; kind: AlertKind; title: string; text: string };

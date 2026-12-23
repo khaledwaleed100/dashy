@@ -292,8 +292,10 @@ fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeStri
 } catch (e) {
   // Dashy is already open: bring its window up. Started by Windows, there is nothing to say or show.
   if ((e as Error).message === 'PORT_IN_USE' && await isDashyRunning(port, token)) {
-    if (!atStartup && !await askToShow(agentDir)) console.log('Dashy is already running.');
-    process.exit(0);
+    if (atStartup || await askToShow(agentDir)) process.exit(0);
+    // The running copy can't show itself (an older version, say): say so, or double-clicking seems to do nothing.
+    log.fatal('Dashy is already running, maybe an older version. Close it, then start Dashy again.');
+    process.exit(1);
   }
   log.fatal((e as Error).message === 'PORT_IN_USE'
     ? `Port ${port} is already in use — is the agent already running?`

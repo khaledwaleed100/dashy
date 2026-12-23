@@ -47,7 +47,7 @@ export const sanitizeName = (raw: unknown): string | null => {
   let s = last.replace(UNSAFE, '_').replace(TRAILING, '');
   if (s === '') return 'file';
   s = fit(s);
-  if (isReserved(s) || /^dashy-[0-9a-f]+\.part$/i.test(s)) s = fit(`_${s}`); // the agent's own part-file pattern: a saved file must never look like one (cleanStale)
+  if (isReserved(s) || /^desktop\.ini$/i.test(s) || /^dashy-[0-9a-f]+\.part$/i.test(s)) s = fit(`_${s}`); // the agent's own part-file pattern: a saved file must never look like one (cleanStale)
   return s;
 };
 

@@ -297,3 +297,7 @@ test('M3: a name that looks like the agent part-file pattern is prefixed', () =>
   assert.equal(sanitizeName('DASHY-0F.PART'), '_DASHY-0F.PART');
   assert.equal(sanitizeName('dashy-zz.part'), 'dashy-zz.part');
 });
+
+test('a received desktop.ini cannot change how the folder looks', () => {
+  assert.equal(sanitizeName('Desktop.ini'), '_Desktop.ini');
+});

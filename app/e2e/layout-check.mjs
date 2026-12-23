@@ -509,7 +509,7 @@ async function checkRoute(page, route, fail, shot = route) {
     for (const g of gaps.out) if (g.gap < 4) fail(route, 'card-gap', `${g.between} are ${g.gap.toFixed(1)} px apart`);
   }
 
-  // Remote: Previous/Next are big (>= 25 % of the viewport height, measured: a CSS cascade bug once made them 48 px) and clear of the house.
+  // Slides: Previous/Next are big (>= 25 % of the viewport height, measured: a CSS cascade bug once made them 48 px) and clear of the house.
   if (route === 'remote') {
     const nav = await page.evaluate(() => [...document.querySelectorAll('.nav')].map((el) => { const r = el.getBoundingClientRect(); return { h: r.height, bottom: r.bottom, label: window.__label(el), ih: innerHeight }; }));
     if (nav.length !== 2) fail(route, 'remote-nav', `expected Previous and Next, found ${nav.length} buttons`);

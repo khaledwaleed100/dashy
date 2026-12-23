@@ -1,7 +1,7 @@
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { KEYS, MODS, type KeyId } from './protocol.ts';
 
-// Remote input (touchpad, keyboard, presentation remote). move/scroll/button are fire-and-forget;
+// Remote input (touchpad, keyboard, Slides). move/scroll/button are fire-and-forget;
 // key/text are async so the hub can keep them in order.
 export type InputSink = {
   move(dx: number, dy: number): void;

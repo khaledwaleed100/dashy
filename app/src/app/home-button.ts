@@ -105,6 +105,12 @@ export class GoHome {
   /** The finger lifted `up` px above where it landed: far enough goes Home (also when nothing moved with it), else the page comes back. */
   drop(up: number): void {
     if (this.grabbed + up * DRAG_GAIN > PULL_LIMIT) { void this.start(); return; }
+    this.cancel();
+  }
+
+  /** The finger was taken away, or the house is going: the page comes back, however far it was pulled. */
+  cancel(): void {
+    this.grabbed = REST;
     if (this.run?.mode !== 'drag') return;
     this.run.mode = 'back';
     this.run.target = this.house?.pull() ?? REST;
@@ -237,6 +243,7 @@ export class GoHome {
   /** Clears everything, whatever was going on. */
   private end(): void {
     const { run, arrived } = this;
+    this.grabbed = REST;
     if (!run && !this.going) return;
     cancelAnimationFrame(this.raf);
     this.raf = 0;
@@ -311,7 +318,7 @@ export class HomeButton implements House {
     inject(DestroyRef).onDestroy(() => {
       document.removeEventListener('scroll', onScroll, { capture: true });
       turns.unsubscribe();
-      this.go.drop(0);
+      this.go.cancel();
       if (this.go.house === this) this.go.house = null;
     });
   }
@@ -343,7 +350,7 @@ export class HomeButton implements House {
     if (e.pointerId !== this.finger) return;
     this.finger = -1;
     this.pulled = true;
-    this.go.drop(0);
+    this.go.cancel();
   }
   /** A tap has already started it; this is for the keyboard and screen readers. */
   protected click(e: MouseEvent): void {

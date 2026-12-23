@@ -293,6 +293,35 @@ describe('the Home button', () => {
       clean();
     });
 
+    // pulled far, taken away, and caught again while it is still far out on its way back
+    async function catchSpringingBack() {
+      point('pointerdown', 700); point('pointermove', 400);
+      await run(20);
+      point('pointercancel', 400);
+      await run(2);
+      point('pointerdown', 700);
+    }
+
+    it('catching the house as it springs back and losing the finger does not go Home', async () => {
+      await open('/stats');
+      await catchSpringingBack();
+      point('pointercancel', 700);
+      await run();
+      expect(router.url).toBe('/stats');
+      clean();
+    });
+
+    it('nothing of that catch is remembered once the page is back', async () => {
+      await open('/stats');
+      await catchSpringingBack();
+      point('pointermove', 950); point('pointerup', 950);
+      await run();
+      go.drop(0); // what a house that is going away once asked
+      await run();
+      expect(router.url).toBe('/stats');
+      clean();
+    });
+
     it('Back during a pull goes Home, and the finger lifting then changes nothing', async () => {
       await open('/stats');
       point('pointerdown', 700); point('pointermove', 680);

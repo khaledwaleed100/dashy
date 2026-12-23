@@ -73,7 +73,7 @@ const NOT_LISTED = "That program isn't in the list. Refresh and try again.";
     .song :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .song b { font: 600 17px/1.25 Barlow, sans-serif; }
     .song small { color: var(--dim); font-size: 14px; }
-    .qhead { display: flex; align-items: center; justify-content: space-between; margin-top: var(--s1); h2 { margin: 0; } }
+    .qhead { display: flex; align-items: center; justify-content: space-between; margin-top: var(--s4); h2 { margin: 0; } }
     .edit { width: auto; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--s4); }
     .qas { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s2); margin-top: var(--s2); }
     .qa { position: relative; display: grid; justify-items: center; align-content: start; min-width: 0; color: var(--text); text-decoration: none; }

@@ -28,6 +28,7 @@ const shotName = (route) => route.replace(/[^a-z0-9]+/gi, '-').replace(/-$/, '')
 const VIEWPORT = { width: 360, height: Number(process.env.LAYOUT_HEIGHT) || 780 };
 const INSET_TOP = 32;
 const INSET_BOTTOM = 48;
+const ONLINE = '.pill.online, app-touchpad-page[data-link="online"]';
 
 function loadPlaywright() {
   try { return createRequire(import.meta.url)('playwright'); } catch {}
@@ -173,7 +174,7 @@ async function checkTouchScroll(browser, base, pairing, fail, route = 'home') {
     await initPhone(context, pairing);
     const page = await context.newPage();
     await page.goto(`${base}#/${route}`);
-    await page.locator('.pill.online').waitFor({ timeout: 15000 }).catch(() => fail(route, 'setup', 'touch-scroll: never showed Online'));
+    await page.locator(ONLINE).waitFor({ timeout: 15000 }).catch(() => fail(route, 'setup', 'touch-scroll: never showed Online'));
     await settle(page, 800);
     await page.evaluate(() => { const d = document.createElement('div'); d.id = 'touch-spacer'; d.style.cssText = 'height:2000px'; document.querySelector('main').appendChild(d); });
     const cdp = await context.newCDPSession(page);
@@ -216,7 +217,7 @@ async function checkTouchInput(browser, base, pairing, fail) {
       const page = await context.newPage();
       page.on('pageerror', (e) => fail(route, name, `page error: ${e.message}`));
       await page.goto(`${base}#/${route}`);
-      await page.locator('.pill.online').waitFor({ timeout: 15000 }).catch(() => fail(route, name, 'never showed Online'));
+      await page.locator(ONLINE).waitFor({ timeout: 15000 }).catch(() => fail(route, name, 'never showed Online'));
       await page.locator('.pad').waitFor({ timeout: 5000 }).catch(() => fail(route, name, 'no touchpad on the page'));
       await settle(page, 600);
       clearLog(); // the fake sink truncates only when the agent starts
@@ -348,7 +349,6 @@ async function checkTouchInput(browser, base, pairing, fail) {
 
   // (f-page) dragging on the pad never scrolls the page or pulls to refresh; a swipe outside the pad still scrolls it
   await scenario('page-vs-pad', async ({ page, cdp }) => {
-    await page.evaluate(() => { const d = document.createElement('div'); d.style.cssText = 'height:2000px'; document.querySelector('main').appendChild(d); });
     const touchAction = await page.locator('.pad').evaluate((el) => getComputedStyle(el).touchAction);
     if (touchAction !== 'none') fail(route, 'page-vs-pad', `the pad has touch-action: ${touchAction}, not none`);
     const c = await padPt(page);
@@ -361,14 +361,8 @@ async function checkTouchInput(browser, base, pairing, fail) {
     const y = await page.evaluate(() => Math.round(scrollY));
     if (y !== 0) fail(route, 'page-vs-pad', `dragging on the pad scrolled the page to ${y}`);
     if (!readLog().some((e) => e[0] === 'move')) fail(route, 'page-vs-pad', 'the pad drags did not reach the laptop');
-    const end = VIEWPORT.height - INSET_BOTTOM; // the Touchpad has its house in the header
-    const free = await page.evaluate(() => { for (const s of ['.speed', '.btns', '.hint']) { const r = document.querySelector(s)?.getBoundingClientRect(); if (r) return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; } return null; });
-    if (!free || free.y > end - 10) { fail(route, 'page-vs-pad', `no spot outside the pad above the bottom bar to swipe on (${JSON.stringify(free)})`); return; }
-    await dragTouch(cdp, free, { x: free.x, y: free.y - 220 }, 12, 16);
-    await touch(cdp, 'touchEnd', []);
-    await sleep(700);
-    const after = await page.evaluate(() => Math.round(scrollY));
-    if (after <= 0) fail(route, 'page-vs-pad', 'a finger swipe outside the pad did not scroll the page');
+    const tall = await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
+    if (tall > 0) fail(route, 'page-vs-pad', `the page is ${tall} px taller than the screen`);
   });
 
   // (g) the keyboard: typed text arrives in order and intact (English, Arabic), and a composed word is sent once
@@ -401,38 +395,26 @@ async function checkTouchInput(browser, base, pairing, fail) {
     }
   });
 
-  // the panel opens on a tall screen and the viewport then shrinks (the phone keyboard rose): the pad must still keep 160 px above the strip
-  await scenario('keyboard-panel-shrink', async ({ page }) => {
-    await page.locator('.kbtoggle').tap();
-    await page.locator('.kb').waitFor({ timeout: 3000 });
-    await settle(page, 400);
-    await page.setViewportSize({ width: VIEWPORT.width, height: 480 });
-    await settle(page, 700);
-    const m = await page.evaluate(() => {
-      const pad = document.querySelector('.pad').getBoundingClientRect(), kb = document.querySelector('.kb').getBoundingClientRect();
-      return { padTop: pad.top, padBottom: pad.bottom, kbTop: kb.top, ih: innerHeight };
-    });
-    const visible = Math.min(m.padBottom, m.kbTop, m.ih) - Math.max(m.padTop, 0);
-    if (visible < 159.5) fail(route, 'keyboard-panel-shrink', `after the viewport shrank to ${m.ih} px only ${visible.toFixed(1)} px of the pad are visible above the strip (needs 160)`);
-  });
-
-  // panel layout with the keyboard strip open: at the phone's size and at a short ~480 px viewport
-  for (const vp of [VIEWPORT, { width: VIEWPORT.width, height: 480 }]) {
-    await scenario(`keyboard-panel-${vp.height}`, async ({ page }) => {
-      await page.locator('.kbtoggle').tap();
-      await page.locator('.kb').waitFor({ timeout: 3000 });
-      await settle(page, 500);
-      const m = await page.evaluate(() => {
-        const pad = document.querySelector('.pad').getBoundingClientRect(), kb = document.querySelector('.kb').getBoundingClientRect();
-        const hide = document.querySelector('.kbhide'), h = hide.getBoundingClientRect();
-        const hit = document.elementFromPoint(h.left + h.width / 2, h.top + h.height / 2);
-        return { padTop: pad.top, padBottom: pad.bottom, kbTop: kb.top, ih: innerHeight, hideIn: h.top >= 0 && h.bottom <= innerHeight && h.left >= 0 && h.right <= innerWidth, hideHit: !!hit?.closest('.kbhide') };
+  // never a page scroll, on any phone height, closed or with the drawer open; the drawer takes its room from the pad
+  for (const height of [640, 780, 440]) {
+    const vp = { width: VIEWPORT.width, height };
+    await scenario(`fits-${height}`, async ({ page }) => {
+      const measure = () => page.evaluate(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        const hit = (s) => { const r = box(s); return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(s); };
+        return { tall: document.scrollingElement.scrollHeight - innerHeight, header: !!document.querySelector('.top'), pad: box('.pad').height, padBottom: box('.pad').bottom,
+          btnsTop: box('.btns').top, btns: box('.btns').bottom, drawer: box('.kb').top, end: box('.kb').bottom, ih: innerHeight, toggle: hit('.kbtoggle'), mb: hit('.mb') };
       });
-      const visible = Math.min(m.padBottom, m.kbTop, m.ih) - Math.max(m.padTop, 0);
-      if (visible < 159.5) fail(route, `keyboard-panel-${vp.height}`, `only ${visible.toFixed(1)} px of the pad is visible above the keyboard strip (needs 160)`);
-      if (m.padBottom > m.kbTop + 0.5) fail(route, `keyboard-panel-${vp.height}`, `the pad ends at ${m.padBottom.toFixed(1)}, under the strip that starts at ${m.kbTop.toFixed(1)}`);
-      if (!m.hideIn) fail(route, `keyboard-panel-${vp.height}`, 'the Hide button is not fully inside the viewport');
-      if (!m.hideHit) fail(route, `keyboard-panel-${vp.height}`, 'the Hide button is covered: a touch at its centre would not reach it');
+      for (const state of ['closed', 'open']) {
+        if (state === 'open') { await page.locator('.kbtoggle').tap(); await page.locator('.kbin').waitFor({ timeout: 3000 }); await settle(page, 500); }
+        const m = await measure(), where = `${state}-${height}`;
+        if (m.tall > 0) fail(route, where, `the page scrolls by ${m.tall} px`);
+        if (m.header) fail(route, where, 'the app header is on the Touchpad');
+        if (m.pad < 80) fail(route, where, `the pad is only ${m.pad.toFixed(0)} px high`);
+        if (m.padBottom > m.btnsTop + 0.5 || m.btns > m.drawer + 0.5) fail(route, where, `pad ${m.padBottom}, buttons ${m.btnsTop}-${m.btns}, drawer ${m.drawer}: they overlap`);
+        if (m.end > m.ih + 0.5 || !m.toggle || !m.mb) fail(route, where, `the drawer or a mouse button is out of reach ${JSON.stringify(m)}`);
+        await page.screenshot({ path: join(SHOTS, `pad-${where}.png`) });
+      }
     }, vp);
   }
 }
@@ -474,7 +456,7 @@ async function checkRoute(page, route, fail, shot = route) {
   // 5. header-clear (at the top of the page): the header's content starts below the top inset.
   //    The header box itself starts at 0 by design (transparent, padded by --sat), so its content is what must clear it.
   const header = await page.evaluate(() => {
-    const top = document.querySelector('.top');
+    const top = document.querySelector('.top') ?? document.querySelector('app-page-head');
     if (!top) return null;
     const kids = [...top.children].filter(window.__visible);
     return kids.length ? Math.min(...kids.map((k) => k.getBoundingClientRect().top)) : top.getBoundingClientRect().top;
@@ -570,7 +552,11 @@ async function checkRoute(page, route, fail, shot = route) {
     }
     return best;
   });
-  if (low && low.bottom > floor - 8) {
+  // the Touchpad is exactly one screen: its drawer reaches the edge, and the bar's button must end above the bottom inset
+  if (route === 'touchpad') {
+    const bar = await page.evaluate(() => document.querySelector('.kbtoggle').getBoundingClientRect().bottom);
+    if (bar > floor + 0.5) fail(route, 'above-house', `the keyboard bar ends at ${bar.toFixed(1)}, the room for it at ${floor.toFixed(1)}`);
+  } else if (low && low.bottom > floor - 8) {
     fail(route, 'above-house', `${low.label} ends at ${low.bottom.toFixed(1)}, the room for it at ${floor.toFixed(1)} (needs ${(low.bottom - floor + 8).toFixed(1)} px more room)`);
   }
   await page.mouse.move(0, 0); // no leftover hover from the YouTube search click in the screenshot
@@ -637,7 +623,7 @@ async function wiredPhone(browser, base, pairing, route) {
   const page = await context.newPage();
   page.on('pageerror', (e) => wire.error?.(`page error: ${e.message}`));
   await page.goto(`${base}#/${route}`);
-  await page.locator('.pill.online').waitFor({ timeout: 15000 });
+  await page.locator(ONLINE).waitFor({ timeout: 15000 });
   await settle(page, 800);
   return { context, page, wire };
 }
@@ -837,7 +823,7 @@ async function checkApps(browser, base, pairing, fail) {
     // a quick double tap on Home's +: the second tap must not add whatever row lands under the finger
     await page.evaluate(() => { localStorage.setItem('quick-actions-v1', '[]'); location.hash = '#/home'; });
     await page.reload();
-    await page.locator('.pill.online').waitFor({ timeout: 15000 });
+    await page.locator(ONLINE).waitFor({ timeout: 15000 });
     await settle(page, 600);
     const plus = await page.locator('.addtile').boundingBox();
     const at2 = [{ id: 1, x: plus.x + 40, y: plus.y + plus.height / 2 }];
@@ -974,7 +960,7 @@ async function checkHomeButton(browser, base, pairing, fail) {
     const page = await context.newPage();
     page.on('pageerror', (e) => fail(route, 'house', `page error: ${e.message}`));
     await page.goto(`${base}#/${route}`);
-    await page.locator('.pill.online').waitFor({ timeout: 15000 });
+    await page.locator(ONLINE).waitFor({ timeout: 15000 });
     await settle(page, 700);
     return { context, page };
   };
@@ -997,7 +983,8 @@ async function checkHomeButton(browser, base, pairing, fail) {
       await settle(page, 200);
       const last = await page.evaluate(() => Math.max(...[...document.querySelectorAll('main > *:not(.toast)')].filter(window.__visible).map((el) => el.getBoundingClientRect().bottom)));
       const floor = house && route !== 'touchpad' ? house.top : VIEWPORT.height - inset;
-      if (last > floor - 8) fail(route, 'house', `with a ${inset} px inset the page ends at ${last.toFixed(1)}, the room for it at ${floor.toFixed(1)}`);
+      if (route === 'touchpad') { const bar = await page.evaluate(() => document.querySelector('.kbtoggle').getBoundingClientRect().bottom); if (bar > floor + 0.5) fail(route, 'house', `with a ${inset} px inset the keyboard bar ends at ${bar.toFixed(1)}, the room for it at ${floor}`); }
+      else if (last > floor - 8) fail(route, 'house', `with a ${inset} px inset the page ends at ${last.toFixed(1)}, the room for it at ${floor.toFixed(1)}`);
       await context.close();
     }
   }
@@ -1167,7 +1154,7 @@ async function main() {
         await page.close();
         continue;
       }
-      await page.locator('.pill.online').waitFor({ timeout: 15000 }).catch(() => fail(route, 'setup', 'never showed Online (agent not reached)'));
+      await page.locator(ONLINE).waitFor({ timeout: 15000 }).catch(() => fail(route, 'setup', 'never showed Online (agent not reached)'));
       await page.locator('main').locator(`app-${route}-page, [class*="${route}"]`).first().waitFor({ timeout: 5000 }).catch(() => {});
       await settle(page, 1200);
       if (route === 'youtube') {

@@ -33,8 +33,8 @@
   </div>
 }
 
-@if (shell() && !onHome()) { <ng-container [ngTemplateOutlet]="head" /> }
-<main [hidden]="shell() && onHome()" [class.page]="shell()" [class.free]="onPad()" [class.stale]="shell() && offline()">
+@if (shell() && !onHome() && !onPad()) { <ng-container [ngTemplateOutlet]="head" /> }
+<main [hidden]="shell() && onHome()" [class.page]="shell()" [class.free]="onPad()" [class.fit]="onPad()" [class.stale]="shell() && offline()">
   @if (paired() && !onHome()) { <ng-container [ngTemplateOutlet]="news" /> }
   <router-outlet />
 </main>

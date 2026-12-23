@@ -14,6 +14,9 @@ h1, .brand { margin: 0; font: 600 26px/1 Barlow, sans-serif; letter-spacing: -.0
 .page { padding-bottom: calc(var(--home-room) + var(--sab)); outline: none;
   &.free { padding-bottom: calc(var(--s5) + var(--sab)); } } /* no house at the bottom */
 
+/* The Touchpad has no app header and never scrolls: it is exactly one screen high. */
+.page.fit { display: flex; flex-direction: column; box-sizing: border-box; height: 100dvh; overflow: hidden; padding-top: calc(var(--s2) + var(--sat)); padding-bottom: 0; }
+
 /* Home over the page that is leaving, seen only through the hole home-button.ts cuts: nothing until then. */
 .behind { position: fixed; inset: 0; z-index: 40; overflow: hidden; contain: strict; will-change: transform; clip-path: polygon(0 0, 0 0, 0 0); }
 .shield { position: fixed; inset: 0; z-index: 42; touch-action: none; } /* the page takes no presses while it leaves */

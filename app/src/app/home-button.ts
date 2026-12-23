@@ -296,7 +296,7 @@ export class HomeButton implements House {
   protected readonly small = signal(false);
   private readonly sheets = inject(Sheets);
   private readonly keyboard = inject(PhoneKeyboard);
-  protected readonly away = computed(() => this.sheets.openCount() > 0 || this.keyboard.open());
+  protected readonly away = computed(() => this.sheets.openCount() > 0 || (!this.head() && this.keyboard.open()));
   private readonly button = viewChild.required<ElementRef<HTMLElement>>('button');
   private finger = -1;
   private y = 0;

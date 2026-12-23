@@ -64,8 +64,6 @@ html.photo {
 .scroll-area.fade-top { mask-image: linear-gradient(to bottom, transparent, #000 28px); }
 .scroll-area.fade-bottom { mask-image: linear-gradient(to top, transparent, #000 28px); }
 .scroll-area.fade-top.fade-bottom { mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
-/* While typing on the Touchpad the app's header makes room, so both mouse buttons stay above the keys. */
-body:has(app-touchpad-page.kbopen) .top { display: none; }
 
 ::placeholder { color: var(--dim); opacity: 1; } /* the browser's own grey can't be read on every background */
 

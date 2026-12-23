@@ -636,21 +636,51 @@ describe('TouchpadPage', () => {
     }
     const kbBottom = (el: HTMLElement) => el.style.getPropertyValue('--kb-bottom');
 
-    it('the pad keeps at least 160 px in a 440 px viewport and the Hide button is inside the strip and reachable', () => {
-      fakeVv(440);
-      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+    it('the closed bar is a real button; open, the drawer holds the field, every key and Hide, and Hide closes it', () => {
       const { f, el } = render();
-      (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
+      const bar = el.querySelector('.kbtoggle') as HTMLButtonElement;
+      expect(bar.textContent!.trim()).toBe('Keyboard, pull up');
+      expect(bar.getAttribute('aria-expanded')).toBe('false');
+      bar.click();
       f.detectChanges();
-      const host = el;
-      expect(host.style.getPropertyValue('--kbh')).toBe('120px');
-      expect(parseInt(host.style.getPropertyValue('--padh'), 10)).toBeGreaterThanOrEqual(160);
+      expect(el.querySelector('.kb .kbin')).not.toBeNull();
+      expect([...el.querySelectorAll('.kb .keys .k')].slice(0, 4).map((k) => k.textContent!.trim())).toEqual(['Ctrl', 'Alt', 'Shift', 'Win']);
+      expect(el.querySelectorAll('.kb .keys .k').length).toBe(17);
       const hide = el.querySelector('.kb .kbhide') as HTMLButtonElement;
-      expect(hide).not.toBeNull();
+      expect(hide.getAttribute('aria-expanded')).toBe('true');
       hide.click();
       f.detectChanges();
-      expect(el.querySelector('.kb')).toBeNull();
-      expect(host.style.getPropertyValue('--kbh')).toBe('0px');
+      expect(el.querySelector('.kbin')).toBeNull();
+    });
+
+    it('pulling the bar up opens the drawer and pulling down closes it; a small wobble does nothing', () => {
+      const { f, el } = render();
+      const pull = (on: string, from: number, to: number) => {
+        const t = el.querySelector(on)!;
+        fire(t, 'pointerdown', { id: 7, y: from, t: 1 });
+        fire(t, 'pointerup', { id: 7, y: to, t: 2 });
+        f.detectChanges();
+      };
+      pull('.kbtoggle', 700, 690);
+      expect(el.querySelector('.kbin')).toBeNull();
+      pull('.kbtoggle', 700, 600);
+      expect(el.querySelector('.kbin')).not.toBeNull();
+      pull('.grip', 400, 500);
+      expect(el.querySelector('.kbin')).toBeNull();
+    });
+
+    it('the speed choice is tucked behind a button beside the title', () => {
+      const { f, el } = render();
+      const btn = el.querySelector('app-page-head .speedbtn') as HTMLButtonElement;
+      const pop = el.querySelector('.pop') as HTMLElement;
+      expect(pop.hidden).toBe(true);
+      btn.click();
+      f.detectChanges();
+      expect(pop.hidden).toBe(false);
+      (pop.querySelectorAll('[role="radio"]')[0] as HTMLButtonElement).click();
+      f.detectChanges();
+      expect(pop.hidden).toBe(true);
+      expect(btn.textContent!.trim()).toBe('Slow');
     });
 
     it('the strip sits above the safe area, and rises with the phone keyboard (visualViewport resize)', () => {
@@ -670,57 +700,6 @@ describe('TouchpadPage', () => {
       expect(kbBottom(el)).toContain('--sab');
     });
 
-    it('the panel opens at 780 and the viewport then shrinks to 480: the page scrolls again so at least 160 px of pad stay above the strip', async () => {
-      const vv = fakeVv(780);
-      Object.defineProperty(window, 'innerHeight', { value: 780, configurable: true });
-      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
-      const scrollBy = vi.fn();
-      vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-      (window as unknown as { scrollBy: unknown }).scrollBy = scrollBy;
-      // pad top at 100; the strip sits on the bottom of the (visual) viewport, 300 px tall including the phone keyboard
-      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-        const top = this.classList.contains('kb') ? vv.height - 300 : this.classList.contains('pad') ? 100 : 0;
-        return { top, bottom: top + 100, left: 0, right: 360, width: 360, height: 100, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
-      });
-      const { f, el } = render();
-      (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
-      f.detectChanges();
-      await vi.advanceTimersByTimeAsync(10);
-      expect(scrollBy).not.toHaveBeenCalled(); // 100 + 160 < 480: nothing to do at 780
-      vv.height = 480;
-      vv.dispatchEvent(new Event('resize'));
-      f.detectChanges();
-      await vi.advanceTimersByTimeAsync(200);
-      expect(scrollBy).toHaveBeenCalledTimes(1);
-      expect(scrollBy).toHaveBeenCalledWith(0, 80); // pad top 100 + 160 - strip top 180
-      delete (window as { scrollBy?: unknown }).scrollBy;
-    });
-
-    it('a visual-viewport scroll never re-runs the pad scroll; only a resize does', async () => {
-      const vv = fakeVv(780);
-      Object.defineProperty(window, 'innerHeight', { value: 780, configurable: true });
-      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
-      const scrollBy = vi.fn();
-      vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-      (window as unknown as { scrollBy: unknown }).scrollBy = scrollBy;
-      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-        const top = this.classList.contains('kb') ? 180 : this.classList.contains('pad') ? 100 : 0;
-        return { top, bottom: top + 100, left: 0, right: 360, width: 360, height: 100, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
-      });
-      const { f, el } = render();
-      (el.querySelector('.kbtoggle') as HTMLButtonElement).click();
-      f.detectChanges();
-      await vi.advanceTimersByTimeAsync(10);
-      scrollBy.mockClear();
-      vv.dispatchEvent(new Event('scroll'));
-      await vi.advanceTimersByTimeAsync(300);
-      expect(scrollBy).not.toHaveBeenCalled();
-      vv.dispatchEvent(new Event('resize'));
-      await vi.advanceTimersByTimeAsync(300);
-      expect(scrollBy).toHaveBeenCalledTimes(1);
-      delete (window as { scrollBy?: unknown }).scrollBy;
-    });
-
     it('the strip is one scrolling row of keys that are at least 48 px, every control outside the pad too', () => {
       render();
       const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('');
@@ -729,9 +708,8 @@ describe('TouchpadPage', () => {
       expect(rule('\\.k', 'min-height: var\\(--tap\\)')).toBe(true);
       expect(rule('\\.mb', 'min-height: 56px')).toBe(true);
       expect(rule('\\.chip', 'min-height: var\\(--tap\\)')).toBe(true);
-      expect(rule('\\.kbtoggle', 'min-height: var\\(--tap\\)')).toBe(true);
       expect(rule('\\.kbin', 'min-height: var\\(--tap\\)')).toBe(true);
-      expect(rule('\\.kb', 'bottom: var\\(--kb-bottom')).toBe(true);
+      expect(rule('\\.kb', 'padding: 0 var\\(--s2\\) var\\(--kb-bottom')).toBe(true);
     });
   });
 });

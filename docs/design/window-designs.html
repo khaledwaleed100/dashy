@@ -1,0 +1,92 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dashy window designs</title><style>
+/*FONTS*/
+:root{--ink:#060b14;--text:#eef6ff;--dim:#a3b6cc;--acc:#5eead4;--on:#04201c;--sky:#7aa7ff;--hot:#fb923c;--line:#ffffff1f;--fill:#ffffff0f;--fill2:#ffffff1c;--panel:#0d1524;--off:#ffffff12;--w1:#5eead438;--w2:#7aa7ff30}
+:root.sand{--ink:#e8ddd0;--text:#2a211a;--dim:#54483e;--acc:#9c3a12;--on:#fff;--sky:#b9703a;--hot:#c2410c;--line:#2a211a26;--fill:#ffffff80;--fill2:#ffffffc4;--panel:#fbf6f0;--off:#2a211a14;--w1:#f7a06466;--w2:#ffdcb27a}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#23272e;color:#fff;font:400 16px/1.4 Barlow,sans-serif}
+.bar{position:sticky;top:0;z-index:9;display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;background:#23272e}
+.bar button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #ffffff40;background:none;color:#fff;font:600 16px Barlow;cursor:pointer}
+.bar button[aria-pressed=true]{background:#fff;color:#111}
+.view{padding:0 16px 24px;overflow-x:auto}.view>p{max-width:70ch;margin:4px 0 14px;color:#dfe4ea}
+.win{position:relative;width:1100px;height:680px;border-radius:12px;overflow:hidden;color:var(--text);background:radial-gradient(60% 55% at 5% 0,var(--w1),transparent 70%),radial-gradient(50% 60% at 100% 30%,var(--w2),transparent 70%),var(--ink)}
+.win button,.pan button{font:600 15px Barlow;color:var(--text);background:var(--fill);border:1px solid var(--line);min-height:40px;padding:0 16px;border-radius:12px;cursor:pointer}
+.win button:hover,.pan button:hover{background:var(--fill2)}.win button.main,.pan button.main{background:var(--acc);border-color:var(--acc);color:var(--on)}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.top{display:flex;align-items:center;gap:26px;padding:18px 28px 0}.top b{font-size:19px;display:flex;gap:10px;align-items:center}
+.top nav{display:flex;gap:4px;margin-left:auto}.top nav button{border:0;background:none;color:var(--dim)}.top nav button.on{color:var(--text);background:var(--fill2)}
+svg.px{fill:var(--acc)}canvas{display:block}
+small,.dim{color:var(--dim);font-size:14px}
+/* A */
+.link{display:grid;grid-template-columns:430px 1fr 210px;align-items:center;padding:34px 44px 0;height:392px}
+.lap{position:relative}.scr{height:262px;border:9px solid var(--panel);outline:1px solid var(--line);border-radius:16px 16px 0 0;background:var(--fill);padding:20px 22px;display:grid;align-content:space-between}
+.base{height:15px;margin:0 -24px;border-radius:0 0 16px 16px;background:var(--panel);outline:1px solid var(--line)}
+.nums{display:flex;gap:30px}.nums div{display:grid}.nums strong{font:700 52px/1 'Barlow Condensed'}
+.ph{height:340px;border:8px solid var(--panel);outline:1px solid var(--line);border-radius:30px;background:var(--fill);padding:22px 14px 14px;display:flex;flex-direction:column;text-align:center;gap:4px}
+.drop{flex:1;margin-top:12px;border:2px dashed var(--acc);border-radius:16px;display:grid;place-content:center;gap:4px;font-weight:600}
+.mid{padding:0 14px;text-align:center}.mid b{display:block;margin-top:10px}.mid button{margin-top:10px}
+.under{display:grid;grid-template-columns:430px 1fr;gap:0 40px;padding:26px 44px 0}.acts{display:flex;gap:10px;justify-content:flex-end;align-items:center}
+.day{position:absolute;inset:auto 44px 22px}.day div{display:flex;justify-content:space-between}
+/* B */
+.led{position:relative;margin:18px 28px 0;padding:22px 24px;border-radius:18px;background:var(--panel);border:1px solid var(--line)}
+.cols{display:grid;grid-template-columns:1fr 1.25fr 1fr;padding:24px 28px}.cols>div{padding:0 26px;border-left:1px solid var(--line)}.cols>div:first-child{border:0;padding-left:0}.cols>div:last-child{padding-right:0}
+h3{margin:0 0 12px;font:600 18px Barlow}.stack{display:grid;gap:8px}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}.row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.led i{position:absolute;top:152px;padding:1px 6px;margin-left:-6px;border-radius:6px;background:var(--panel);font:600 15px Barlow;color:var(--dim)}#b .win{height:610px}
+/* C */
+.desk{position:relative;width:1100px;height:720px;border-radius:12px;overflow:hidden;background:linear-gradient(135deg,#31507e,#7c6a9c 60%,#c98f82)}
+.task{position:absolute;inset:auto 0 0;height:48px;background:#10151ee6;display:flex;align-items:center;justify-content:flex-end;gap:16px;padding:0 18px;font-size:14px}.task svg{width:22px;fill:#5eead4}
+.pan{position:absolute;right:14px;bottom:60px;width:392px;border-radius:20px;border:1px solid var(--line);color:var(--text);padding:18px;display:flex;flex-direction:column;gap:14px;background:radial-gradient(90% 40% at 0 0,var(--w1),transparent 70%),var(--panel)}
+.pan .hd{display:flex;align-items:center;gap:10px}.pan .hd button{margin-left:auto}.three{display:grid;grid-template-columns:repeat(3,1fr)}.three div{display:grid}.three strong{font:700 34px/1.05 'Barlow Condensed'}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid button{min-height:56px;text-align:left}
+.pan .row:last-child{border:0}
+</style></head><body>
+<div class="bar"><button data-v="a" aria-pressed="true">1. Two devices</button><button data-v="b" aria-pressed="false">2. Pixel display</button><button data-v="c" aria-pressed="false">3. Panel by the clock</button><button id="theme" aria-pressed="false">Light colours</button><button id="send">Play a file going across</button></div>
+
+<div class="view" id="a"><p>Your laptop and your phone, joined by a stream of pixels. Drop a file on the phone and the pixels carry it across.</p>
+<div class="win"><div class="top"><b><svg class="px" data-house width="26" height="26"></svg>Dashy</b><nav><button class="on">Home</button><button>Files</button><button>Copies</button><button>Settings</button></nav></div>
+<div class="link"><div class="lap"><div class="scr"><div><b>This laptop</b><br><small>Playing Weightless by Marconi Union</small></div><div class="nums"><div><strong>62°</strong><small>Processor</small></div><div><strong>54°</strong><small>Graphics</small></div><div><strong>78%</strong><small>Battery</small></div></div></div><div class="base"></div></div>
+<div class="mid"><canvas data-stream width="600" height="150" style="width:100%;height:92px"></canvas><b>holiday video.mp4</b><small data-pct>42%, 18 MB a second, 2 minutes left</small><br><button>Cancel</button></div>
+<div class="ph"><b>Pixel 8</b><small>Connected</small><div class="drop">Drop files here<small>or choose them</small></div></div></div>
+<div class="under"><div><small>Files you receive go to Downloads\Dashy. 84 GB free.</small></div><div class="acts"><button>Ring my phone</button><button>Send a link</button><button class="main">Send files</button></div></div>
+<div class="day"><canvas data-day width="2024" height="120" style="width:100%;height:60px"></canvas><div><small>24 hours ago</small><small>Processor temperature, highest 88°</small><small>Now</small></div></div></div></div>
+
+<div class="view" id="b" hidden><p>One big pixel screen, like a digital clock on a desk. You can read it from across the room, and it changes to show what is happening.</p>
+<div class="win"><div class="top"><b><svg class="px" data-house width="26" height="26"></svg>Dashy</b><nav><button class="on">Home</button><button>Files</button><button>Copies</button><button>Settings</button></nav></div>
+<div class="led"><canvas data-led width="1984" height="520" style="width:100%;height:260px"></canvas><i style="left:33px">Processor</i><i style="left:297px">Graphics</i><i style="left:561px">Battery</i></div>
+<div class="cols"><div><h3>Pixel 8 is connected</h3><div class="stack"><button class="main">Send files</button><button>Send a link</button><button>Ring my phone</button></div></div>
+<div><h3>Files</h3><div class="row"><span>holiday video.mp4<br><small data-pct>42%, 18 MB a second, 2 minutes left</small></span><button>Cancel</button></div><div class="row"><span>notes.pdf<br><small>From your phone, 1:42 PM</small></span><button>Open</button></div></div>
+<div><h3>Copies</h3><div class="row"><span>Meeting moved to 4 PM</span></div><div class="row"><span>https://example.com/tickets</span></div><div class="row"><span>12 Nile Street, Alexandria</span></div></div></div></div></div>
+
+<div class="view" id="c" hidden><p>Click the icon beside the clock and this small panel opens, then leaves when you click away. The full window is one click further.</p>
+<div class="desk"><div class="pan"><div class="hd"><svg class="px" data-house width="26" height="26"></svg><div><b>Pixel 8 is connected</b></div><button>Full window</button></div>
+<div><canvas data-stream width="720" height="110" style="width:100%;height:54px"></canvas><div class="row" style="border:0;padding:4px 0 0"><span><b>holiday video.mp4</b><br><small data-pct>42%, 18 MB a second, 2 minutes left</small></span><button>Cancel</button></div></div>
+<div class="grid"><button class="main">Send files</button><button>Send a link</button><button>Ring my phone</button><button>Add a phone</button></div>
+<div class="three"><div><strong>62°</strong><small>Processor</small></div><div><strong>54°</strong><small>Graphics</small></div><div><strong>78%</strong><small>Battery</small></div></div>
+<div><h3 style="margin:0">Copies</h3><div class="row"><span>Meeting moved to 4 PM</span><button>Send</button></div><div class="row"><span>https://example.com/tickets</span><button>Send</button></div></div></div>
+<div class="task"><svg data-house width="22" height="22"></svg><span>ENG</span><span>2:07 PM</span></div></div></div>
+<script>
+const H=["....#....", "...###...", "..#####..", ".#######.", "#########", ".#######.", ".###.###.", ".###.###."];
+document.querySelectorAll('[data-house]').forEach(s=>{s.setAttribute('viewBox','0 0 9 9');s.innerHTML=H.flatMap((r,y)=>[...r].map((c,x)=>c=='#'?`<rect x="${x+.07}" y="${y+.5}" width=".84" height=".84"/>`:'')).join('')});
+const G={0:"01110 10001 10011 10101 11001 10001 01110",1:"00100 01100 00100 00100 00100 00100 01110",2:"01110 10001 00001 00110 01000 10000 11111",3:"11110 00001 00001 01110 00001 00001 11110",4:"00010 00110 01010 10010 11111 00010 00010",5:"11111 10000 11110 00001 00001 10001 01110",6:"01110 10000 10000 11110 10001 10001 01110",7:"11111 00001 00010 00100 01000 01000 01000",8:"01110 10001 10001 01110 10001 10001 01110",9:"01110 10001 10001 01111 00001 00001 01110",":":"0 0 1 0 1 0 0","°":"111 101 111 000 000 000 000","%":"11001 11001 00010 00100 01000 10011 10011"," ":"00 00 00 00 00 00 00"};
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let p=.42,play=false,last=0;const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const temps=Array.from({length:96},(_,i)=>i>38&&i<46?0:48+14*Math.sin(i/9)+8*Math.sin(i/3.1)+(i>70&&i<80?20:0));
+const rnd=(x,y)=>{const v=Math.sin(x*12.9898+y*78.233)*43758.5453;return v-Math.floor(v)};
+function stream(c,t){const g=c.getContext('2d'),u=18,W=Math.floor(c.width/u),R=Math.floor(c.height/u);g.clearRect(0,0,c.width,c.height);const front=p*W;
+ // a solid block of pixels with a crumbling front; loose ones fly ahead and thin out
+ for(let x=0;x<W;x++)for(let y=0;y<R;y++){const r=rnd(x,y),d=x-front;let a=0;if(d<-4*r)a=1;else if(d<0)a=.55;else if(p<1&&d<W*.45){const q=rnd(((x-Math.floor(t*8))%997+997)%997,y+50);if(q>.62+d/W*.8)a=.85-d/W*1.3}
+  g.fillStyle=css('--off');g.globalAlpha=1;g.fillRect(x*u+2,y*u+2,u-5,u-5);if(a>0){g.globalAlpha=Math.max(.15,a);g.fillStyle=d<0?css('--acc'):css('--sky');g.fillRect(x*u+2,y*u+2,u-5,u-5)}}g.globalAlpha=1}
+function day(c){const g=c.getContext('2d'),u=12,W=Math.floor(c.width/u),R=10;g.clearRect(0,0,c.width,c.height);for(let x=0;x<W;x++){const v=temps[Math.floor(x/W*96)],h=v?Math.max(1,Math.round((v-25)/6.5)):0;for(let y=0;y<R;y++){g.fillStyle=y<h?(v>78?css('--hot'):css('--acc')):css('--off');g.fillRect(x*u+1,c.height-(y+1)*u+1,u-3,u-3)}}}
+function text(set,s,x,y,k,col){for(const ch of s){const rows=G[ch].split(' ');rows.forEach((r,j)=>[...r].forEach((b,i)=>{if(b=='1')for(let a=0;a<k;a++)for(let d=0;d<k;d++)set(x+i*k+a,y+j*k+d,col)}));x+=(rows[0].length+1)*k}return x}
+function led(c,t){const g=c.getContext('2d'),u=16,W=124,R=32;g.clearRect(0,0,c.width,c.height);const m=new Map();const set=(x,y,k)=>m.set(x+','+y,k);
+ text(set,'62°',1,1,2,'--acc');text(set,'54°',34,1,2,'--text');text(set,'78%',67,1,2,'--text');
+ H.forEach((r,j)=>[...r].forEach((b,i)=>{if(b=='#')for(let a=0;a<1;a++)set(108+i,3+j,'--acc')}));
+ for(let x=0;x<W;x++){const v=temps[Math.floor(x/W*96)],h=v?Math.max(1,Math.round((v-30)/6)):0;for(let y=0;y<h;y++)set(x,28-y-0,v>78?'--hot':'--sky')}
+ for(let x=0;x<W;x++)if(x/W<p)set(x,31,'--acc');
+ const cols={};for(let y=0;y<R;y++)for(let x=0;x<W;x++){const k=m.get(x+','+y)||'--off';g.fillStyle=cols[k]??=css(k);g.fillRect(x*u+2,y*u+2,u-4,u-4)}}
+function draw(t){document.querySelectorAll('.view:not([hidden]) [data-stream]').forEach(c=>stream(c,t));document.querySelectorAll('.view:not([hidden]) [data-day]').forEach(day);document.querySelectorAll('.view:not([hidden]) [data-led]').forEach(c=>led(c,t));
+ const left=Math.ceil((1-p)*200);document.querySelectorAll('[data-pct]').forEach(e=>e.textContent=p>=1?'Arrived on your phone':`${Math.round(p*100)}%, 18 MB a second, ${left>60?Math.ceil(left/60)+' minutes':left+' seconds'} left`)}
+let clock=0;function tick(now){const dt=Math.min(.1,(now-last)/1000);last=now;if(play){clock+=still?0:dt;p=Math.min(1,p+dt/6);draw(clock);if(p>=1)play=false}requestAnimationFrame(tick)}
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-v]').forEach(x=>x.setAttribute('aria-pressed',x==b));document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!=b.dataset.v);draw(clock)});
+theme.onclick=()=>{theme.setAttribute('aria-pressed',document.documentElement.classList.toggle('sand'));draw(clock)};
+send.onclick=()=>{p=0;play=true};draw(0);requestAnimationFrame(tick);
+</script></body></html>

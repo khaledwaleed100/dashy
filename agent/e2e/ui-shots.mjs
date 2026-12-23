@@ -22,7 +22,14 @@ for (let m = 1439; m >= 0; m--) {
   if (m > 700 && m < 900) continue; // asleep: a gap
   temps.push({ t: now - m * 60000, cpu: Math.round(58 + 7 * Math.sin(m / 47) + (m > 240 && m < 360 ? 33 : 0)) });
 }
+const transfer = (o) => ({ id: 't1', dir: 'out', phone: 'Pixel 8', state: 'running', files: [{ name: 'holiday video.mp4', size: 1_900_000_000 }], count: 1, total: 1_900_000_000, done: 800_000_000, rate: 18_900_000, left: 110, ...o });
+const offer = () => transfer({ id: 'o1', dir: 'in', state: 'asking', count: 12, total: 48_000_000, done: 0, secondsLeft: 87,
+  files: [{ name: 'IMG_2041.jpg', size: 4_100_000 }, { name: 'تقرير <b>x</b> with a very long name that has to wrap somewhere sensible and keep going.pdf', size: 90_000 }, { name: 'notes.txt', size: 900 }] });
+const looks = { theme: 'mint', mode: 'system', photo: null };
 const full = () => ({
+  room: { drive: 'C:', folder: 'Downloads\\Dashy', free: 90194313216 }, can: { files: true, link: true, ring: true, why: {} }, ring: 'off', look: { ...looks }, widget: true, folderChanged: false,
+  transfers: [transfer({}), transfer({ id: 't2', state: 'failed', error: "Your phone doesn't have enough free space for that." }), transfer({ id: 't3', dir: 'in', state: 'done', done: 1_900_000_000 })],
+  clips: { on: true, items: [{ id: 'c1', at: Date.now() - 60000, kind: 'text', text: 'https://example.com/a/very/long/address?with=things', link: true }, { id: 'c2', at: Date.now() - 120000, kind: 'image', preview: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22180%22 height=%2290%22%3E%3Crect width=%22180%22 height=%2290%22 fill=%22%23789%22/%3E%3C/svg%3E' }] },
   version: '0.12.0', name: 'LAPTOP-7', phones: 1,
   reading: { cpu: 18, cpuTemp: 62, gpu: 7, gpuTemp: 54, ram: 41, battery: { percent: 78, plugged: false } },
   temps, playing: { title: 'Weightless', artist: 'Marconi Union', status: 'playing' },
@@ -34,21 +41,30 @@ const full = () => ({
   settings: { startup: { on: true, other: false }, alerts: { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: false, limit: 100 }, power: { on: true } },
     browser: 'chrome', browsers: [{ id: 'chrome', name: 'Google Chrome' }, { id: 'edge', name: 'Microsoft Edge' }] },
 });
-const empty = () => ({ ...full(), phones: 0, reading: null, temps: [], playing: null, files: [] });
+const empty = () => ({ ...full(), transfers: [], clips: { on: false, items: [] }, can: { files: false, link: false, ring: false, why: { files: 'Open Dashy on your phone, or turn on Alerts on this phone in its Settings.', link: 'Open Dashy on your phone, or turn on Alerts on this phone in its Settings.', ring: 'Turn on Alerts on this phone in the phone\'s Settings.' } }, phones: 0, reading: null, temps: [], playing: null, files: [] });
 
-let state = full(), down = false;
+let state = full(), down = false, photo = null;
 const posts = [];
 const server = createServer(async (req, res) => {
-  const headers = { 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:" };
+  const headers = { 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:" };
   const send = (status, type, body) => { res.writeHead(status, { ...headers, 'Content-Type': type }); res.end(body); };
   const name = { '/': 'index.html', '/app.css': 'app.css', '/app.js': 'app.js' }[req.url];
   if (name) return send(200, { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript' }[name.split('.')[1]], await readFile(new URL(name, page_)));
   if (req.headers['x-dashy-key'] !== KEY) return send(403, 'application/json', '{}');
   if (down) return req.socket.destroy();
+  if (req.url === '/api/photo' && req.method === 'GET') return send(200, 'image/jpeg', photo);
+  if (req.url === '/api/photo' && req.method === 'PUT') {
+    const parts = [];
+    for await (const c of req) parts.push(c);
+    photo = Buffer.concat(parts);
+    state.look = { ...state.look, photo: (state.look.photo ?? 0) + 1 };
+    return send(200, 'application/json', JSON.stringify({ ok: true, data: state.look }));
+  }
   if (req.method === 'GET') return send(200, 'application/json', JSON.stringify(state));
   let body = '';
   for await (const c of req) body += c;
   posts.push([req.url.slice(5), JSON.parse(body)]);
+  if (req.url === '/api/look') { state.look = { ...state.look, ...JSON.parse(body) }; return send(200, 'application/json', JSON.stringify({ ok: true, data: state.look })); }
   send(200, 'application/json', JSON.stringify({ ok: true, ...(req.url.endsWith('code') ? { data: { svg, code } } : {}) }));
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -69,10 +85,10 @@ const nav = (page, name) => page.getByRole('navigation').getByRole('button', { n
 
 for (const [w, h] of [[900, 600], [1400, 900]]) {
   for (const scheme of ['light', 'dark']) {
-    const shot = (page, name) => page.screenshot({ path: `${out}/${w}x${h}-${scheme}-${name}.png` });
+    const shot = (page, name) => page.screenshot({ path: `${out}/${w}x${h}-${scheme}-${name}.png`, animations: 'disabled' });
     state = full();
     let page = await open({ width: w, height: h }, scheme);
-    await page.getByText('Your phone is connected').waitFor();
+    await page.getByText('Your phone is connected', { exact: true }).waitFor();
     assert.equal(new URL(page.url()).hash, '', 'the key leaves the address bar');
     await shot(page, 'overview');
     await nav(page, 'Phones');
@@ -84,6 +100,8 @@ for (const [w, h] of [[900, 600], [1400, 900]]) {
     assert.equal(await page.locator('#code').inputValue(), '', 'the code is gone after leaving');
     assert.equal(await page.locator('#files li b b').count(), 0, 'names are text, not markup');
     await shot(page, 'files');
+    await nav(page, 'Copies');
+    await shot(page, 'copies');
     await nav(page, 'Settings');
     await shot(page, 'settings');
     await nav(page, 'Phones');
@@ -101,7 +119,7 @@ for (const [w, h] of [[900, 600], [1400, 900]]) {
     page = await open({ width: w, height: h }, scheme);
     await page.locator('#qr').waitFor();
     await shot(page, 'first-run');
-    for (const [name, label] of [['Overview', 'empty-overview'], ['Files', 'empty-files']]) { await nav(page, name); await shot(page, label); }
+    for (const [name, label] of [['Overview', 'empty-overview'], ['Files', 'empty-files'], ['Copies', 'empty-copies']]) { await nav(page, name); await shot(page, label); }
     await page.context().close();
 
     page = await open({ width: w, height: h }, scheme, '');
@@ -117,7 +135,7 @@ posts.length = 0;
 const page = await open({ width: 900, height: 600 }, 'light');
 await page.locator('#qr').waitFor();
 state = full();
-await page.getByText('Your phone is connected').waitFor();
+await page.getByText('Your phone is connected', { exact: true }).waitFor();
 await nav(page, 'Settings');
 const limit = page.getByLabel('Hot limit in degrees');
 await limit.fill('8');
@@ -140,6 +158,120 @@ assert.deepEqual(posts.filter(([p]) => p !== 'code'), [
 ]);
 const wrong = await open({ width: 900, height: 600 }, 'light', '#k=wrong');
 await wrong.getByText('Open Dashy from the icon beside the clock.').waitFor();
+
+// Contrast, measured: every line of text against the worst pixel behind it, with the text itself made see-through.
+async function contrast(page, label) {
+  await page.waitForTimeout(700); // motion over
+  const texts = await page.evaluate(() => {
+    const out = [];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) {
+      const e = n.parentElement;
+      if (!n.textContent.trim() || e.closest(':disabled, [hidden], option, select, dialog:not([open])')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) {
+        const x = r.x + r.width / 2, y = r.y + r.height / 2;
+        const top = document.elementFromPoint(x, y);
+        if (r.width > 4 && r.height > 4 && top && (e === top || e.contains(top)) && r.bottom <= innerHeight) out.push({ x: r.x, y: r.y, w: r.width, h: r.height, color: getComputedStyle(e).color, text: n.textContent.trim().slice(0, 30) });
+      }
+    }
+    return out;
+  });
+  const bare = await page.addStyleTag({ content: '* { color: transparent !important; text-shadow: none !important; caret-color: transparent !important; } ::placeholder { color: transparent !important; }' }).catch(() => null);
+  if (!bare) await page.evaluate(() => { const s = new CSSStyleSheet(); s.replaceSync('* { color: transparent !important; }'); document.adoptedStyleSheets = [s]; });
+  const png = (await page.screenshot({ animations: 'disabled' })).toString('base64');
+  await bare?.evaluate((e) => e.remove());
+  await page.evaluate(() => { document.adoptedStyleSheets = []; });
+  const worst = await meter.evaluate(async ({ png, texts }) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + png;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const lin = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+    const lum = (r, gr, b) => 0.2126 * lin(r) + 0.7152 * lin(gr) + 0.0722 * lin(b);
+    let low = { ratio: 99 };
+    for (const t of texts) {
+      const [r, gr, b] = t.color.match(/[\d.]+/g).map(Number);
+      const fg = lum(r, gr, b);
+      const px = g.getImageData(t.x, t.y, Math.max(1, t.w), Math.max(1, t.h)).data;
+      for (let i = 0; i < px.length; i += 16) {
+        const bg = lum(px[i], px[i + 1], px[i + 2]);
+        const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+        if (ratio < low.ratio) low = { ratio, text: t.text };
+      }
+    }
+    return low;
+  }, { png, texts });
+  measured.push([label, worst.ratio]);
+  if (worst.ratio < 4.5) errors.push(`contrast ${worst.ratio.toFixed(2)} in ${label}: ${worst.text}`);
+}
+
+// bypassCSP only so that the measuring style can be added; the runs above keep the page's CSP
+const meter = await browser.newPage();
+const measured = [];
+const picture = (kind) => meter.evaluate((kind) => {
+  const c = document.createElement('canvas');
+  c.width = 1600; c.height = 1000;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 1600, 1000);
+  if (kind === 'busy') for (let i = 0; i < 1500; i++) { g.fillStyle = `hsl(${(i * 47) % 360} 90% ${30 + (i % 7) * 10}%)`; g.fillRect((i * 137) % 1600, (i * 89) % 1000, 30 + (i % 90), 20 + (i % 60)); }
+  return c.toDataURL('image/png').split(',')[1];
+}, kind);
+const themed = async (w, h) => {
+  const context = await browser.newContext({ viewport: { width: w, height: h }, bypassCSP: true, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(url + `#k=${KEY}`);
+  await page.getByText('Your phone is connected', { exact: true }).waitFor();
+  return page;
+};
+const PAGES = ['Overview', 'Phones', 'Files', 'Copies', 'Settings'];
+async function tour(page, tag) {
+  for (const name of PAGES) {
+    await nav(page, name);
+    await page.screenshot({ path: `${out}/${tag}-${name.toLowerCase()}.png` });
+    await contrast(page, `${tag}-${name}`);
+  }
+}
+for (const theme of ['mint', 'sand', 'violet', 'ice']) {
+  for (const mode of ['light', 'dark']) {
+    state = full();
+    state.look = { theme, mode, photo: null };
+    state.ring = 'ringing';
+    const page = await themed(900, 600);
+    await tour(page, `${theme}-${mode}`);
+    state.transfers = [offer(), ...state.transfers];
+    await page.locator('.offer').waitFor();
+    await nav(page, 'Files');
+    await page.screenshot({ path: `${out}/${theme}-${mode}-offer.png` });
+    await contrast(page, `${theme}-${mode}-offer`);
+    await page.context().close();
+  }
+}
+for (const kind of ['white', 'busy']) {
+  for (const [w, h] of [[900, 600], [1400, 900]]) {
+    state = full();
+    state.transfers = [offer(), ...state.transfers];
+    const page = await themed(w, h);
+    await nav(page, 'Settings');
+    await page.locator('#photo-file').setInputFiles({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from(await picture(kind), 'base64') });
+    await page.locator('#wall:not([hidden])').waitFor();
+    await tour(page, `photo-${kind}-${w}`);
+    await page.context().close();
+  }
+}
+// the drop area, and copies being made ready
+state = full();
+const dp = await themed(900, 600);
+await dp.evaluate(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'a.txt')); dispatchEvent(new DragEvent('dragover', { dataTransfer: d, cancelable: true })); });
+await dp.screenshot({ path: `${out}/dropzone.png` });
+await dp.context().close();
+console.log('lowest contrast measured:', Math.min(...measured.map((m) => m[1])).toFixed(2), 'over', measured.length, 'views');
 
 await browser.close();
 server.close();

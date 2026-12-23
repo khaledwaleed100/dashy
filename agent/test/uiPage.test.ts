@@ -7,10 +7,10 @@ import { parseHTML } from 'linkedom';
 const read = (name: string) => readFileSync(new URL(`../src/ui/page/${name}`, import.meta.url), 'utf8');
 const html = read('index.html'), css = read('app.css'), js = read('app.js');
 
-test('window page: title, the four pages, and only its own files', () => {
+test('window page: title, the five pages, and only its own files', () => {
   const { document } = parseHTML(html);
   assert.equal(document.querySelector('title')?.textContent, 'Dashy'); // the tray helper finds the window by it
-  assert.deepEqual([...document.querySelectorAll('[data-page]')].map((b) => b.textContent), ['Overview', 'Phones', 'Files', 'Settings']);
+  assert.deepEqual([...document.querySelectorAll('[data-page]')].map((b) => b.textContent), ['Overview', 'Phones', 'Files', 'Copies', 'Settings']);
   assert.deepEqual([...document.querySelectorAll('script')].map((s) => s.getAttribute('src')), ['app.js']); // the CSP allows no inline script
   assert.equal(document.querySelectorAll('style, [style]').length, 0);
   assert.doesNotMatch(css + js, /@import|url\(\s*['"]?https?:/);
@@ -49,4 +49,154 @@ test('window page: says which window it is, closes when told, says goodbye, open
   assert.equal(bye.o.keepalive, true);
   assert.deepEqual(JSON.parse(bye.o.body), { id });
   void window;
+});
+
+// A page wired to a pretend laptop: what it posts and uploads is written down in order.
+const base = () => ({
+  version: '0.12.0', name: 'L', phones: 1, reading: null, temps: [], playing: null, files: [],
+  settings: { startup: null, alerts: { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: true, limit: 90 }, power: { on: true } }, browser: '', browsers: [] },
+  transfers: [] as any[], room: { drive: 'C:', folder: 'Downloads\\Dashy', free: 90194313216 },
+  can: { files: true, link: true, ring: true, why: {} as any }, ring: 'off',
+  clips: { on: false, items: [] as any[] }, look: { theme: 'mint', mode: 'system', photo: null as number | null }, widget: false, folderChanged: false,
+});
+const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+async function start(over: Partial<ReturnType<typeof base>> = {}, store: Record<string, string> = {}) {
+  const { window, document } = parseHTML(html);
+  const calls: [string, any][] = [], timers: { f: () => void; ms: number }[] = [], uploads: any[] = [], on: Record<string, (e: any) => void> = {};
+  const state = { ...base(), ...over };
+  (document as any).addEventListener = (n: string, f: any) => { on[n] = f; };
+  class XHR {
+    upload: any = {}; status = 200; responseText = '{"ok":true}'; url = ''; headers: Record<string, string> = {}; aborted = false; onload: any; onerror: any; onabort: any;
+    open(_m: string, u: string) { this.url = u; }
+    setRequestHeader(k: string, v: string) { this.headers[k] = v; }
+    send() { uploads.push(this); calls.push([this.url.slice(5), null]); }
+    abort() { this.aborted = true; this.onabort?.(); }
+  }
+  runInNewContext(js, {
+    document, location: { hash: '#k=abc', pathname: '/' }, history: { replaceState: () => {} },
+    sessionStorage: { getItem: () => 'abc', setItem() {} },
+    localStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } },
+    window: { close() {} }, addEventListener: (n: string, f: any) => { on[n] = f; }, XMLHttpRequest: XHR,
+    fetch: async (url: string, o: any) => {
+      if (url === '/api/state') return { status: 200, ok: true, json: async () => structuredClone(state) };
+      calls.push([url.slice(5), o.body ? JSON.parse(o.body) : null]);
+      const data = url === '/api/send/drop' ? { drop: 'd1' } : url === '/api/send/drop/done' ? { id: 'x' } : undefined;
+      return { status: 200, ok: true, json: async () => ({ ok: true, data }) };
+    },
+    setTimeout: (f: () => void, ms: number) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: () => {}, AbortSignal, crypto, navigator: {},
+    Option: class {},
+  });
+  await tick();
+  const $ = (id: string) => document.getElementById(id) as any;
+  const fire = (e: any, type: string, extra: object = {}) => e.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), extra));
+  const poll = async () => { on.visibilitychange(undefined); await tick(); };
+  const button = (name: string, root: any = document) => [...root.querySelectorAll('button')].find((b: any) => b.textContent === name) as any;
+  const drop = async (files: any[], items?: any[]) => { on.drop({ preventDefault() {}, dataTransfer: { types: ['Files'], files, items } }); await tick(); };
+  return { document, state, calls, uploads, timers, store, $, fire, poll, button, drop };
+}
+const transfer = (o: object) => ({ id: 'a1', dir: 'in', phone: 'Pixel', state: 'asking', files: [{ name: 'a.txt', size: 5 }], count: 1, total: 5, done: 0, rate: null, left: null, ...o });
+
+test('window page: an offer shows names as text, and Receive posts once even when double-clicked', async () => {
+  const name = '<b>x</b>‮gpj.exe';
+  const p = await start({ transfers: [transfer({ files: [{ name, size: 5 }], secondsLeft: 90 })] });
+  assert.ok(p.$('offers').textContent.includes(name));
+  assert.equal(p.document.querySelectorAll('#offers b b, #transfers b b').length, 0);
+  assert.match(p.$('offers').textContent, /90 s/);
+  const yes = p.button('Receive');
+  p.fire(yes, 'click'); p.fire(yes, 'click');
+  await tick();
+  assert.deepEqual(p.calls, [['transfers/answer', { id: 'a1', accept: true }]]);
+  assert.equal(p.timers.at(-1)!.ms, 700);
+});
+
+test('window page: rate and time, a row updated in place, finished ones say how', async () => {
+  const run = transfer({ dir: 'out', state: 'running', total: 100 * 1048576, done: 42 * 1048576, rate: 18 * 1048576, left: 100 });
+  const p = await start({ transfers: [run] });
+  const row = p.$('transfers').children[0];
+  assert.match(row.textContent, /42% · 18 MB\/s · 2 min left/);
+  const cancel = p.button('Cancel', row);
+  p.state.transfers = [{ ...run, done: 90 * 1048576, rate: 1.5 * 1048576, left: 7 }];
+  await p.poll();
+  assert.equal(p.$('transfers').children[0], row);
+  assert.equal(p.button('Cancel', row), cancel);
+  assert.match(row.textContent, /90% · 1\.5 MB\/s · 7 s left/);
+  p.state.transfers = [{ ...run, state: 'failed', error: "The laptop couldn't save that file.", left: 4000 }];
+  await p.poll();
+  assert.match(row.textContent, /couldn't save/);
+  assert.ok(cancel.hidden);
+  assert.equal(p.$('clear').hidden, false);
+  assert.equal(p.timers.at(-1)!.ms, 2000);
+});
+
+test('window page: buttons that cannot work are off and say why', async () => {
+  const why = { files: 'Update Dashy on your phone first.', link: 'Update Dashy on your phone first.', ring: "Your phone isn't on this Wi-Fi right now." };
+  const p = await start({ can: { files: false, link: false, ring: false, why } });
+  for (const id of ['send-files', 'link-send', 'ring']) assert.equal(p.$(id).disabled, true, id);
+  assert.equal(p.$('files-why').textContent, why.files);
+  assert.equal(p.$('link-why').textContent, why.link);
+  assert.equal(p.$('ring-why').textContent, why.ring);
+  p.fire(p.$('ring'), 'click');
+  await p.drop([{ name: 'a', size: 1 }]);
+  assert.deepEqual(p.calls, []);
+});
+
+test('window page: ring, then stop, then found', async () => {
+  const p = await start();
+  p.fire(p.$('ring'), 'click');
+  await tick();
+  p.state.ring = 'ringing';
+  await p.poll();
+  assert.equal(p.$('ring').textContent, 'Stop ringing');
+  p.fire(p.$('ring'), 'click');
+  await tick();
+  p.state.ring = 'found';
+  await p.poll();
+  assert.equal(p.$('ring-why').textContent, 'Found it');
+  assert.deepEqual(p.calls, [['ring', { on: true }], ['ring', { on: false }]]);
+});
+
+test('window page: dropping two files uploads one after the other, then asks the phone', async () => {
+  const p = await start();
+  await p.drop([{ name: 'a', size: 1 }, { name: 'b', size: 2 }]);
+  assert.match(p.$('preparing').textContent, /Getting ready/);
+  assert.equal(p.uploads.length, 1);
+  assert.equal(p.uploads[0].headers['X-Dashy-Key'], 'abc');
+  p.uploads[0].onload(); await tick();
+  p.uploads[1].onload(); await tick();
+  assert.deepEqual(p.calls, [['send/drop', { files: [{ name: 'a', size: 1 }, { name: 'b', size: 2 }] }], ['send/drop/d1/0', null], ['send/drop/d1/1', null], ['send/drop/done', { drop: 'd1' }]]);
+  assert.equal(p.$('preparing').hidden, true);
+});
+
+test('window page: Cancel in the middle of an upload stops it and deletes the copies', async () => {
+  const p = await start();
+  await p.drop([{ name: 'a', size: 1 }, { name: 'b', size: 2 }]);
+  p.fire(p.$('drop-cancel'), 'click');
+  await tick();
+  assert.ok(p.uploads[0].aborted);
+  assert.equal(p.uploads.length, 1);
+  assert.deepEqual(p.calls.at(-1), ['send/drop/cancel', { drop: 'd1' }]);
+  assert.equal(p.$('preparing').hidden, true);
+});
+
+test('window page: a dropped folder is refused', async () => {
+  const p = await start();
+  await p.drop([{ name: 'dir', size: 0 }], [{ webkitGetAsEntry: () => ({ isDirectory: true }) }]);
+  assert.deepEqual(p.calls, []);
+  assert.equal(p.$('toast').textContent, "Dashy can't send folders. Zip it first.");
+});
+
+test('window page: copies are text, links send, the look is applied and remembered', async () => {
+  const p = await start({ clips: { on: true, items: [{ id: 'c1', at: Date.now(), kind: 'text', text: '<img src=x>' }] }, look: { theme: 'violet', mode: 'light', photo: null } });
+  assert.ok(p.$('clips').textContent.includes('<img src=x>'));
+  assert.equal(p.$('clips').querySelectorAll('img:not([hidden])').length, 0);
+  p.fire(p.button('Send to phone', p.$('clips')), 'click');
+  p.$('link').value = 'https://example.com';
+  p.fire(p.$('link-form'), 'submit');
+  await tick();
+  assert.deepEqual(p.calls, [['clips/send', { id: 'c1' }], ['link', { url: 'https://example.com' }]]);
+  const root = p.document.documentElement as any;
+  assert.deepEqual([root.getAttribute('data-theme'), root.getAttribute('data-mode')], ['violet', 'light']);
+  assert.equal(JSON.parse(p.store['dashy-look']).theme, 'violet');
+  const q = await start({ look: undefined as any }, p.store);
+  assert.equal((q.document.documentElement as any).getAttribute('data-theme'), 'violet');
 });

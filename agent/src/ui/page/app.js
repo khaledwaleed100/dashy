@@ -21,6 +21,8 @@ function stop(text) {
   ended = true;
   clearTimeout(timer);
   hideCode();
+  dropping?.cancel();
+  $('dropzone').hidden = true;
   if ($('confirm').open) $('confirm').close('no');
   $('app').hidden = true;
   $('message').hidden = false;
@@ -73,7 +75,8 @@ async function poll() {
     if (!ended) offline(true);
   }
   asking = false;
-  if (!ended) timer = setTimeout(poll, document.hidden ? 10000 : 2000); // out of sight it still has to hear "close"
+  const moving = state?.transfers?.some((t) => t.state === 'asking' || t.state === 'running');
+  if (!ended) timer = setTimeout(poll, document.hidden ? 10000 : moving ? 700 : 2000); // out of sight it still has to hear "close"
 }
 
 function go(to) {
@@ -232,6 +235,10 @@ function render(next) {
     set('playing-artist', p.artist ? 'by ' + p.artist : '');
   }
   files(next.files);
+  transfers(next);
+  reach(next);
+  copies(next);
+  extras(next);
   set('version', next.version);
   set('name', next.name);
   settings(next.settings);
@@ -243,7 +250,7 @@ async function change(control, path, body) {
   busy.delete(control);
   delete control.dataset.dirty;
   if (control === $('browser')) delete control.dataset.sig;
-  if (!ok && state && !ended) settings(state.settings); // back to what the laptop says
+  if (!ok && state && !ended) { settings(state.settings); copies(state); extras(state); } // back to what the laptop says
   poll();
   return ok;
 }
@@ -307,10 +314,397 @@ $('quit').addEventListener('click', async () => {
     window.close();
   }
 });
+// ---- transfers ----
+
+const plural = (n) => (n === 1 ? '1 file' : n + ' files');
+const amount = (n) => (n >= 10485760 && n < 1073741824 ? Math.round(n / 1048576) + ' MB' : size(n));
+const timeLeft = (s) => (s < 60 ? Math.max(1, Math.round(s)) + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.round((s % 3600) / 60) + ' min') + ' left';
+const where = (room) => (room.drive ? room.drive + ' drive, ' : '') + room.folder + ', ' + size(room.free).replace('.0 ', ' ') + ' free';
+const NO_FOLDER = "The folder isn't there. Pick another in Settings.";
+const final = (s) => ['done', 'declined', 'cancelled', 'expired', 'failed'].includes(s);
+const make = (tag, cls, text) => { const e = el(tag, text); if (cls) e.className = cls; return e; };
+const press = (label, run, cls) => { const b = make('button', cls, label); b.type = 'button'; b.addEventListener('click', () => { if (!b.disabled) run(b); }); return b; };
+const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+
+// One element for each item, kept between polls, so a focused button keeps its focus.
+const kept = new WeakMap();
+function sync(box, items, create, update) {
+  const had = kept.get(box) || new Map(), now = new Map();
+  items.forEach((item, i) => {
+    const node = had.get(item.id) || create(item);
+    now.set(item.id, node);
+    update(node, item);
+    if (box.children[i] !== node) box.insertBefore(node, box.children[i] || null);
+  });
+  for (const [id, node] of had) if (!now.has(id)) node.remove();
+  kept.set(box, now);
+}
+
+function title(t) {
+  return t.count === 1 ? t.files[0].name : plural(t.count);
+}
+
+function names(list, t) {
+  const sig = JSON.stringify(t.files);
+  if (list.dataset.sig === sig) return;
+  list.dataset.sig = sig;
+  const rows = t.files.map((f) => {
+    const li = el('li');
+    const name = make('span', 'name', f.name);
+    name.setAttribute('dir', 'auto');
+    li.append(name, make('span', 'size', size(f.size)));
+    return li;
+  });
+  if (t.count > t.files.length) rows.push(el('li', 'and ' + (t.count - t.files.length) + ' more'));
+  list.replaceChildren(...rows);
+}
+
+function status(t) {
+  if (t.state === 'running') {
+    const pct = t.total ? Math.floor((t.done / t.total) * 100) : 100;
+    return [pct + '%', t.rate == null ? null : amount(t.rate) + '/s', t.left == null ? null : timeLeft(t.left)].filter(Boolean).join(' · ');
+  }
+  if (t.state === 'asking') return (t.dir === 'in' ? 'Waiting for your answer' : 'Waiting for your phone to say yes') + (t.secondsLeft == null ? '' : ', ' + t.secondsLeft + ' s');
+  return { waiting: 'Waiting for the connection', done: t.dir === 'in' ? 'Saved' : 'Sent', declined: 'Declined', cancelled: 'Cancelled', expired: 'Nobody answered in time' }[t.state] || t.error || "That didn't work.";
+}
+
+function row(t) {
+  const li = make('li', 'transfer glass arrive');
+  const bar = make('div', 'bar');
+  bar.append(el('div'));
+  const foot = make('div', 'foot');
+  foot.append(make('span', 'status'), press('Cancel', () => post('transfers/cancel', { id: t.id }).then(poll), 'cancel'));
+  li.append(el('b'), make('span', 'who'), make('ul', 'names'), bar, foot);
+  return li;
+}
+
+function fillRow(li, t) {
+  const q = (s) => li.querySelector(s);
+  put(q('b'), title(t));
+  q('b').setAttribute('dir', 'auto');
+  put(q('.who'), (t.dir === 'in' ? 'From ' : 'To ') + (t.phone || 'your phone') + ', ' + size(t.total));
+  q('.names').hidden = t.count === 1;
+  names(q('.names'), t);
+  q('.bar').hidden = t.state !== 'running' && t.state !== 'waiting';
+  q('.bar div').style.transform = 'scaleX(' + (t.total ? Math.min(1, t.done / t.total) : 0) + ')';
+  put(q('.status'), status(t));
+  q('.status').classList.toggle('bad', t.state === 'failed');
+  q('.cancel').hidden = final(t.state);
+}
+
+const answered = new Set(); // offers already answered here: a second click posts nothing
+function offerCard(t) {
+  const card = make('div', 'offer glass arrive');
+  const answer = async (accept) => {
+    if (answered.has(t.id)) return;
+    answered.add(t.id);
+    for (const b of card.querySelectorAll('button')) b.disabled = true;
+    if (!(await post('transfers/answer', { id: t.id, accept }))) {
+      answered.delete(t.id);
+      for (const b of card.querySelectorAll('button')) b.disabled = false;
+    }
+    poll();
+  };
+  const buttons = make('div', 'buttons');
+  buttons.append(press('Decline', () => answer(false), 'no'), press('Receive', () => answer(true), 'primary yes'));
+  card.append(el('h2'), make('ul', 'names'), make('p', 'hint to'), make('p', 'seconds'), buttons);
+  return card;
+}
+
+function transfers(s) {
+  const list = s.transfers || [], room = s.room;
+  set('room', room === undefined ? '' : room ? 'Files from your phone go to ' + where(room) : NO_FOLDER);
+  sync($('offers'), list.filter((t) => t.dir === 'in' && t.state === 'asking'), offerCard, (card, t) => {
+    put(card.querySelector('h2'), (t.phone || 'Your phone') + ' wants to send ' + plural(t.count) + ', ' + size(t.total));
+    names(card.querySelector('.names'), t);
+    put(card.querySelector('.to'), room ? 'Saves to ' + where(room) : NO_FOLDER);
+    put(card.querySelector('.seconds'), t.secondsLeft == null ? '' : t.secondsLeft + ' s to answer');
+  });
+  sync($('transfers'), list.filter((t) => !(t.dir === 'in' && t.state === 'asking')), row, fillRow);
+  $('clear').hidden = !list.some((t) => final(t.state));
+}
+
+// ---- sending from this laptop ----
+
+let dropping = null; // the drop being copied: { cancel() }
+
+function upload(url, file, progress, hold) {
+  return new Promise((done) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', url);
+    x.setRequestHeader('X-Dashy-Key', key);
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.upload.onprogress = (e) => progress(e.loaded);
+    x.onload = () => {
+      let a = {};
+      try { a = JSON.parse(x.responseText); } catch { /* below */ }
+      if (x.status === 403) stop(LOCKED);
+      else if (!a.ok) toast(a.error || "That didn't work.", true);
+      done(!!a.ok);
+    };
+    x.onerror = () => { toast(GONE, true); done(false); };
+    x.onabort = () => done(false);
+    hold(x);
+    x.send(file);
+  });
+}
+
+async function send(files) {
+  let request = null, cancelled = false;
+  dropping = { cancel: () => { cancelled = true; $('preparing').hidden = true; request?.abort(); } };
+  const total = files.reduce((n, f) => n + f.size, 0);
+  let sent = 0;
+  const show = (now) => {
+    const part = total ? Math.min(1, now / total) : 0;
+    $('drop-fill').style.transform = 'scaleX(' + part + ')';
+    set('drop-percent', Math.floor(part * 100) + '% of ' + size(total));
+  };
+  set('drop-name', files.length === 1 ? files[0].name : plural(files.length));
+  show(0);
+  $('preparing').hidden = false;
+  const started = await post('send/drop', { files: files.map((f) => ({ name: f.name, size: f.size })) });
+  const drop = started?.data?.drop;
+  let ok = !!drop;
+  for (let i = 0; ok && !cancelled && i < files.length; i++) {
+    ok = await upload('/api/send/drop/' + encodeURIComponent(drop) + '/' + i, files[i], (n) => show(sent + n), (x) => { request = x; });
+    sent += files[i].size;
+    show(sent);
+  }
+  if (drop && ok && !cancelled) await post('send/drop/done', { drop });
+  else if (drop) await post('send/drop/cancel', { drop });
+  dropping = null;
+  $('preparing').hidden = true;
+  poll();
+}
+
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+for (const type of ['dragenter', 'dragover']) {
+  addEventListener(type, (e) => {
+    if (!hasFiles(e) || $('app').hidden) return;
+    e.preventDefault();
+    $('dropzone').hidden = false;
+  });
+}
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('dropzone').hidden = true; });
+addEventListener('dragend', () => { $('dropzone').hidden = true; });
+addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); // or the browser would open the file in place of this page
+  $('dropzone').hidden = true;
+  if (ended || !state) return;
+  if ([...(e.dataTransfer.items || [])].some((i) => i.webkitGetAsEntry?.()?.isDirectory)) return toast("Dashy can't send folders. Zip it first.", true);
+  if (state.can && !state.can.files) return toast(state.can.why?.files || "Dashy can't send files right now.", true);
+  if (dropping) return toast('Wait until the first files are ready.', true);
+  const files = [...e.dataTransfer.files];
+  if (files.length > 100) return toast('Dashy can send up to 100 files at once.', true);
+  if (files.length) { go('files'); send(files); }
+});
+$('drop-cancel').addEventListener('click', () => dropping?.cancel());
+let picking = false;
+$('send-files').addEventListener('click', async () => {
+  if (picking || $('send-files').disabled) return;
+  picking = $('send-files').disabled = true;
+  await post('send/pick'); // answers when Windows' file window closes
+  picking = false;
+  if (state) reach(state);
+  poll();
+});
+$('clear').addEventListener('click', () => post('transfers/clear').then(poll));
+
+// ---- ring and links ----
+
+function reach(s) {
+  const can = s.can || { files: false, link: false, ring: false, why: {} }, ringing = s.ring === 'ringing';
+  $('send-files').disabled = picking || !can.files;
+  set('files-why', can.files ? '' : can.why.files || '');
+  put($('ring'), ringing ? 'Stop ringing' : 'Ring my phone');
+  $('ring').classList.toggle('primary', ringing);
+  $('ring').disabled = !ringing && !can.ring;
+  set('ring-why', s.ring === 'found' ? 'Found it' : ringing ? 'Your phone is ringing' : can.ring ? '' : can.why.ring || '');
+  $('link-send').disabled = linking || !can.link;
+  set('link-why', can.link ? '' : can.why.link || '');
+}
+
+let linking = false; // one link at a time, however often Enter is pressed
+$('ring').addEventListener('click', async () => {
+  if ($('ring').disabled) return;
+  await post('ring', { on: state?.ring !== 'ringing' });
+  poll();
+});
+$('link-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url = $('link').value.trim();
+  if (!url || linking || $('link-send').disabled) return;
+  linking = $('link-send').disabled = true;
+  if (await post('link', { url })) {
+    $('link').value = '';
+    toast('Link sent to your phone');
+  }
+  linking = false;
+  if (state) reach(state);
+});
+
+// ---- copies ----
+
+function clip(c) {
+  const li = make('li', 'clip glass arrive');
+  const body = make('div', 'body'), img = el('img'), text = el('p');
+  img.alt = 'Copied picture';
+  text.setAttribute('dir', 'auto');
+  body.append(text, img, make('span', 'at'));
+  const out = press('Send to phone', async () => { if (await post('clips/send', { id: c.id })) toast('Sent to your phone'); poll(); }, 'send');
+  li.append(body, out, press('Remove', () => post('clips/remove', { id: c.id }).then(poll), 'remove'));
+  return li;
+}
+
+function copies(s) {
+  const c = s.clips || { on: false, items: [] }, can = s.can || { why: {} };
+  fill($('clips-on'), 'checked', c.on);
+  $('no-clips').hidden = !c.on || c.items.length > 0;
+  $('clips-clear').hidden = !c.items.length;
+  set('clips-why', !c.items.length || (can.link && can.files) ? '' : can.why.link || can.why.files || '');
+  sync($('clips'), c.items, clip, (li, item) => {
+    const text = li.querySelector('p'), img = li.querySelector('img');
+    const picture = item.kind === 'image' && String(item.preview).startsWith('data:image/');
+    text.hidden = picture;
+    img.hidden = !picture;
+    put(text, item.kind === 'image' ? 'Copied picture' : item.text || '');
+    if (picture && img.getAttribute('src') !== item.preview) img.setAttribute('src', item.preview);
+    put(li.querySelector('.at'), when(item.at));
+    li.querySelector('.send').disabled = !(item.kind === 'image' ? can.files : can.link);
+  });
+}
+
+$('clips-on').addEventListener('change', (e) => change(e.target, 'clips/on', { on: e.target.checked }));
+$('clips-clear').addEventListener('click', () => post('clips/clear').then(poll));
+
+// ---- folder, widget, look ----
+
+function extras(s) {
+  set('folder', s.room ? (s.room.drive ? s.room.drive + ' drive, ' : '') + s.room.folder : NO_FOLDER);
+  $('folder-reset').hidden = !s.folderChanged;
+  fill($('widget'), 'checked', !!s.widget);
+  if (s.look && !looking) applyLook(s.look);
+}
+
+let look = { theme: 'mint', mode: 'system', photo: null }, looking = 0, wallVersion = null;
+const system = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+
+function applyLook(next) {
+  look = next;
+  const root = document.documentElement;
+  const photo = next.photo != null;
+  root.setAttribute('data-theme', next.theme);
+  root.setAttribute('data-mode', photo || next.mode === 'dark' || (next.mode === 'system' && system?.matches) ? 'dark' : 'light');
+  root.toggleAttribute('data-photo', photo);
+  for (const r of all('[name=theme]')) r.checked = r.value === next.theme;
+  for (const r of all('[name=mode]')) {
+    r.checked = r.value === next.mode;
+    r.disabled = photo; // over a photo the dark set is used
+  }
+  $('photo-remove').hidden = !photo;
+  if (typeof localStorage !== 'undefined') localStorage.setItem('dashy-look', JSON.stringify(next));
+  wall(next.photo);
+}
+
+// The key is needed to read the photo, so it can't just be an address in the page.
+async function wall(version) {
+  if (version === wallVersion) return;
+  wallVersion = version;
+  if (version == null) {
+    if ($('wall').src) URL.revokeObjectURL($('wall').src);
+    $('wall').removeAttribute('src');
+    $('wall').hidden = true;
+    return;
+  }
+  if (!key) return;
+  try {
+    const r = await fetch('/api/photo', { headers: { 'X-Dashy-Key': key }, cache: 'no-store' });
+    if (!r.ok) throw new Error();
+    const blob = await r.blob();
+    if (wallVersion !== version) return;
+    if ($('wall').src) URL.revokeObjectURL($('wall').src);
+    $('wall').src = URL.createObjectURL(blob);
+    $('wall').hidden = false;
+  } catch {
+    if (wallVersion === version) wallVersion = null; // the next poll tries again
+  }
+}
+
+async function choose(part) {
+  looking++;
+  applyLook({ ...look, ...part });
+  const a = await post('look', part);
+  looking--;
+  if (!a) applyLook(state?.look || look);
+  poll();
+}
+
+// Smaller, a little blurred, and shaded where bright: no channel ends above 100 of 255, so light text can be read over it.
+async function prepare(file) {
+  const picture = await createImageBitmap(file);
+  const scale = Math.min(1, 2560 / Math.max(picture.width, picture.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(picture.width * scale));
+  canvas.height = Math.max(1, Math.round(picture.height * scale));
+  const g = canvas.getContext('2d');
+  g.filter = 'blur(6px)';
+  g.drawImage(picture, -12, -12, canvas.width + 24, canvas.height + 24); // past the edges, so they don't fade
+  picture.close();
+  const pixels = g.getImageData(0, 0, canvas.width, canvas.height), px = pixels.data, top = 100 / 255;
+  const dim = Array.from({ length: 256 }, (_, v) => (v ? (top * (1 - (1 - v / 255) ** (1 / top))) / (v / 255) : 1));
+  for (let i = 0; i < px.length; i += 4) {
+    const k = dim[Math.max(px[i], px[i + 1], px[i + 2])];
+    px[i] *= k; px[i + 1] *= k; px[i + 2] *= k;
+  }
+  g.putImageData(pixels, 0, 0);
+  return new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error())), 'image/jpeg', 0.85));
+}
+
+$('photo-pick').addEventListener('click', () => $('photo-file').click());
+$('photo-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  $('photo-pick').disabled = true;
+  try {
+    const body = await prepare(file);
+    const r = await fetch('/api/photo', { method: 'PUT', headers: { 'X-Dashy-Key': key, 'Content-Type': 'image/jpeg' }, body });
+    if (r.status === 403) stop(LOCKED);
+    const a = await r.json();
+    if (a.ok) applyLook(a.data);
+    else toast(a.error || "That didn't work.", true);
+  } catch {
+    toast("That photo couldn't be used. Try another one.", true);
+  }
+  $('photo-pick').disabled = false;
+  poll();
+});
+$('photo-remove').addEventListener('click', async () => {
+  const a = await post('photo/remove');
+  if (a?.data) applyLook(a.data);
+  poll();
+});
+for (const r of all('[name=theme]')) r.addEventListener('change', () => choose({ theme: r.value }));
+for (const r of all('[name=mode]')) r.addEventListener('change', () => choose({ mode: r.value }));
+system?.addEventListener('change', () => applyLook(look));
+$('folder-pick').addEventListener('click', async () => {
+  $('folder-pick').disabled = true;
+  await post('folder/pick');
+  $('folder-pick').disabled = false;
+  poll();
+});
+$('folder-reset').addEventListener('click', () => post('folder/reset').then(poll));
+$('widget').addEventListener('change', (e) => change(e.target, 'widget', { on: e.target.checked }));
+
 document.addEventListener('visibilitychange', poll);
 addEventListener('pagehide', () => {
   if (key) fetch('/api/bye', { method: 'POST', keepalive: true, headers: { 'X-Dashy-Key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: me }) }).catch(() => {});
 });
 
+// the look from last time, at once, so the page doesn't flash
+let before = null;
+try { before = JSON.parse(typeof localStorage === 'undefined' ? 'null' : localStorage.getItem('dashy-look')); } catch { /* the usual look */ }
+applyLook(before?.theme ? before : look);
 if (key) poll();
 else stop(LOCKED);

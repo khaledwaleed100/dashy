@@ -10,6 +10,7 @@
 <script src="app.js" defer></script>
 </head>
 <body>
+<img id="wall" alt="" hidden>
 <div id="message" class="message glass" role="alert" hidden></div>
 
 <div id="app" hidden>
@@ -17,11 +18,14 @@
     <button type="button" data-page="overview">Overview</button>
     <button type="button" data-page="phones">Phones</button>
     <button type="button" data-page="files">Files</button>
+    <button type="button" data-page="copies">Copies</button>
     <button type="button" data-page="settings">Settings</button>
   </nav>
 
   <main>
     <p id="offline" class="banner" role="status" hidden>Dashy isn't running.</p>
+
+    <div id="offers" aria-live="polite"></div>
 
     <section data-view="overview" class="overview" hidden>
       <h1><span id="dot" class="dot"></span><span id="status"></span></h1>
@@ -29,6 +33,17 @@
         <div class="tile glass"><h2>Processor</h2><b id="cpu"></b><span id="cpu-sub"></span></div>
         <div class="tile glass"><h2>Graphics</h2><b id="gpu"></b><span id="gpu-sub"></span></div>
         <div class="tile glass"><h2>Battery</h2><b id="battery"></b><span id="battery-sub"></span></div>
+      </div>
+      <div class="reach glass">
+        <div class="ring">
+          <button type="button" id="ring">Ring my phone</button>
+          <p id="ring-why" class="hint" role="status"></p>
+        </div>
+        <form id="link-form" novalidate>
+          <label for="link">Send a link</label>
+          <div class="line"><input type="text" id="link" inputmode="url" maxlength="2000" autocomplete="off" spellcheck="false" dir="ltr" placeholder="https://"><button id="link-send">Send to phone</button></div>
+          <p id="link-why" class="hint"></p>
+        </form>
       </div>
       <div class="history glass">
         <h2>Processor temperature, last 24 hours</h2>
@@ -65,9 +80,35 @@
     </section>
 
     <section data-view="files" hidden>
-      <h1>Files from your phone</h1>
+      <div class="head">
+        <h1>Files</h1>
+        <button type="button" id="send-files" class="primary">Send files to phone</button>
+      </div>
+      <p id="files-why" class="hint"></p>
+      <p id="room" class="hint"></p>
+      <div id="preparing" class="transfer glass" hidden>
+        <b>Getting ready…</b>
+        <span id="drop-name" dir="auto"></span>
+        <div class="bar"><div id="drop-fill"></div></div>
+        <div class="foot"><span id="drop-percent"></span><button type="button" id="drop-cancel">Cancel</button></div>
+      </div>
+      <ul id="transfers" class="transfers" aria-label="Transfers"></ul>
+      <div class="buttons"><button type="button" id="clear" hidden>Clear finished</button></div>
+      <h2>From your phone</h2>
       <p id="no-files" class="empty glass" hidden>Nothing here yet. Files you send from your phone show up here.</p>
       <ul id="files" class="files glass"></ul>
+    </section>
+
+    <section data-view="copies" hidden>
+      <h1>Copies</h1>
+      <div class="glass group">
+        <label class="switch"><span>Remember what I copy</span><input type="checkbox" role="switch" id="clips-on" aria-describedby="clips-hint"></label>
+        <p id="clips-hint" class="hint">Dashy remembers the last 20 things you copy while it runs. Only in memory, never saved. Passwords you copy can show up here.</p>
+      </div>
+      <p id="clips-why" class="hint"></p>
+      <p id="no-clips" class="empty glass" hidden>Nothing copied yet. Copy something on this laptop and it shows up here.</p>
+      <ul id="clips" class="clips"></ul>
+      <div class="buttons"><button type="button" id="clips-clear" hidden>Remove all</button></div>
     </section>
 
     <section data-view="settings" hidden>
@@ -75,6 +116,37 @@
       <div class="glass group">
         <label class="switch"><span>Start with Windows</span><input type="checkbox" role="switch" id="startup"></label>
         <p id="startup-hint" class="hint"></p>
+      </div>
+      <fieldset class="glass group" id="looks">
+        <legend>Look</legend>
+        <div class="choices" role="radiogroup" aria-label="Colour">
+          <label class="choice"><input type="radio" name="theme" value="mint"><i class="swatch mint"></i>Aqua</label>
+          <label class="choice"><input type="radio" name="theme" value="sand"><i class="swatch sand"></i>Sand</label>
+          <label class="choice"><input type="radio" name="theme" value="violet"><i class="swatch violet"></i>Violet</label>
+          <label class="choice"><input type="radio" name="theme" value="ice"><i class="swatch ice"></i>Frost</label>
+        </div>
+        <div class="choices" role="radiogroup" aria-label="Light or dark">
+          <label class="choice"><input type="radio" name="mode" value="system">Same as Windows</label>
+          <label class="choice"><input type="radio" name="mode" value="light">Light</label>
+          <label class="choice"><input type="radio" name="mode" value="dark">Dark</label>
+        </div>
+        <div class="line">
+          <span>Your own photo behind the window</span>
+          <input type="file" id="photo-file" accept="image/*" hidden>
+          <button type="button" id="photo-pick">Choose a photo</button>
+          <button type="button" id="photo-remove" hidden>Remove photo</button>
+        </div>
+      </fieldset>
+      <div class="glass group">
+        <div class="line">
+          <span>Folder for received files<small id="folder" dir="auto"></small></span>
+          <button type="button" id="folder-pick">Change</button>
+          <button type="button" id="folder-reset" hidden>Use the usual folder</button>
+        </div>
+      </div>
+      <div class="glass group">
+        <label class="switch"><span>Show the small widget</span><input type="checkbox" role="switch" id="widget"></label>
+        <p class="hint">A little card on the desktop that says if your phone is connected. Click it to open this window.</p>
       </div>
       <fieldset class="glass group" id="alerts">
         <legend>Alerts sent to your phone</legend>
@@ -105,6 +177,7 @@
     <div class="buttons"><button value="no" autofocus>Cancel</button><button value="yes" id="confirm-yes" class="danger"></button></div>
   </form>
 </dialog>
+<div id="dropzone" hidden><p>Drop to send to your phone</p></div>
 <p id="toast" role="status" aria-live="polite"></p>
 </body>
 </html>

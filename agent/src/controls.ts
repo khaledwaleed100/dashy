@@ -5,7 +5,9 @@ import type { TasksHub } from './tasks.ts';
 import type { MixerHub } from './mixer.ts';
 import type { PowerHub } from './power.ts';
 import type { InputHub } from './input.ts';
-import type { FilesHub } from './files.ts';
+import { MSG as FILE_MSG, type Room, type ToPhone } from './xfer.ts';
+import type { PhoneLink } from './phoneLink.ts';
+import { parseWebLink } from './links.ts';
 import type { ScreenHub } from './screen.ts';
 import type { History } from './history.ts';
 import type { Alerts } from './alerts.ts';
@@ -52,14 +54,13 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: FilesHub; screen?: ScreenHub; history?: Pick<History, 'get'>; alerts?: Pick<Alerts, 'get' | 'set' | 'test' | 'ownPowerAction' | 'cancelOwnPowerAction'>; startup?: Startup; sensors?: () => Promise<{ lhm: LhmState }> } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history, alerts, startup, sensors } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: ToPhone; openLink?: (url: string) => Promise<void>; room?: () => Promise<Room>; sent?: Pick<PhoneLink, 'get' | 'found'>; screen?: ScreenHub; history?: Pick<History, 'get'>; alerts?: Pick<Alerts, 'get' | 'set' | 'test' | 'ownPowerAction' | 'cancelOwnPowerAction'>; startup?: Startup; sensors?: () => Promise<{ lhm: LhmState }> } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history, alerts, startup, sensors, openLink, room, sent } = opts;
+  const opened: number[] = []; // when the last links were opened
   const alertHub = () => { if (!alerts) throw new Error('Alerts are not available on this laptop.'); return alerts; };
   const historyHub = () => { if (!history) throw new Error('History is not available on this laptop.'); return history; };
   const screenHub = () => { if (!screen) throw new Error('Screen peek is not available on this laptop.'); return screen; };
   const fileHub = () => { if (!files) throw new Error('Files are not available on this laptop.'); return files; };
-  // Transfer ids and names: only presence is checked here; the hub validates the rest.
-  const fileId = (a?: CmdArgs) => { if (typeof a?.fileId !== 'string' || a.fileId === '' || a.fileId.length > 200) throw new Error('Which file?'); return a.fileId; };
   const fileName = (a?: CmdArgs) => { if (a?.name === undefined || a.name === null || a.name === '') throw new Error('Which file?'); return a.name; };
   const inHub = () => { if (!input) throw new Error("Remote input isn't available on this laptop."); return input; };
   const powHub = () => { if (!power) throw new Error('Power controls are not available on this laptop.'); return power; };
@@ -122,9 +123,9 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
         }
         throw new Error('Nothing to send.');
       }
-      case 'clip.use': { const id = Number.isInteger(args?.id) ? args!.id! : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().use(id); }
-      case 'clip.delete': { const id = Number.isInteger(args?.id) ? args!.id! : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().remove(id); }
-      case 'clip.get': { const id = Number.isInteger(args?.id) ? args!.id! : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().get(id); }
+      case 'clip.use': { const id = Number.isInteger(args?.id) ? args!.id as number : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().use(id); }
+      case 'clip.delete': { const id = Number.isInteger(args?.id) ? args!.id as number : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().remove(id); }
+      case 'clip.get': { const id = Number.isInteger(args?.id) ? args!.id as number : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().get(id); }
       case 'tasks.list': return taskHub().list();
       case 'tasks.focus': { const h = taskHub(); return h.focus(progName(args)); }
       case 'tasks.end': { const h = taskHub(), n = progName(args); return guarded(`end:${n.toLowerCase()}`, () => h.end(n)); }
@@ -148,11 +149,25 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'input.release': return inHub().release();
       case 'screen.list': return screenHub().list();
       case 'screen.peek': { const h = screenHub(); return h.peek({ screenId: args?.screenId, maxSide: args?.maxSide, quality: args?.quality }); }
-      case 'file.begin': { const h = fileHub(); return h.begin({ name: fileName(args), size: args?.size }); }
-      case 'file.chunk': { const h = fileHub(); return h.chunk({ fileId: fileId(args), offset: args?.offset, data: args?.data }); }
-      case 'file.status': { const h = fileHub(); return h.status(fileId(args)); }
-      case 'file.end': { const h = fileHub(); return h.end(fileId(args)); }
-      case 'file.cancel': { const h = fileHub(); return h.cancel(fileId(args)); }
+      // an old phone app: it sends files the old way
+      case 'file.begin': case 'file.chunk': case 'file.status': case 'file.end': throw new Error(FILE_MSG.update);
+      case 'file.cancel': return { saved: false };
+      case 'xfer.room': { if (!room) throw new Error('Files are not available on this laptop.'); return room(); }
+      case 'xfer.offer': case 'xfer.state': case 'xfer.chunk': case 'xfer.end': case 'xfer.answer': case 'xfer.read': case 'xfer.got': case 'xfer.cancel':
+        throw new Error("That isn't allowed here."); // only a "files" connection moves files
+      case 'link.open': {
+        if (!openLink) throw new Error('Opening links is not available on this laptop.');
+        const url = parseWebLink(args?.url);
+        if (!url) throw new Error("That isn't a web link.");
+        const t = now();
+        while (opened.length && t - opened[0] >= 10_000) opened.shift();
+        if (opened.length >= 5) throw new Error('Too many links at once. Wait a moment.');
+        opened.push(t);
+        await openLink(url);
+        return { host: new URL(url).host };
+      }
+      case 'sent.get': { if (!sent) throw new Error("That isn't there any more."); return sent.get(args?.id); }
+      case 'ring.found': { sent?.found(args?.id); return {}; }
       case 'file.list': return fileHub().list();
       case 'file.read': { const h = fileHub(); return h.read({ name: fileName(args), offset: args?.offset, length: args?.length }); }
       case 'history.get': {

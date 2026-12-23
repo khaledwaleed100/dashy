@@ -249,3 +249,21 @@ test('cleanStale: one undeletable part does not stop the sweep (later leftovers 
   assert.equal(fs.existsSync(join(dir, bad)), true);
   assert.equal(warn.mock.calls.length, 1, 'logged once, rate-limited');
 });
+
+test('a folder the user chose is never made again; parts stay with the folder they started in', async () => {
+  const root = tmp(), first = join(root, 'Dashy'), chosen = join(root, 'mine');
+  const store = nodeFileStore({ dir: first, home: root });
+  assert.equal((await store.room()).folder, 'Dashy');
+  const { handle } = await store.createPart('a.txt');
+  fs.mkdirSync(chosen);
+  await store.setDir(chosen, false);
+  assert.equal(await store.exists('a.txt', handle), false);
+  await store.finalize(handle, 'a.txt');
+  assert.ok(fs.existsSync(join(first, 'a.txt')));
+  assert.equal((await store.room()).folder, 'mine');
+  fs.rmSync(chosen, { recursive: true });
+  await assert.rejects(store.room(), /isn't there/);
+  await assert.rejects(store.createPart('b'), /isn't there/);
+  assert.equal(fs.existsSync(chosen), false);
+  fs.rmSync(root, { recursive: true, force: true });
+});

@@ -24,9 +24,11 @@ export const CMDS = [
   'input.key', 'input.text', 'input.click', 'input.release',
   'screen.list', 'screen.peek',
   'file.begin', 'file.chunk', 'file.status', 'file.end', 'file.cancel', 'file.list', 'file.read',
+  'xfer.offer', 'xfer.state', 'xfer.chunk', 'xfer.end', 'xfer.answer', 'xfer.read', 'xfer.got', 'xfer.cancel', 'xfer.room',
+  'link.open', 'sent.get', 'ring.found',
 ] as const;
 export type Cmd = (typeof CMDS)[number];
-export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number; videoId?: string; app?: string; title?: string; channel?: string; duration?: string; next?: boolean; browser?: string; name?: string; appId?: string; appIds?: string[]; refresh?: boolean; on?: boolean; minutes?: number; screen?: boolean; mode?: string; key?: string; mods?: string[]; b?: string; double?: boolean; fileId?: string; offset?: number; length?: number; size?: number; data?: string; maxSide?: number; quality?: number; screenId?: number; hours?: number; alerts?: unknown };
+export type CmdArgs = { level?: number; url?: string; query?: string; delta?: number; to?: number; kind?: string; text?: string; image?: string; id?: number | string; videoId?: string; app?: string; title?: string; channel?: string; duration?: string; next?: boolean; browser?: string; name?: string; appId?: string; appIds?: string[]; refresh?: boolean; on?: boolean; minutes?: number; screen?: boolean; mode?: string; key?: string; mods?: string[]; b?: string; double?: boolean; fileId?: string; offset?: number; length?: number; size?: number; data?: string; maxSide?: number; quality?: number; screenId?: number; hours?: number; alerts?: unknown; offerId?: string; files?: unknown; file?: number; accept?: boolean; noRoom?: boolean; saved?: number; reason?: string };
 // Start with Windows. other: the Startup folder's Dashy.lnk starts Dashy from another folder (left out otherwise).
 export type StartupInfo = { supported: boolean; on: boolean; other?: boolean };
 // Why there is or isn't a processor temperature from LibreHardwareMonitor. off: nothing answers, or it is something else.
@@ -54,7 +56,7 @@ export type YtState = { title: string; playing: boolean; ended: boolean; positio
 export type ControlsState = { volume: number; muted: boolean; brightness: number | null };
 
 export type ClientMsg =
-  | { type: 'hello'; token: string; role?: 'watch'; since?: number; device?: string } // since = the last alert number seen; device = the phone's random id
+  | { type: 'hello'; token: string; role?: 'watch' | 'files'; since?: number; device?: string; name?: string; can?: string[] } // since = the last alert number seen; device = the phone's random id
   | { type: 'cmd'; id: number; cmd: Cmd; args?: CmdArgs }
   | InMsg;
 export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number;
@@ -79,6 +81,11 @@ export type ServerMsg =
   | { type: 'clipDel'; id: number }
   | ({ type: 'lyrics'; key: string } & { synced: boolean; lines: LyricLine[] | null })
   | { type: 'ytAccount'; account: YtAccount; timedOut: boolean }
+  | { type: 'xfer'; offerId: string; state: string; error?: string } // to the offer's own files connection
+  | { type: 'offer'; offerId: string; count: number; total: number; files: { name: string; size: number }[]; secondsLeft: number }
+  | { type: 'offerEnd'; offerId: string }
+  | { type: 'sent'; id: string; kind: 'link'; url: string } | { type: 'sent'; id: string; kind: 'text' }
+  | { type: 'ring'; id: string; seconds: number } | { type: 'ringStop'; id: string }
   | { type: 'result'; id: number; ok: boolean; data?: unknown; error?: string };
 
 export function parseClientMsg(raw: string, maxLen = 4096): ClientMsg | null {
@@ -89,7 +96,9 @@ export function parseClientMsg(raw: string, maxLen = 4096): ClientMsg | null {
     if (m.type === 'hello' && typeof m.token === 'string') {
       return {
         type: 'hello', token: m.token,
-        ...(m.role === 'watch' ? { role: 'watch' as const } : {}),
+        ...(m.role === 'watch' || m.role === 'files' ? { role: m.role as 'watch' | 'files' } : {}),
+        ...(typeof m.name === 'string' && m.name ? { name: m.name.slice(0, 40).replace(/[\uD800-\uDBFF]$/, '') } : {}),
+        ...(Array.isArray(m.can) ? { can: (m.can as unknown[]).filter((x): x is string => typeof x === 'string' && x.length <= 20).slice(0, 10) } : {}),
         ...(Number.isFinite(m.since) && m.since >= 0 ? { since: m.since } : {}),
         ...(typeof m.device === 'string' && m.device.length > 0 && m.device.length <= 64 ? { device: m.device } : {}),
       };

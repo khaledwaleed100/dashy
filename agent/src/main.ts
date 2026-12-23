@@ -33,7 +33,8 @@ import { createInput, fakeInputSink, loggingSink } from './input.ts';
 import { installShutdownRelease } from './shutdown.ts';
 import { createPower, fakePowerSource } from './power.ts';
 import { runPowerShell, windowsAppSource } from './windowsApps.ts';
-import { createFiles } from './files.ts';
+import { createToPhone, createXfer } from './xfer.ts';
+import { createPhoneLink } from './phoneLink.ts';
 import { createScreen, fakeScreenSource } from './screen.ts';
 import { windowsScreenSource } from './windowsScreen.ts';
 import { nodeFileStore } from './nodeFileStore.ts';
@@ -108,8 +109,9 @@ const input = createInput({ sink: inputWin ?? (process.env.FAKE && process.env.D
 const screen = createScreen({ source: win ? windowsScreenSource() : fakeScreenSource() });
 const filesDir = real ? join(homedir(), 'Downloads', 'Dashy') : (process.env.DASHY_FAKE_FILES_DIR || join(tmpdir(), 'dashy-fake-files'));
 const fileStore = nodeFileStore({ dir: filesDir });
-const files = createFiles({ store: fileStore });
-setInterval(() => { files.expire().catch(() => {}); fileStore.cleanStale().catch(() => {}); }, 60_000).unref(); // cleanStale skips live transfers and parts younger than 10 min
+const xfer = createXfer({ store: fileStore, room: () => fileStore.room(), push: (device, m) => server.toFiles(device, m), announce: (m) => phoneLink.announce(m) });
+const phoneLink = createPhoneLink({ send: (conn, m) => server.sendTo(conn, m) });
+setInterval(() => { fileStore.cleanStale().catch(() => {}); }, 60_000).unref(); // cleanStale skips live transfers and parts younger than 10 min
 process.on('exit', () => power.close());
 // Ctrl+C / closing the window: let go of any held button or key, save the history and the alert state, and let a queued alert out
 const release = installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent]);
@@ -153,7 +155,7 @@ void apps.list().catch(() => {}); // warm the program list so the first Quick ac
 const youtube = win ? createYouTube((launch) => choice.connect(launch), { choice, onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }) : fakeYouTube({ onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) });
 const startup = win ? createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }) : process.env.FAKE ? fakeStartup() : undefined;
 server = await startServer({
-  port, token, info, input,
+  port, token, info, input, xfer, phoneLink,
   watch: { missed: (since) => alerts.missed(since), status: () => statusOf(latest, Date.now()) },
   getStats: process.env.FAKE ? () => fakeStats(Date.now(), noCpuTemp) : collector.full,
   clipboard: win ? win.clipboard : fakeClip.source,
@@ -166,7 +168,9 @@ server = await startServer({
     mixer,
     power,
     input,
-    files,
+    files: createToPhone(fileStore),
+    room: () => fileStore.room(),
+    sent: phoneLink,
     screen,
     history,
     alerts,

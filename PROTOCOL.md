@@ -116,23 +116,8 @@ All are ordinary commands (`{type:'cmd', id, cmd, args}` -> `result`). `id` is t
 - **Log.** A failure prints `screen.peek failed (<stage>/<type>)` (or `screen.list`) in the Dashy window, at most once a minute per kind, for example `screen.peek failed (capture/Win32Exception)`. No paths or message text are included.
 - **Phone.** It asks for `maxSide` = its own screen width in physical pixels, between 800 and 2000. **Live** asks for the next picture 2 s after the previous one arrived, never two at once, and stops when the page is left, the app is hidden or the link drops. The zoom is kept while the picture size stays the same, and goes back to fit for another size or screen.
 
-### Send files: phone to laptop
-
-| cmd | args | data |
-|---|---|---|
-| `file.begin` | `name` (string), `size` (whole bytes) | `{fileId, received: 0}` |
-| `file.chunk` | `fileId`, `offset` (must equal the bytes received so far), `data` (base64, at most 262,144 bytes decoded) | `{received}` |
-| `file.status` | `fileId` | `{received, size, name}`, or `null` for an unknown or expired transfer |
-| `file.end` | `fileId` | `{name}`: the final name the file was saved under |
-| `file.cancel` | `fileId` | `{saved: false}`, or `{saved: true, name}` when the cancel arrived while `file.end` was already saving the file |
-
-- `{saved: false}` does **not** prove the file is absent: after a completed `file.end` the transfer no longer exists, so a later `file.cancel` also answers `{saved: false}` although the file is there.
-- **Errors (exact):** "Which file?" (missing `fileId`, or `file.begin` without a `name`), "That name isn't allowed.", "How big is that file?" (`size` is not a whole number of at least 1), "That file is too large to send (2 GB limit).", "The laptop doesn't have enough free space for that file.", "Too many transfers are running. Finish or cancel one first.", "That transfer isn't running any more.", "That file got out of order. Try again." (wrong `offset`; ask `file.status` and continue), "That part of the file isn't valid." (bad base64, empty, too long, or past `size`), "That file didn't arrive completely." (`file.end` before the last byte; the part is deleted), "The laptop couldn't save that file.", "Files are not available on this laptop."
-- **Limits.** A file is at most 2,147,483,648 bytes. At most 4 unfinished transfers on the laptop. `file.begin` needs free space of at least `size × 1.1 + 104,857,600` bytes on top of what the other accepted transfers still need (begins that arrive together are judged one at a time, so one that fits is not refused because of another that is refused). `file.begin` gives the laptop's disk 4 s in all, then answers "The laptop couldn't save that file." and keeps nothing. File commands use the default limits (agent 5 s, phone 6 s).
-- **Names.** Only the last part of the path is kept (split on `/` and `\`). `<>:"|?*`, control characters, bidirectional controls and look-alikes of separators become `_`; trailing dots and spaces go; a Windows device name (`CON`, `NUL`, `COM1`…) gets a leading `_`; `.` or `..` becomes `_`; an empty result becomes `file`; at most 150 characters, keeping the extension. A name longer than 2,000 characters is refused. An existing file is never overwritten: the new one becomes `name (2).ext`, `name (3).ext`…
-- **Folder.** Received files go to `Downloads\Dashy` in the laptop user's home folder (`%USERPROFILE%`, even when Downloads has been moved elsewhere). The agent prints the path at start.
-- **The `.part` file.** Bytes are written to `Downloads\Dashy\dashy-<24 hex>.part`. The final name appears only at `file.end`, after the size matches, by an atomic step that refuses an existing name. A part is deleted on cancel, on a failed write or save, and after 10 minutes with no activity (600,000 ms; checked every minute). Parts left by a killed agent are deleted once they are 10 minutes old (checked at start and every minute). Only files with that exact name pattern are touched.
-- **Phone.** One chunk in flight per file, 2 files at a time, the rest wait. After a lost link or a missing answer it asks `file.status` and continues from the laptop's count; if the laptop no longer knows the transfer it starts that file once more. If the answer to `file.end` is lost and the transfer is gone, the row says to check the folder rather than sending a second copy. A `file.begin` with no answer is tried up to 3 times (a lost reply can leave an empty part until it expires). Transfers continue while you move between pages. Pairing with a different laptop stops them.
+### Send files: the old commands
+Phone-to-laptop sending with `file.*` is gone (see **Transfers** below). `file.begin`, `file.chunk`, `file.status` and `file.end` answer "Update Dashy on your phone to send files."; `file.cancel` answers `{saved: false}`. The **To phone** folder below works as before: putting a file there counts as picking it.
 
 ### Send files: laptop to phone
 
@@ -167,8 +152,61 @@ Each browser has its own Dashy profile folder, `agent/<id>-profile` (Chrome keep
 
 Before login only 4 KB messages are accepted; after login up to 16 MB (clipboard pictures).
 
+## Transfers, links and Ring my phone
+`ready.features` includes `xfer`, `link`, `sent` and `ring`. A phone that finds `xfer` missing on its `files` connection closes it and says "Update Dashy on your laptop to send files."
+
+`hello` may carry `name` (the phone's model, cut to 40 characters) and `can` (at most 10 short strings; the laptop only pushes what a connection lists). The app sends `["xfer","link","sent"]`, the watch connection `["xfer","link","sent","ring"]`.
+
+### The `files` connection
+`{"type":"hello","token","role":"files","device":"<random id, required>","name","can":["xfer"]}`. The phone's native service moves the bytes over it. It gets `ready`, then only `result` and `xfer` messages, and does not count as a phone. It accepts only `xfer.*` (not `xfer.room`) and `ring.found`; others answer "That isn't allowed here." At most 4 at once (a fifth is closed with 1013 `too many`); a new one with the same `device` closes the old one (1000 `replaced`). Ping every 5 s, dropped after 20 s of silence. A message is at most 400,000 characters.
+
+### Offers
+`offerId`: 24 lower-case hex characters, made by the sender. 1 to 100 files, numbered from 0; sizes are whole numbers from 0 to 2^53-1, and so is their sum.
+
+States: `asking` -> `running` -> `done`, or `declined`, `cancelled`, `expired` (no answer in 120 s), `failed`. The last five are final. A lost connection does not change the state; a running offer with no activity for 10 minutes becomes `failed`. Final offers are remembered for 10 minutes (at most 100). At most 4 unfinished offers per device, 8 in all. Files go one after another; the phone runs at most 2 offers at once. Cancel, decline, expire and fail delete the unfinished part; files that already arrived stay.
+
+Room needed on the receiving side: bytes still to come (this offer plus the other accepted ones) + 268,435,456; checked at the offer and at the answer. During a transfer it is checked every 67,108,864 bytes and fails when free space is under the bytes still to come + 52,428,800.
+
+### Commands on a `files` connection
+The laptop's limit is 30 s (the phone waits 35 s); `xfer.end` 60 s and 70 s.
+
+| cmd | args | data |
+|---|---|---|
+| `xfer.offer` | `offerId`, `files: {name,size}[]` | `{state, room}`; the same id from the same device gives the present state again |
+| `xfer.state` | `offerId` | `{state, error?, files: {received, name?}[]}`, or `null` if unknown; `name` = the final name once saved |
+| `xfer.chunk` | `offerId`, `file`, `offset`, `data` (base64, 1 to 262,144 bytes) | `{received}`; `offset` must equal what has been received |
+| `xfer.end` | `offerId`, `file` | `{name}`; safe to repeat. The last file makes the offer `done` |
+| `xfer.answer` | `offerId`, `accept`, `noRoom?: true` | accept: `{files: {name,size}[]}`, and the offer belongs to this `device` (safe to repeat). Otherwise `{}`. The first answer counts |
+| `xfer.read` | `offerId`, `file`, `offset`, `length` (1 to 262,144), `saved` (bytes of the whole offer written so far) | `{data, size, eof}` |
+| `xfer.got` | `offerId`, `file` | `{}`; the phone has saved this file. The last one makes the offer `done` |
+| `xfer.cancel` | `offerId`, `reason?: "no-room" \| "failed"` | `{}`, also for an unknown one |
+| `ring.found` | `id` | `{}` |
+
+`room` is `{drive, folder, free}`, e.g. `{"drive":"C:","folder":"Downloads\\Dashy","free":90194313216}`; `folder` is relative to the user's home folder when inside it, otherwise the path without the drive. Up to 4 chunks or reads may be on their way at once; the laptop handles them in order. After an error or a new connection the phone waits for what is on its way, asks `xfer.state` (uploads) or looks at its own file (downloads), and goes on from there; three tries in a row with no progress fail. An id that belongs to another device behaves as unknown. Received files are saved in the laptop's folder through a `dashy-<24 hex>.part` file; the final name appears only at `xfer.end` and never overwrites (`name (2).ext`).
+
+Errors (exact): "That transfer isn't running any more." "That file got out of order. Try again." "That part of the file isn't valid." "That list of files isn't valid." "That name isn't allowed." "Your laptop doesn't have enough free space for that." "Your phone doesn't have enough free space for that." "Too many transfers are waiting. Finish or cancel one first." "That file changed while it was being sent." "The laptop couldn't save that file." "The folder for received files isn't there. Pick another in Settings on the laptop." "The connection was gone for too long." "Nobody has said yes to that yet."
+
+### Commands on the app connection
+| cmd | args | data |
+|---|---|---|
+| `xfer.room` | | `room` |
+| `link.open` | `url` | `{host}`; at most 5 in 10 s. Errors: "That isn't a web link.", "Too many links at once. Wait a moment." |
+| `sent.get` | `id` | `{kind:"text", text}` or `{kind:"link", url}`; "That isn't there any more." |
+
+Text for the laptop's clipboard uses `clip.send`.
+
+### Pushed by the laptop
+- `{"type":"xfer","offerId","state","error"?}` to the offer's own `files` connection at each change of state.
+- To app and watch connections whose `can` has `xfer`, and again to one that joins while it still applies: `{"type":"offer","offerId","count","total","files":[{name,size}],"secondsLeft"}` (the first 8 files, names cut to 80 characters) and `{"type":"offerEnd","offerId"}` (answered, cancelled or expired).
+- To those whose `can` has `sent`: `{"type":"sent","id","kind":"link","url"}` or `{"type":"sent","id","kind":"text"}` (fetch with `sent.get`). The laptop keeps the last 20 for 10 minutes, in memory; a watcher that joins gets those it has not had (by `device`), the app connection is not sent old ones.
+- `{"type":"ring","id","seconds":60}` and `{"type":"ringStop","id"}`: watch connections with `ring`; not repeated on joining.
+- Every message to a watch connection stays under 8,192 characters.
+
+### Links
+A string of at most 2,000 characters that `new URL()` accepts, `http:` or `https:`, with a host and no user name or password. What is used is `URL.href`.
+
 ## Watch connection (alerts in the background)
-A second kind of connection, for the phone's background service. The laptop's `ready` (to ordinary phones and watchers alike) carries `features: ["watch","history","alerts"]`. An older laptop sends no `features` and treats a watcher as an ordinary phone, so the service disconnects unless `watch` is listed.
+A second kind of connection, for the phone's background service. The laptop's `ready` (to ordinary phones and watchers alike) carries `features: ["watch","history","alerts","xfer","link","sent","ring"]`. An older laptop sends no `features` and treats a watcher as an ordinary phone, so the service disconnects unless `watch` is listed.
 
 Login: `{"type":"hello","token":"<token>","role":"watch","since":<id>,"device":"<random id>"}`. Any other `role`, or none, is an ordinary phone.
 - `since` (optional): the last alert number seen, a number of 0 or more. Left out on a first connection (or if invalid): nothing old is sent, only new alerts. Higher than every alert the laptop holds: nothing old is sent.
@@ -183,7 +221,7 @@ The laptop sends, in this order:
 `{"type":"alert","id":<int>,"at":<ms>,"kind":"hot|low|charged|sleep|shutdown|test","title":"...","text":"..."}` (`text` is empty for `sleep` and `shutdown`).
 `{"type":"status","cpu":0-100|null,"temp":celsius|null,"battery":0-100|null,"plugged":bool|null}`: `temp` is the hotter of processor and graphics card; `null` means unknown.
 
-A watcher gets nothing else (no stats, songs, clipboard or files), does not count as a connected phone, and causes no polling. Nothing it sends is acted on or answered; more than 20 messages in a minute closes it (1008 `too many messages`). The laptop pings watchers every 2 minutes and drops one after 6 minutes without a message, ping, pong or any bytes. At most 5 watchers: a further one is closed with 1013 `too many`.
+A watcher gets nothing else besides the pushes listed under **Transfers** (no stats, songs, clipboard or files), does not count as a connected phone, and causes no polling. Nothing it sends is acted on or answered; more than 20 messages in a minute closes it (1008 `too many messages`). The laptop pings watchers every 2 minutes and drops one after 6 minutes without a message, ping, pong or any bytes. At most 5 watchers: a further one is closed with 1013 `too many`.
 
 
 ## History and alert settings

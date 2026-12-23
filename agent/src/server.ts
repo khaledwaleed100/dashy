@@ -5,11 +5,13 @@ import { createDispatcher, fakeControls } from './controls.ts';
 import type { InputHub } from './input.ts';
 import { createLiveness } from './liveness.ts';
 import { createLyricsFetcher } from './lyrics.ts';
+import type { PhoneLink } from './phoneLink.ts';
+import type { Xfer } from './xfer.ts';
 import { createMediaHub, noMedia, type MediaSource } from './mediaHub.ts';
 import { parseClientMsg, type Alert, type Cmd, type CmdArgs, type Lyrics, type NowPlaying, type ServerMsg, type Stats } from './protocol.ts';
 import { createWatchers, statusOf, type WatchOpts } from './watchers.ts';
 
-export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub; heartbeat?: { pingMs?: number; deadMs?: number }; watch?: WatchOpts };
+export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub; heartbeat?: { pingMs?: number; deadMs?: number }; watch?: WatchOpts; xfer?: Xfer; phoneLink?: PhoneLink; filesHeartbeat?: { pingMs?: number; deadMs?: number } };
 
 const SLOW_COMMANDS = new Set<Cmd>(['pc.boost']); // trimming every app's memory takes many seconds on a real laptop
 // Commands with their own limit. Each is shorter than what the phone waits (setBrowser 15 s, signin 20 s, clip.get 30 s), so the laptop's own message always arrives first.
@@ -17,9 +19,12 @@ export const COMMAND_TIMEOUTS_MS: Partial<Record<Cmd, number>> = { 'yt.setBrowse
 // Start with Windows runs a PowerShell that compiles a little C#: slow on a busy laptop.
 const STARTUP_TIMEOUTS_MS: Partial<Record<Cmd, number>> = { 'startup.get': 12_000, 'startup.set': 12_000 };
 const MAX_AUTHED_MESSAGE = 16_000_000; // clipboard pictures; before login only 4 KB is accepted
-const FEATURES = ['watch', 'history', 'alerts'];
+const FEATURES = ['watch', 'history', 'alerts', 'xfer', 'link', 'sent', 'ring'];
+// A phone's "files" connections: its background service moving file bytes. They hear no stats and are not phones.
+const MAX_FILE_SOCKETS = 4, MAX_FILE_MESSAGE = 400_000;
+const fileLimit = (cmd: Cmd) => (cmd === 'xfer.end' ? 60_000 : 30_000);
 
-export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; broadcast(m: ServerMsg): void; alert(a: Alert): Promise<void>; rekey(token: string): void }> {
+export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; broadcast(m: ServerMsg): void; alert(a: Alert): Promise<void>; rekey(token: string): void; toFiles(device: string, m: ServerMsg): void; sendTo(conn: unknown, m: ServerMsg): void }> {
   let { token } = o; // rekey() replaces it
   const { intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
   const { normalMs = 5000, slowMs = 35_000, perCommandMs = COMMAND_TIMEOUTS_MS } = o.timeouts ?? {};
@@ -65,6 +70,37 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
       pump();
     };
 
+    const filers = new Map<string, WebSocket>(); // by device
+    const fileLive = createLiveness(o.filesHeartbeat?.deadMs ?? 20_000);
+    const fileBeat = setInterval(() => {
+      for (const ws of filers.values()) {
+        if (!fileLive.alive(ws, bytesOf(ws), writtenOf(ws), ws.bufferedAmount)) { ws.terminate(); continue; }
+        try { ws.ping(); } catch { /* socket already going away */ }
+      }
+    }, o.filesHeartbeat?.pingMs ?? 5000);
+    fileBeat.unref();
+    const dropFiler = (device: string, ws: WebSocket) => {
+      if (filers.get(device) !== ws) return;
+      filers.delete(device); fileLive.remove(ws);
+      o.xfer?.connected(device, false);
+    };
+    const fileCommand = async (ws: WebSocket, device: string, phone: string, raw: string) => {
+      const msg = parseClientMsg(raw, MAX_FILE_MESSAGE);
+      if (msg?.type !== 'cmd') return;
+      try {
+        let work: Promise<unknown>;
+        if (msg.cmd === 'ring.found') { o.phoneLink?.found(msg.args?.id); work = Promise.resolve({}); }
+        else if (msg.cmd.startsWith('xfer.') && msg.cmd !== 'xfer.room') work = o.xfer!.handle(device, phone, msg.cmd, msg.args); // queued before any await: chunks stay in order
+        else throw new Error("That isn't allowed here.");
+        let limit: NodeJS.Timeout | undefined;
+        const result = await Promise.race([work, new Promise<never>((_, rej) => { limit = setTimeout(() => rej(new Error('The laptop took too long to respond.')), fileLimit(msg.cmd)); limit.unref(); })]).finally(() => clearTimeout(limit));
+        send(ws, { type: 'result', id: msg.id, ok: true, data: result });
+      } catch (e) {
+        console.error(`[${new Date().toLocaleTimeString()}] ${msg.cmd} failed: ${(e as Error).message}`);
+        send(ws, { type: 'result', id: msg.id, ok: false, error: (e as Error).message });
+      }
+    };
+
     const watchers = createWatchers({ missed: () => [], status: () => statusOf(null, 0), ...o.watch, send, bytesOf });
 
     const hub = createMediaHub({ source: media, lyrics, emit: (m) => authed.forEach((ws) => send(ws, m)) });
@@ -107,24 +143,32 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     }, pingMs);
     beat.unref();
 
-    wss.on('error', (e: NodeJS.ErrnoException) => { clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat); watchers.close(); reject(e.code === 'EADDRINUSE' ? new Error('PORT_IN_USE') : e); });
+    wss.on('error', (e: NodeJS.ErrnoException) => { clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat); clearInterval(fileBeat); watchers.close(); reject(e.code === 'EADDRINUSE' ? new Error('PORT_IN_USE') : e); });
     wss.on('connection', (ws) => {
       const timer = setTimeout(() => ws.close(1008, 'hello timeout'), helloTimeoutMs);
       ws.on('error', () => ws.terminate());
       let watching = false; // stays true once said, so a watcher turned away or replaced can't log in again as a phone
+      let filer: { device: string; phone: string } | undefined; // the same: a "files" connection stays one
       ws.on('close', () => {
         clearTimeout(timer);
         watchers.remove(ws);
+        o.phoneLink?.leave(ws);
+        if (filer) dropFiler(filer.device, ws);
         const was = authed.delete(ws);
         live.remove(ws);
         const mine = held.get(ws); held.delete(ws);
         // the last phone left, or this one still held a button (its phone may already be reconnected on a new socket): nothing may stay held down
         if (was && o.input && (authed.size === 0 || (mine && mine.size > 0))) releaseInput();
       });
-      ws.on('pong', () => { if (authed.has(ws)) live.heard(ws); else watchers.heard(ws); });
-      ws.on('ping', () => watchers.heard(ws));
+      ws.on('pong', () => { if (authed.has(ws)) live.heard(ws); else if (filer) fileLive.heard(ws); else watchers.heard(ws); });
+      ws.on('ping', () => { if (filer) fileLive.heard(ws); else watchers.heard(ws); });
       ws.on('message', async (data, isBinary) => {
         if (watching) return watchers.message(ws);
+        if (filer) {
+          if (filers.get(filer.device) !== ws || isBinary) return; // replaced or cut off
+          fileLive.heard(ws);
+          return fileCommand(ws, filer.device, filer.phone, data.toString());
+        }
         const msg = isBinary ? null : parseClientMsg(data.toString(), authed.has(ws) ? MAX_AUTHED_MESSAGE : 4096);
         if (authed.has(ws)) {
           live.heard(ws);
@@ -151,12 +195,32 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         if (msg?.type !== 'hello' || msg.token !== token) return ws.close(1008, 'unauthorized');
         clearTimeout(timer);
         const ready: ServerMsg = { type: 'ready', ...(o.info ? { name: o.info.name, version: o.info.version } : {}), ...(o.watch ? { features: FEATURES } : {}) };
-        if (msg.role === 'watch') { watching = true; return watchers.join(ws, ready, msg.since, msg.device); }
+        const can = msg.can ?? [];
+        // what a phone that joins has not heard yet
+        const join = (kind: 'app' | 'watch') => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          o.phoneLink?.join(ws, { kind, can, device: msg.device });
+          if (can.includes('xfer')) o.xfer?.pending().forEach((m) => send(ws, m));
+        };
+        if (msg.role === 'watch') { watching = true; watchers.join(ws, ready, msg.since, msg.device); return join('watch'); }
+        if (msg.role === 'files') {
+          const device = msg.device;
+          if (!o.xfer || device === undefined) return ws.close(1008, 'unauthorized');
+          const old = filers.get(device);
+          if (old) { dropFiler(device, old); old.close(1000, 'replaced'); }
+          if (filers.size >= MAX_FILE_SOCKETS) return ws.close(1013, 'too many');
+          filer = { device, phone: msg.name ?? '' };
+          filers.set(device, ws);
+          fileLive.add(ws, bytesOf(ws), writtenOf(ws), ws.bufferedAmount);
+          o.xfer.connected(device, true);
+          return send(ws, ready);
+        }
         authed.add(ws);
         live.add(ws, bytesOf(ws), writtenOf(ws), ws.bufferedAmount);
         send(ws, ready);
         hub.snapshot().forEach((m) => send(ws, m)); // late joiners get the current song at once
         send(ws, clip.snapshot());
+        join('app');
       });
     });
     wss.on('listening', () => {
@@ -167,14 +231,19 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         phones: () => authed.size,
         broadcast: (m: ServerMsg) => authed.forEach((ws) => send(ws, m)),
         alert: (a: Alert) => watchers.alert(a), // to watchers only
+        toFiles: (device: string, m: ServerMsg) => { const ws = filers.get(device); if (ws) send(ws, m); },
+        sendTo: (conn: unknown, m: ServerMsg) => send(conn as WebSocket, m),
         // A new pairing code: every phone and watcher is cut off at once, and only the new token gets in.
         rekey: (next: string) => {
           token = next;
-          for (const ws of wss.clients) { watchers.remove(ws); authed.delete(ws); ws.terminate(); }
+          for (const ws of wss.clients) { watchers.remove(ws); authed.delete(ws); o.phoneLink?.leave(ws); ws.terminate(); }
+          // nothing offered or sent under the old code goes on
+          for (const t of o.xfer?.list() ?? []) void o.xfer!.cancel(t.id);
+          o.phoneLink?.clear();
           if (o.input) releaseInput();
         },
         close: () => new Promise<void>((r) => {
-          clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat);
+          clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat); clearInterval(fileBeat);
           watchers.close();
           wss.clients.forEach((c) => c.terminate());
           wss.close(() => r());

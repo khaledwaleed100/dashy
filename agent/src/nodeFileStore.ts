@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, join, parse, relative } from 'node:path';
 import { isInside } from './fileNames.ts';
-import type { FileStore, OutFile } from './files.ts';
+import { XFER_MSG, type FileStore, type OutFile } from './xfer.ts';
 
 // The real FileStore on Node `fs`. The hub deals only in sanitised NAMES and opaque handles; every path is built here,
 // from a name the hub got from sanitizeName or from this store's own listing, and re-checked with isInside.
@@ -14,10 +15,11 @@ const GONE = new Set(['ENOENT', 'ENOTDIR']);
 const SYNC_EVERY = 8 * 1024 * 1024;
 const STALE_MIN_AGE_MS = 600_000; // a part touched within the idle limit may belong to another running agent
 
-export function nodeFileStore(o: { dir: string; outDir?: string; free?: () => Promise<number>; now?: () => number; listTtlMs?: number; staleAfterMs?: number }): FileStore {
-  const { dir, now = Date.now, listTtlMs = 1000, staleAfterMs = STALE_MIN_AGE_MS } = o;
-  const outDirRaw = o.outDir ?? join(dir, 'To phone');
-  const parts = new Map<string, { path: string; fh: fs.FileHandle; pos: number; synced: number }>();
+export function nodeFileStore(o: { dir: string; own?: boolean; home?: string; outDir?: string; free?: () => Promise<number>; now?: () => number; listTtlMs?: number; staleAfterMs?: number }): FileStore {
+  const { now = Date.now, listTtlMs = 1000, staleAfterMs = STALE_MIN_AGE_MS, home = homedir() } = o;
+  let { dir, own = true } = o; // setDir() changes them
+  const outDirRaw = () => o.outDir ?? join(dir, 'To phone');
+  const parts = new Map<string, { path: string; fh: fs.FileHandle; pos: number; synced: number; base: string }>(); // base: the folder it started in
   let lock: Promise<unknown> = Promise.resolve();
   const locked = <T>(fn: () => Promise<T>): Promise<T> => { const p = lock.then(fn); lock = p.then(() => undefined, () => undefined); return p; };
   let warned = false, lastWarn = -Infinity;
@@ -25,9 +27,11 @@ export function nodeFileStore(o: { dir: string; outDir?: string; free?: () => Pr
   // realpath of the base folders, resolved once (after creating them).
   let bases: Promise<{ base: string; out: string }> | undefined;
   const ready = () => bases ??= (async () => {
-    await fs.mkdir(dir, { recursive: true });
-    await fs.mkdir(outDirRaw, { recursive: true });
-    return { base: await fs.realpath(dir), out: await fs.realpath(outDirRaw) };
+    const at = dir, to = outDirRaw();
+    if (own) await fs.mkdir(at, { recursive: true });
+    else if (!await fs.stat(at).then((s) => s.isDirectory(), () => false)) throw new Error(XFER_MSG.folder); // the user's folder is never made again
+    await fs.mkdir(to, { recursive: true });
+    return { base: await fs.realpath(at), out: await fs.realpath(to) };
   })().catch((e) => { bases = undefined; throw e; });
   // The folders were deleted while the agent ran: forget the cached bases, recreate them, try once more.
   const again = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -39,9 +43,9 @@ export function nodeFileStore(o: { dir: string; outDir?: string; free?: () => Pr
     }
   };
   let listCache: { at: number; p: Promise<OutFile[]> } | undefined;
-  const under = async (which: 'base' | 'out', name: string): Promise<string> => {
+  const under = async (which: 'base' | 'out', name: string, within?: string): Promise<string> => {
     if (typeof name !== 'string' || name === '' || /[\\/\0]/.test(name) || name === '.' || name === '..') throw new Error('path escapes the folder'); // a single component only
-    const b = (await ready())[which];
+    const b = within ?? (await ready())[which];
     const p = join(b, name);
     if (!isInside(b, p)) throw new Error('path escapes the folder');
     return p;
@@ -67,7 +71,7 @@ export function nodeFileStore(o: { dir: string; outDir?: string; free?: () => Pr
     return res;
   };
 
-  return {
+  const store: FileStore = {
     async freeBytes() {
       if (o.free) return o.free();
       await ready();
@@ -89,7 +93,7 @@ export function nodeFileStore(o: { dir: string; outDir?: string; free?: () => Pr
         if (!isInside(base, path)) throw new Error('path escapes the folder');
         try {
           const fh = await fs.open(path, 'wx');
-          parts.set(handle, { path, fh, pos: 0, synced: 0 });
+          parts.set(handle, { path, fh, pos: 0, synced: 0, base });
           return { handle };
         } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; }
       }
@@ -112,7 +116,7 @@ export function nodeFileStore(o: { dir: string; outDir?: string; free?: () => Pr
     async finalize(handle, finalName) {
       const p = parts.get(handle);
       if (!p) throw new Error('no such part');
-      const dest = await under('base', finalName);
+      const dest = await under('base', finalName, p.base);
       await p.fh.sync();
       await p.fh.close();
       const reopen = async () => { p.fh = await fs.open(p.path, 'r+'); }; // keep the part usable if the rename fails
@@ -137,8 +141,8 @@ export function nodeFileStore(o: { dir: string; outDir?: string; free?: () => Pr
       parts.delete(handle);
     },
 
-    async exists(name) {
-      try { await fs.lstat(await under('base', name)); return true; } catch (e) {
+    async exists(name, handle) {
+      try { await fs.lstat(await under('base', name, handle === undefined ? undefined : parts.get(handle)?.base)); return true; } catch (e) {
         return (e as NodeJS.ErrnoException).code === 'ENOENT' ? false : true; // anything odd counts as taken
       }
     },
@@ -195,5 +199,20 @@ export function nodeFileStore(o: { dir: string; outDir?: string; free?: () => Pr
         return { data: new Uint8Array(buf.buffer, buf.byteOffset, got), size: st.size };
       } finally { await fh.close(); }
     },
+
+    async setDir(next, mine) {
+      dir = next; own = mine;
+      bases = undefined; listCache = undefined;
+    },
+
+    async room() {
+      await ready();
+      if (!own && !await fs.stat(dir).then((s) => s.isDirectory(), () => false)) throw new Error(XFER_MSG.folder);
+      const drive = parse(dir).root.replace(/[\\/]+$/, '');
+      const inHome = relative(home, dir);
+      const folder = inHome && !inHome.startsWith('..') && !isAbsolute(inHome) ? inHome : dir.slice(parse(dir).root.length);
+      return { drive, folder, free: await store.freeBytes() };
+    },
   };
+  return store;
 }

@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { startServer, type ServerOpts } from '../src/server.ts';
 import { createFakeClipboard } from '../src/clipboard.ts';
+import { createDispatcher, fakeControls } from '../src/controls.ts';
+import { createXfer, createToPhone, memoryFileStore } from '../src/xfer.ts';
+import { createPhoneLink } from '../src/phoneLink.ts';
 import { createInput, fakeInputSink } from '../src/input.ts';
 import { fakeStats } from '../src/fakeStats.ts';
 import { CMDS, type Alert } from '../src/protocol.ts';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (ok: () => boolean, ms = 3000) => { const t = Date.now(); while (!ok()) { if (Date.now() - t > ms) throw new Error('timed out'); await wait(5); } };
+const FEATURES = ['watch', 'history', 'alerts', 'xfer', 'link', 'sent', 'ring'];
 const STATUS = { cpu: 7, temp: 55, battery: 80, plugged: true };
 const alert = (id: number): Alert => ({ id, at: 1, kind: 'test', title: 't', text: `n${id}` });
 
@@ -42,7 +46,7 @@ test('a watcher gets ready, its missed alerts oldest first, a status, then live 
   r.log.push(alert(1), alert(2), alert(3));
   const w = await r.watcher({ since: 1 });
   await until(() => w.msgs.length >= 4);
-  assert.deepEqual(w.msgs[0], { type: 'ready', features: ['watch', 'history', 'alerts'] });
+  assert.deepEqual(w.msgs[0], { type: 'ready', features: FEATURES });
   assert.deepEqual(w.msgs.slice(1, 3), [{ type: 'alert', ...alert(2) }, { type: 'alert', ...alert(3) }]);
   assert.deepEqual(w.msgs[3], { type: 'status', ...STATUS });
   await r.s.alert(alert(4));
@@ -80,7 +84,7 @@ test('ready lists the features for an ordinary phone too, and any other role is 
   const r = await rig();
   for (const role of [undefined, 'phone']) {
     const c = await r.login({ role });
-    assert.deepEqual(c.msgs[0].features, ['watch', 'history', 'alerts']);
+    assert.deepEqual(c.msgs[0].features, FEATURES);
     await until(() => types(c).includes('stats'));
     c.ws.close(); await c.closed;
   }
@@ -266,4 +270,105 @@ test('a throwing status or missed never hurts the connection', async () => {
   await until(() => types(w).includes('alert'));
   assert.deepEqual(types(w), ['ready', 'alert']);
   await r.s.close();
+});
+
+const oid = 'b'.repeat(24);
+async function xrig(o: Partial<ServerOpts> = {}) {
+  let r: Awaited<ReturnType<typeof rig>>;
+  const store = memoryFileStore();
+  const phoneLink = createPhoneLink({ send: (c, m) => r.s.sendTo(c, m) });
+  const xfer = createXfer({ store, room: () => store.room(), push: (d, m) => r.s.toFiles(d, m), announce: (m) => phoneLink.announce(m) });
+  r = await rig({ xfer, phoneLink, dispatchFor: (clipboard) => createDispatcher(fakeControls(), { clipboard, files: createToPhone(store), sent: phoneLink }), ...o });
+  let n = 0;
+  const call = async (c: Client, cmd: string, args: object = {}) => {
+    const id = ++n;
+    c.ws.send(JSON.stringify({ type: 'cmd', id, cmd, args }));
+    await until(() => c.msgs.some((m) => m.type === 'result' && m.id === id));
+    return c.msgs.find((m) => m.type === 'result' && m.id === id);
+  };
+  return { ...r, xfer, phoneLink, call, filer: (device: string) => r.login({ role: 'files', device, name: 'Pixel', can: ['xfer'] }) };
+}
+
+test('files role hears no stats and is not a phone', async () => {
+  const r = await xrig();
+  const f = await r.filer('d1');
+  await wait(80);
+  r.s.broadcast({ type: 'clipDel', id: 1 });
+  await r.call(f, 'xfer.offer', { offerId: oid, files: [{ name: 'a', size: 1 }] });
+  await r.xfer.answer(oid, true);
+  await until(() => types(f).includes('xfer'));
+  assert.deepEqual(types(f), ['ready', 'result', 'xfer']);
+  assert.equal(r.s.phones(), 0);
+  assert.equal(r.xfer.list()[0].phone, 'Pixel');
+  f.ws.close(); await f.closed;
+  await until(() => r.xfer.list()[0].state === 'waiting');
+  await r.s.close(); await r.xfer.close();
+});
+
+test('files role may only call xfer', async () => {
+  const r = await xrig();
+  const f = await r.filer('d1');
+  for (const cmd of ['controls.get', 'file.list', 'xfer.room', 'link.open', 'pc.shutdown']) assert.equal((await r.call(f, cmd)).error, "That isn't allowed here.", cmd);
+  assert.equal((await r.call(f, 'ring.found', { id: 'x' })).ok, true);
+  const p = await r.login();
+  assert.equal((await r.call(p, 'xfer.chunk', {})).error, "That isn't allowed here.");
+  await r.s.close();
+});
+
+test('role files without device is refused', async () => {
+  const r = await xrig();
+  const c = await r.login({ role: 'files' });
+  assert.equal((await c.closed).code, 1008);
+  await r.s.close();
+});
+
+test('fifth files connection is closed; the same device replaces its old one', async () => {
+  const r = await xrig();
+  const four = [await r.filer('d1'), await r.filer('d2'), await r.filer('d3'), await r.filer('d4')];
+  const fifth = await r.filer('d5');
+  assert.equal((await fifth.closed).code, 1013);
+  const again = await r.filer('d1');
+  assert.deepEqual(await four[0].closed, { code: 1000, reason: 'replaced' });
+  assert.equal(again.msgs[0].type, 'ready');
+  await r.s.close();
+});
+
+test('a silent files connection is dropped', async () => {
+  const r = await xrig({ filesHeartbeat: { pingMs: 20, deadMs: 100 } });
+  const f = await r.login({ role: 'files', device: 'd1' }, { autoPong: false });
+  await f.closed;
+  await r.s.close();
+});
+
+test("old app's file.begin says update", async () => {
+  const r = await xrig();
+  const p = await r.login();
+  assert.equal((await r.call(p, 'file.begin', { name: 'a', size: 1 })).error, 'Update Dashy on your phone to send files.');
+  assert.deepEqual((await r.call(p, 'file.cancel', { fileId: 'x' })).data, { saved: false });
+  await r.s.close();
+});
+
+test('pending offer reaches a phone that joins', async () => {
+  const r = await xrig();
+  const { id } = r.xfer.offerOut([{ name: 'a.txt', size: 1, read: async () => new Uint8Array(1), close: async () => {} }]);
+  const app = await r.login({ can: ['xfer'] }), w = await r.watcher({ can: ['xfer'] }), old = await r.login();
+  await until(() => types(app).includes('offer') && types(w).includes('offer'));
+  await r.xfer.cancel(id);
+  await until(() => types(app).includes('offerEnd') && types(w).includes('offerEnd'));
+  assert.ok(!types(old).some((t) => t.startsWith('offer')));
+  await r.s.close();
+});
+
+test('watch message stays under 8192 characters with 100 long Arabic names', async () => {
+  const r = await xrig();
+  const sizes: number[] = [];
+  const w = await r.watcher({ can: ['xfer'] });
+  w.ws.on('message', (d) => sizes.push(d.toString().length));
+  r.xfer.offerOut(Array.from({ length: 100 }, (_, i) => ({ name: `${'م'.repeat(140)}${i}`, size: Math.floor(Number.MAX_SAFE_INTEGER / 200), read: async () => new Uint8Array(0), close: async () => {} })));
+  await until(() => types(w).includes('offer'));
+  const m = w.msgs.find((x) => x.type === 'offer');
+  assert.equal(m.files.length, 8);
+  assert.equal(m.count, 100);
+  assert.ok(sizes.every((n) => n < 8192));
+  await r.s.close(); await r.xfer.close();
 });

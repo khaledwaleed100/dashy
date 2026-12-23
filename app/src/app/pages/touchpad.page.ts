@@ -85,6 +85,11 @@ function loadSpeed(): SpeedId {
       &.on { background: var(--glass-strong); border-color: var(--mint); }
       &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } }
     .kb { position: fixed; left: 0; right: 0; bottom: var(--kb-bottom, 0px); z-index: 30; padding: var(--s2); display: grid; gap: var(--s2); border-radius: 20px 20px 0 0; }
+    /* typing: everything above the keys packs tighter, so both mouse buttons stay in view */
+    :host(.kbopen) .btns { margin-top: var(--s1); }
+    :host(.kbopen) .mb { min-height: var(--tap); }
+    :host(.kbopen) app-page-head { margin-bottom: calc(var(--s2) * -1); }
+    .kb.glass { background: linear-gradient(var(--glass-strong), var(--glass)), var(--ink); } /* solid: the page is behind it */
     .kbhead { display: flex; gap: var(--s2); align-items: stretch; }
     .kbhead .kbin { flex: 1; min-width: 0; }
     .kbhide { min-width: 64px; }

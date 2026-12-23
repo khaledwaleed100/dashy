@@ -453,6 +453,23 @@ function checkHouse(route, house, ih, inset, fail) {
   if (house.bottom > ih - inset - 12) fail(route, 'house', `the house ends at ${house.bottom.toFixed(1)}, less than 12 px above Android's ${inset} px`);
 }
 
+// With the phone's keyboard up, the keys strip must hide what is behind it and leave both mouse buttons free.
+async function checkPadKeyboard(browser, base, pairing, fail) {
+  const route = 'touchpad';
+  const { context, page, wire } = await wiredPhone(browser, base, pairing, 'touchpad');
+  wire.error = (m) => fail(route, 'kb-e2e', m);
+  try {
+    await page.locator('.kbtoggle').click();
+    await settle(page, 300);
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: size.width, height: 440 }); // the room left above a tall keyboard
+    await settle(page, 600);
+    const s = await page.evaluate(() => ({ fill: getComputedStyle(document.querySelector('.kb')).backgroundColor, btns: document.querySelector('.btns').getBoundingClientRect().bottom, panel: document.querySelector('.kb').getBoundingClientRect().top }));
+    if (s.fill === 'rgba(0, 0, 0, 0)' || /rgba\(.*, 0?\.\d+\)$/.test(s.fill)) fail(route, 'kb-solid', `the keys strip is see-through (${s.fill})`);
+    if (s.btns > s.panel) fail(route, 'kb-buttons', `the mouse buttons end at ${s.btns.toFixed(0)}, under the keys strip (top ${s.panel.toFixed(0)})`);
+  } finally { await context.close(); }
+}
+
 async function checkRoute(page, route, fail, shot = route) {
   // 5. header-clear (at the top of the page): the header's content starts below the top inset.
   //    The header box itself starts at 0 by design (transparent, padded by --sat), so its content is what must clear it.
@@ -560,6 +577,10 @@ async function checkRoute(page, route, fail, shot = route) {
   await page.screenshot({ path: join(SHOTS, `${shot}${suffix}-bottom.png`) });
 
   // 6. list-contained: a list scrolled to its end must not hand the wheel on to the page.
+  // a list's edge fades its own content away; a painted strip shows as a dark line over the background
+  const painted = await page.evaluate(() => [...document.querySelectorAll('main .scroll-area.fade-bottom, main .scroll-area.fade-top')]
+    .filter((el) => ['::before', '::after'].some((p) => getComputedStyle(el, p).backgroundImage !== 'none')).map((el) => el.className));
+  if (painted.length) fail(route, 'fade-strip', `a painted strip on ${painted.join(', ')}`);
   const lists = await page.evaluate(() => [...document.querySelectorAll('main .scroll-area')]
     .map((el, i) => { el.dataset.lc = String(i); return el; })
     .filter((el) => window.__visible(el) && el.scrollHeight > el.clientHeight + 1).map((el) => el.dataset.lc));
@@ -1168,6 +1189,7 @@ async function main() {
     await checkApps(browser, base, pairing, fail);
     await checkScreen(browser, base, pairing, fail);
     await checkTouchInput(browser, base, pairing, fail);
+    await checkPadKeyboard(browser, base, pairing, fail);
     if (agent.exitCode !== null) throw new Error(`the agent stopped during the run:\n${agentLog()}`);
     console.log(`checked ${ROUTES.length} routes, ${lists} scrolling lists; screenshots in ${SHOTS}`);
   } catch (e) {

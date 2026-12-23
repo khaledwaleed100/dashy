@@ -1,5 +1,5 @@
 import { Component, DestroyRef, Injectable, computed, effect, inject, model, signal, untracked } from '@angular/core';
-import type { LhmState } from './protocol';
+import type { LhmState, Stats } from './protocol';
 import { Session } from './session';
 import { Sheet } from './sheet';
 
@@ -33,7 +33,7 @@ export class CpuGuidePrefs {
           }
           @case ('checking') { <p role="status">Checking your laptop…</p> }
           @case ('offline') { <p role="status">Can't reach your laptop. This carries on once it's back.</p> }
-          @case ('old') { <p role="status">Update Dashy on your laptop, then open this guide again.</p> }
+          @case ('old') { <p role="status">Update Dashy on your laptop.</p> }
           @case ('error') { <p role="status">Couldn't check your laptop. Trying again…</p> }
           @case ('off') {
             <p>Your laptop needs a free program called LibreHardwareMonitor.</p>
@@ -45,7 +45,7 @@ export class CpuGuidePrefs {
               <li>Right-click LibreHardwareMonitor and choose Run as administrator.</li>
               <li>Choose Options → Remote Web Server → Run.</li>
             </ol>
-            <p>If it is already running, set its address to 127.0.0.1 or all.</p>
+            <p>If it is already running, set its address to 127.0.0.1 or all, under Options → Remote Web Server in LibreHardwareMonitor.</p>
           }
           @case ('locked') {
             <p>LibreHardwareMonitor is asking for a password.</p>
@@ -90,9 +90,12 @@ export class CpuTempGuide {
   private readonly problem = signal<'old' | 'error' | null>(null);
   private readonly online = computed(() => this.conn.state() === 'online');
 
+  private readonly stale = signal<Stats | null>(null); // left over from before the link was lost
+  private readonly reading = computed(() => { const s = this.conn.stats(); return s !== this.stale() && typeof s?.cpu.temp === 'number'; });
+
   protected readonly view = computed(() => {
     if (!this.online()) return 'offline';
-    if (this.lhm() === 'ok' || typeof this.conn.stats()?.cpu.temp === 'number') return 'working';
+    if (this.lhm() === 'ok' || this.reading()) return 'working';
     return this.problem() === 'old' ? 'old' : this.lhm() ?? this.problem() ?? 'checking';
   });
   protected readonly steps = computed(() => ['off', 'locked', 'no-temp'].includes(this.view()));
@@ -100,8 +103,10 @@ export class CpuTempGuide {
   private timer: ReturnType<typeof setInterval> | null = null;
   private generation = 0; // a reply for an earlier opening or laptop is dropped
   private asking = false;
+  private failures = 0;
 
   constructor() {
+    effect(() => { if (!this.online()) untracked(() => this.stale.set(this.conn.stats())); });
     effect(() => {
       const watch = this.open() && this.online();
       this.session.pairingId();
@@ -109,6 +114,7 @@ export class CpuTempGuide {
         this.stop();
         this.lhm.set(null);
         this.problem.set(null);
+        this.failures = 0;
         if (!watch) return;
         void this.ask();
         this.timer = setInterval(() => void this.ask(), 5000);
@@ -125,22 +131,29 @@ export class CpuTempGuide {
   }
 
   private async ask(): Promise<void> {
-    if (this.asking || this.view() === 'working') return;
+    if (this.asking || this.reading()) return; // the laptop's 'ok' alone may not last: keep checking until Stats has it
     const mine = this.generation;
     this.asking = true;
     try {
       const r = (await this.conn.send('sensors.get')) as { lhm?: unknown } | null;
       if (mine !== this.generation) return;
-      const known = ANSWERS.includes(r?.lhm);
-      this.lhm.set(known ? (r!.lhm as LhmState) : null);
-      this.problem.set(known ? null : 'error');
+      if (!ANSWERS.includes(r?.lhm)) { this.failed('error'); return; }
+      this.failures = 0;
+      this.lhm.set(r!.lhm as LhmState);
+      this.problem.set(null);
     } catch (e) {
       if (mine !== this.generation) return;
-      this.lhm.set(null);
-      this.problem.set((e as Error).message === NO_ANSWER ? 'old' : 'error');
+      this.failed((e as Error).message === NO_ANSWER ? 'old' : 'error');
     } finally {
       if (mine === this.generation) this.asking = false;
     }
+  }
+
+  // one bad check doesn't take away the steps being read
+  private failed(problem: 'old' | 'error'): void {
+    if (++this.failures < 2 && this.lhm()) return;
+    this.lhm.set(null);
+    this.problem.set(problem);
   }
 
   protected async copy(): Promise<void> {

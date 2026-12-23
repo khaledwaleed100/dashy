@@ -230,9 +230,11 @@ export class AlertsCard {
   }
 
   protected watched(l: Laptop): string {
-    if (l.cpuTemp && l.gpuTemp) return 'Watching processor and graphics card.';
+    // the laptop's recorder lags by up to 15 s behind a temperature that has just started being read
+    const cpu = l.cpuTemp || typeof this.conn.stats()?.cpu?.temp === 'number';
+    if (cpu && l.gpuTemp) return 'Watching processor and graphics card.';
     if (l.gpuTemp) return "Watching graphics card only. The processor's temperature can't be read.";
-    if (l.cpuTemp) return "Watching processor only. The graphics card's temperature can't be read.";
+    if (cpu) return "Watching processor only. The graphics card's temperature can't be read.";
     return 'No temperature available: run LibreHardwareMonitor.';
   }
 }

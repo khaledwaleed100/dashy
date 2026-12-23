@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
 import { AlertsCard } from './alerts-card';
-import { CpuTempGuide } from './cpu-temp-guide';
+import { CpuGuidePrefs, CpuTempGuide } from './cpu-temp-guide';
 import { StatsPage } from './pages/stats.page';
 import type { Stats } from './protocol';
 import { CONNECTION, Session } from './session';
@@ -71,7 +71,7 @@ describe('CPU temperature guide', () => {
     expect(text()).toContain('.NET Desktop Runtime 10 (x64)');
     expect(text()).toContain('Run as administrator');
     expect(text()).toContain('Options → Remote Web Server → Run');
-    expect(text()).toContain('If it is already running, set its address to 127.0.0.1 or all.');
+    expect(text()).toContain('If it is already running, set its address to 127.0.0.1 or all, under Options → Remote Web Server in LibreHardwareMonitor.');
     expect(text()).toContain('Run On Windows Startup');
     expect(text()).toContain('Start Minimized');
     expect(text()).toContain('Minimize To Tray');
@@ -143,7 +143,8 @@ describe('CPU temperature guide', () => {
   it('says to update an old Dashy program that never answers', async () => {
     fail = TIMEOUT;
     await guide();
-    expect(text()).toContain('Update Dashy on your laptop');
+    expect(text()).toContain('Update Dashy on your laptop.');
+    expect(text()).not.toContain('open this guide again');
     expect(text()).not.toContain('Download');
   });
 
@@ -216,6 +217,135 @@ describe('CPU temperature guide', () => {
   it('is not offered in the Alerts card while the temperature is read', async () => {
     cpuTemp = true;
     await alertsCard();
+    expect(button('Set up CPU temperature')).toBeUndefined();
+  });
+
+  /** Makes every sensors.get from now on wait until the test answers it. */
+  function hold() {
+    const waiting: { resolve(v: unknown): void; reject(e: Error): void }[] = [];
+    const usual = send.getMockImplementation() as (cmd: string) => Promise<unknown>;
+    send.mockImplementation((cmd: string) => (cmd === 'sensors.get' ? new Promise((resolve, reject) => waiting.push({ resolve, reject })) : usual(cmd)));
+    return waiting;
+  }
+  const repair = async () => { TestBed.inject(Session).pairingId.set('another-code'); await flush(); };
+
+  it('starts again for a different laptop', async () => {
+    await guide();
+    hold();
+    await repair();
+    expect(asked()).toBe(2);
+    expect(text()).toContain('Checking your laptop');
+  });
+
+  it("drops an earlier laptop's late answer", async () => {
+    const waiting = hold();
+    await guide();
+    await repair();
+    waiting[1].resolve({ lhm: 'off' });
+    await flush();
+    waiting[0].resolve({ lhm: 'locked' });
+    await flush();
+    expect(text()).toContain('Download');
+  });
+
+  it("drops an earlier laptop's late failure", async () => {
+    const waiting = hold();
+    await guide();
+    await repair();
+    waiting[0].reject(new Error(TIMEOUT));
+    await flush();
+    expect(text()).toContain('Checking your laptop');
+  });
+
+  it('does not ask again while an answer is still awaited, even after a late one for another laptop', async () => {
+    const waiting = hold();
+    await guide();
+    await flush(5000);
+    expect(asked()).toBe(1);
+    await repair();
+    waiting[0].resolve({ lhm: 'off' });
+    await flush(5000);
+    expect(asked()).toBe(2);
+  });
+
+  it('stops asking when the page goes away', async () => {
+    await guide();
+    f.destroy();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(asked()).toBe(1);
+  });
+
+  it('forgets the last answer when reopened', async () => {
+    lhm = 'locked';
+    const g = await guide();
+    g.componentInstance.open.set(false);
+    await flush();
+    hold();
+    g.componentInstance.open.set(true);
+    await flush();
+    expect(text()).toContain('Checking your laptop');
+    expect(text()).not.toContain('Authentication');
+  });
+
+  it("says why the link couldn't be copied", async () => {
+    await guide();
+    send.mockImplementation(async () => { throw new Error('Not connected to your laptop.'); });
+    await tap('Copy the link to my laptop');
+    expect(TestBed.inject(Session).notice()).toEqual({ text: 'Not connected to your laptop.', bad: true });
+    expect(button('Copy the link to my laptop')!.disabled).toBe(false);
+  });
+
+  it('still hides the offer when storage is full', () => {
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    try {
+      const prefs = TestBed.inject(CpuGuidePrefs);
+      expect(() => prefs.hide()).not.toThrow();
+      expect(full).toHaveBeenCalled();
+      expect(prefs.hidden()).toBe(true);
+    } finally { full.mockRestore(); }
+  });
+
+  it('keeps asking after "ok" while Stats still shows no temperature', async () => {
+    lhm = 'ok';
+    await guide();
+    lhm = 'off';
+    await flush(5000);
+    expect(asked()).toBe(2);
+    expect(text()).toContain('Download');
+  });
+
+  it('does not call a temperature from before a reconnect working', async () => {
+    conn.stats.set(stats(54));
+    await guide();
+    conn.state.set('reconnecting');
+    await flush();
+    conn.state.set('online');
+    await flush();
+    expect(text()).not.toContain('CPU temperature is working');
+    expect(text()).toContain('Download');
+    conn.stats.set(stats(55));
+    await flush();
+    expect(text()).toContain('CPU temperature is working');
+  });
+
+  it('keeps the step on screen through one failed check, not two', async () => {
+    await guide();
+    fail = 'Connection hiccup.';
+    await flush(5000);
+    expect(text()).toContain('Download');
+    fail = null;
+    await flush(5000);
+    fail = 'Connection hiccup.';
+    await flush(5000);
+    expect(text()).toContain('Download');
+    await flush(5000);
+    expect(text()).toContain("Couldn't check your laptop");
+  });
+
+  it('counts a temperature on Stats as readable in the Alerts card, before the laptop\'s recorder catches up', async () => {
+    conn.stats.set(stats(55));
+    await alertsCard();
+    expect(text()).toContain('Watching processor and graphics card.');
     expect(button('Set up CPU temperature')).toBeUndefined();
   });
 });

@@ -8,16 +8,18 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { UiApi } from './api.ts';
+import { PHOTO_BIG, PHOTO_MAX } from '../look.ts';
 
 const PAGE = join(dirname(fileURLToPath(import.meta.url)), 'page');
 const STATIC: Record<string, [file: string, type: string]> = {
   '/': ['index.html', 'text/html'], '/app.css': ['app.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'],
 };
 const HEADERS = {
-  'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:",
+  'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
 };
 const MAX_BODY = 65_536;
+const DROP = /^\/api\/send\/drop\/([0-9a-f]{24})\/(\d{1,3})$/;
 
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
@@ -31,6 +33,19 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
     if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>;
   } catch { /* below */ }
   throw new Error("That request isn't valid.");
+}
+
+// The bytes of a PUT. Stopping early keeps the request open, so that the answer still gets back.
+const bytes = (req: IncomingMessage): AsyncIterable<Buffer> => req.iterator({ destroyOnReturn: false });
+
+async function readPhoto(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of bytes(req)) {
+    if ((size += c.length) > PHOTO_MAX) throw new Error(PHOTO_BIG);
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
 }
 
 export type UiServer = { url: string; port: number; key: string; close(): Promise<void> };
@@ -57,10 +72,24 @@ export function startUiServer(deps: { api: UiApi; agentDir: string; pageDir?: st
     if (!right(req.headers['x-dashy-key'])) return reply(res, 403, 'Refused');
     try {
       if (req.method === 'GET' && path === '/api/state') return json(res, 200, await deps.api.state(String(req.headers['x-dashy-window'] ?? '')));
+      if (req.method === 'GET' && path === '/api/photo') {
+        const photo = await deps.api.photo();
+        return photo ? void res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/jpeg' }).end(photo) : reply(res, 404, 'Not found');
+      }
+      if (req.method === 'PUT') { // the two routes whose body is a file
+        const drop = DROP.exec(path), length = req.headers['content-length'];
+        if (drop) {
+          await deps.api.upload(drop[1], Number(drop[2]), bytes(req), { length: length === undefined ? undefined : Number(length), abort: () => req.destroy() });
+          return json(res, 200, { ok: true });
+        }
+        if (path === '/api/photo') return json(res, 200, { ok: true, data: await deps.api.setPhoto(await readPhoto(req)) });
+        return reply(res, 404, 'Not found');
+      }
       if (req.method !== 'POST' || !Object.hasOwn(deps.api.actions, path)) return reply(res, 404, 'Not found');
       const data = await deps.api.actions[path](await readBody(req));
       json(res, 200, { ok: true, data });
     } catch (e) {
+      req.resume(); // what was not read yet is thrown away
       const system = (e as NodeJS.ErrnoException).code !== undefined; // those messages can hold paths
       json(res, 200, { ok: false, error: system ? "That didn't work. Try again." : (e as Error).message });
     }
@@ -68,6 +97,7 @@ export function startUiServer(deps: { api: UiApi; agentDir: string; pageDir?: st
 
   return new Promise((resolve) => {
     const server = createServer((req, res) => void handle(req, res).catch(() => res.destroy()));
+    server.requestTimeout = 0; // a dropped file of many GB takes as long as it takes (127.0.0.1 only)
     const file = join(deps.agentDir, 'ui.json');
     const forget = () => { try { rmSync(file, { force: true }); } catch { /* the next start writes it again */ } };
     let retried = false;

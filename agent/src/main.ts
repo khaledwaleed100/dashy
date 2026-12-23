@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, hostname, networkInterfaces, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,12 @@ import { startServer } from './server.ts';
 import { statusOf } from './watchers.ts';
 import type { Reading } from './collect.ts';
 import { createUiApi, type UiApi } from './ui/api.ts';
-import { createReceived } from './ui/files.ts';
+import { createNotices, createReceived } from './ui/files.ts';
+import { createOutbox } from './outbox.ts';
+import { createPhoto } from './look.ts';
+import { createPicker, runSta } from './pick.ts';
+import { createLinkOpener } from './openLink.ts';
+import { createRecentCopies, type CopySource } from './recentCopies.ts';
 import { askToShow, startUiServer, type UiServer } from './ui/server.ts';
 import { createCollector } from './collect.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
@@ -83,6 +88,30 @@ const windows = createWindows({
   },
 });
 const showWindow = (page?: string) => { if (ui) void windows.show(page); };
+
+// FAKE: stand-ins for Windows' file windows and for a clipboard that gets a few things copied to it.
+function fakePicker() {
+  const dir = () => mkdtempSync(join(tmpdir(), 'dashy-fake-pick-'));
+  return {
+    async files() {
+      const at = dir();
+      return [['Holiday notes.txt', 'Made-up notes.\n'.repeat(1000)], ['Budget.csv', 'a,b\n1,2\n']].map(([name, text]) => {
+        writeFileSync(join(at, name), text);
+        return join(at, name);
+      });
+    },
+    folder: async () => dir(),
+  };
+}
+function fakeCopies(): CopySource {
+  const picture = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const made = [
+    { kind: 'text', text: 'Milk, eggs and bread' }, { kind: 'text', text: 'https://example.com/recipes' },
+    { kind: 'image', png: Buffer.from(picture, 'base64'), preview: `data:image/png;base64,${picture}` },
+  ] as const;
+  let seq = 0;
+  return { seq: async () => (seq = Math.min(seq + 1, made.length + 1)), peek: async () => made[seq - 2] ?? { kind: 'none' } };
+}
 let server: Awaited<ReturnType<typeof startServer>>;
 let saveHistory: () => Promise<void> = async () => {}; // a second launch that never gets the port must not write
 let saveAlerts: () => Promise<void> = async () => {};
@@ -108,13 +137,23 @@ const fakeSink = fakeInputSink();
 const input = createInput({ sink: inputWin ?? (process.env.FAKE && process.env.DASHY_FAKE_INPUT_LOG ? loggingSink(fakeSink, process.env.DASHY_FAKE_INPUT_LOG) : fakeSink) });
 const screen = createScreen({ source: win ? windowsScreenSource() : fakeScreenSource() });
 const filesDir = real ? join(homedir(), 'Downloads', 'Dashy') : (process.env.DASHY_FAKE_FILES_DIR || join(tmpdir(), 'dashy-fake-files'));
-const fileStore = nodeFileStore({ dir: filesDir });
+// The "To phone" folder stays in the usual place when another folder is picked for received files.
+const fileStore = nodeFileStore({ dir: filesDir, outDir: join(filesDir, 'To phone') });
+if (config.receivedDir) await fileStore.setDir(config.receivedDir, false);
+const receivedDir = () => config.receivedDir ?? filesDir;
+const received = createReceived({ dir: receivedDir, run: real ? runPowerShell : async () => { console.log('[fake] open or show a file'); return '{"ok":true}'; } });
+const notices = createNotices({ balloon: (text, tag) => tray?.balloon(text, tag) ?? false, show: showWindow, watched: () => uiApi.watched(), received });
+const openLink = real ? createLinkOpener({ run: runPowerShell }) : async () => { console.log('[fake] open a link'); };
+const outbox = createOutbox(join(agentDir, 'outbox'));
+const copies = createRecentCopies({ source: win ? win.copies : fakeCopies() });
 const xfer = createXfer({ store: fileStore, room: () => fileStore.room(), push: (device, m) => server.toFiles(device, m), announce: (m) => phoneLink.announce(m) });
 const phoneLink = createPhoneLink({ send: (conn, m) => server.sendTo(conn, m) });
+xfer.onChange((t) => notices.offer(t));
+xfer.onSaved((e) => notices.saved(e.names));
 setInterval(() => { fileStore.cleanStale().catch(() => {}); }, 60_000).unref(); // cleanStale skips live transfers and parts younger than 10 min
 process.on('exit', () => power.close());
 // Ctrl+C / closing the window: let go of any held button or key, save the history and the alert state, and let a queued alert out
-const release = installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent]);
+const release = installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent, () => xfer.close().then(() => outbox.clear())]);
 // Quit ends everything Dashy started: its window, the browser it opened for YouTube, the icon; then as above.
 let quitting = false;
 quit = () => {
@@ -122,6 +161,8 @@ quit = () => {
   quitting = true;
   void (async () => {
     await windows.leave();
+    await xfer.close(); // no unfinished part stays
+    await outbox.clear();
     await closeOwnBrowser(BROWSER_IDS.map((id) => profileDir(agentDir, id)));
     powerWatch?.stop();
     await tray?.stop();
@@ -170,6 +211,7 @@ server = await startServer({
     input,
     files: createToPhone(fileStore),
     room: () => fileStore.room(),
+    openLink: async (url) => { await openLink(url); notices.opened(url); },
     sent: phoneLink,
     screen,
     history,
@@ -182,12 +224,26 @@ server = await startServer({
 });
 push = (m) => server.broadcast(m);
 alerts.onAlert((a) => { alertSent = server.alert(a); });
-console.log(`Received files go to: ${filesDir}`);
+console.log(`Received files go to: ${receivedDir()}`);
+// The widget is told on every change of "connected".
+let connected = false;
+const isConnected = () => server.phones() + phoneLink.count('').watchers > 0;
+const showWidget = () => {
+  connected = isConnected();
+  tray?.widget?.({ on: !!config.widget?.on, x: config.widget?.x, y: config.widget?.y, connected });
+};
+setInterval(() => { if (isConnected() !== connected) showWidget(); }, 1000).unref();
+const saveWidget = (part: { on?: boolean; x?: number; y?: number }) => {
+  config.widget = { on: false, ...config.widget, ...part };
+  try { saveConfig(agentDir, config); } catch { /* kept until Dashy stops */ }
+};
 uiApi = createUiApi({
   ...info, ip, config, save: (c) => saveConfig(agentDir, c), rekey: (t) => server.rekey(t),
   phones: () => server.phones(), reading: () => latest, history, alerts, youtube, startup,
   media: win ? win.media : fake.source,
-  files: createReceived({ dir: filesDir, run: real ? runPowerShell : async () => '{"ok":true}' }),
+  files: received,
+  xfer, link: phoneLink, outbox, store: fileStore, usualDir: filesDir, copies, photo: createPhoto(agentDir),
+  picker: real ? createPicker({ run: runSta }) : fakePicker(), widget: showWidget,
   logFile: join(agentDir, 'dashy.log'), show: () => showWindow(), window: windows, quit: () => quit(),
 });
 // Record only as the agent that owns the port.
@@ -212,12 +268,24 @@ const exe = join(resolve(agentDir, '..'), 'Dashy.exe');
 tray = real ? createTray({
   icon: existsSync(exe) ? exe : process.execPath,
   onCommand: (c) => (c === 'quit' ? quit() : showWindow(c === 'pair' ? 'phones' : undefined)),
-}) : { start() {}, balloon: (text) => { console.log(`[tray] ${text}`); return true; }, stop: async () => {} }; // simulated
+  onBalloon: (tag) => void notices.click(tag).catch(() => {}),
+  onWidget: (e) => {
+    if (e.kind === 'open') showWindow();
+    else saveWidget(e.kind === 'moved' ? { x: e.x, y: e.y } : { on: false });
+  },
+}) : { // simulated; what a balloon says is not logged: it holds file names
+  start() {}, stop: async () => {},
+  balloon: (_text, tag) => { console.log(`[tray] balloon ${tag ?? ''}`); return true; },
+  widget: (w) => console.log(`[tray] widget ${w.on ? 'on' : 'off'} ${w.connected ? 'connected' : 'alone'}`),
+};
 tray.start();
+showWidget();
 saveHistory = () => history.flush();
 saveAlerts = async () => alertStore?.flush();
 setInterval(() => void history.flush(), 600_000).unref();
 // Only now that this agent owns the port: a second launch must not delete the first agent's in-flight parts.
+outbox.clear().catch(() => {}); // copies left by an earlier run
+copies.set(config.recentCopies === true);
 // A Start-with-Windows shortcut from an older version starts the .bat: point it at Dashy.exe.
 if (real) void createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }).refresh().catch(() => {});
 fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] could not clean old partial files: ${(e as Error).message}`)); // never fatal

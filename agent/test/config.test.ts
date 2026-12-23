@@ -189,3 +189,18 @@ test('config: a good token with a bad or missing port keeps the token and uses 8
     assert.deepEqual(readdirSync(dir), ['config.json']);
   }
 });
+
+test('config: a 0.11 file keeps pairing, alerts and browser; new fields fall back when damaged', async () => {
+  const { writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  const old = { token: 'd'.repeat(32), port: 9000, browser: 'edge', alerts: { hot: { on: false, limit: 80 }, low: { on: true, limit: 30 }, charged: { on: true, limit: 80 }, power: { on: true } }, windowHintShown: true };
+  writeFileSync(join(dir, 'config.json'), JSON.stringify(old));
+  assert.deepEqual(loadOrCreateConfig(dir), old);
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...old, receivedDir: 'relative', look: { theme: 'x', mode: 'dark' }, widget: { on: 'yes' }, recentCopies: 1 }));
+  assert.deepEqual(loadOrCreateConfig(dir), { ...old, look: { theme: 'mint', mode: 'dark', photo: null } });
+  const good = { receivedDir: '/tmp/x', look: { theme: 'ice', mode: 'light', photo: 3 }, widget: { on: true, x: -5, y: 10 }, recentCopies: true };
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...old, ...good }));
+  assert.deepEqual(loadOrCreateConfig(dir), { ...old, ...good });
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...old, widget: { on: false, x: 'a', y: 2 } }));
+  assert.deepEqual(loadOrCreateConfig(dir).widget, { on: false });
+});

@@ -6,7 +6,7 @@ const LOCKED = 'Open Dashy from the icon beside the clock.';
 const GONE = "Dashy isn't running.";
 
 // #k=<key>, or #k=<key>/phones to start on that page
-const given = /[#&]k=([^&/]+)(?:\/(phones))?/.exec(location.hash);
+const given = /[#&]k=([^&/]+)(?:\/(phones|files))?/.exec(location.hash);
 if (given) sessionStorage.setItem('dashy-key', given[1]);
 let wanted = given?.[2] || null;
 const me = crypto.randomUUID(); // this window, so the agent can tell an older one to close

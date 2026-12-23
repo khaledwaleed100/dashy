@@ -63,8 +63,8 @@ catch {
 }
 `;
 
-export function createReceived(o: { dir: string; run: RunPs }): Received {
-  const dir = resolve(o.dir);
+export function createReceived(o: { dir: () => string; run: RunPs }): Received {
+  const dir = () => resolve(o.dir()); // it can be changed in Settings
   const ids = new Map<string, string>(), names = new Map<string, string>(); // name -> id, id -> name
 
   const act = async (op: 'open' | 'show', path: string, gone: string) => {
@@ -83,12 +83,12 @@ export function createReceived(o: { dir: string; run: RunPs }): Received {
 
   return {
     async list() {
-      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []); // not there until a phone sends something
+      const entries = await readdir(dir(), { withFileTypes: true }).catch(() => []); // not there until a phone sends something
       const found: Omit<ReceivedFile, 'id' | 'open'>[] = [];
       await Promise.all(entries.map(async (e) => {
         const n = e.name.toLowerCase();
         if (!e.isFile() || n.startsWith('.') || n.endsWith('.part') || n === 'desktop.ini' || n === 'thumbs.db') return; // a link is not a file here
-        const s = await lstat(join(dir, e.name)).catch(() => null);
+        const s = await lstat(join(dir(), e.name)).catch(() => null);
         if (s?.isFile()) found.push({ name: e.name, size: s.size, at: s.mtimeMs });
       }));
       return found.sort((a, b) => b.at - a.at).slice(0, MAX).map((f) => {
@@ -100,9 +100,41 @@ export function createReceived(o: { dir: string; run: RunPs }): Received {
     async open(id) {
       const name = named(id);
       if (!canOpen(name)) throw new Error('Dashy only shows that kind of file in its folder.');
-      await act('open', join(dir, name), GONE);
+      await act('open', join(dir(), name), GONE);
     },
-    async show(id) { await act('show', join(dir, named(id)), GONE); },
+    async show(id) { await act('show', join(dir(), named(id)), GONE); },
     openPath: (path, gone) => act('open', path, gone),
+  };
+}
+
+const amount = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`);
+
+// What the icon beside the clock says about files and links, and what a click on it does.
+export function createNotices(o: { balloon(text: string, tag?: string): boolean; show(page?: string): void; watched(): boolean; received: Received }) {
+  const asked = new Set<string>(); // offers already said
+  const clicks = new Map<string, { name: string; open: boolean }>(); // balloon tag -> a saved file
+  let n = 0;
+  return {
+    offer(t: { id: string; dir: string; state: string; phone: string; count: number; total: number }): void {
+      if (t.dir !== 'in' || t.state !== 'asking' || asked.has(t.id)) return;
+      asked.add(t.id);
+      if (!o.watched()) o.show('files');
+      o.balloon(`${t.phone || 'Your phone'} wants to send ${t.count === 1 ? '1 file' : `${t.count} files`} (${amount(t.total)}).`, 'offer');
+    },
+    saved(names: string[]): void {
+      const name = names.at(-1)!, open = names.length === 1 && canOpen(name), tag = `saved${++n}`;
+      clicks.set(tag, { name, open });
+      clicks.delete(`saved${n - 20}`);
+      o.balloon(names.length > 1 ? `Saved ${names.length} files. Click to see them.` : `Saved ${name}. Click to ${open ? 'open it' : 'see it in its folder'}.`, tag);
+    },
+    opened(url: string): void { o.balloon(`Opened ${new URL(url).hostname} from your phone.`); },
+    // A click goes through the same open / show check as the window's buttons.
+    async click(tag: string): Promise<void> {
+      if (tag === 'offer') return o.show('files');
+      const want = clicks.get(tag);
+      if (!want) return;
+      const file = (await o.received.list()).find((f) => f.name === want.name);
+      if (file) await (want.open ? o.received.open(file.id) : o.received.show(file.id)).catch(() => {});
+    },
   };
 }

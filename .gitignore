@@ -3,6 +3,8 @@ dist
 agent/config.json
 agent/config.json.tmp
 agent/ui.json
+agent/outbox
+agent/window-photo.jpg
 agent/config.bad.json
 agent/dashy.log
 agent/dashy.old.log

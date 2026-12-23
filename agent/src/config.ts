@@ -1,11 +1,14 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { basename, join } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
 import { isBrowserId, type BrowserId } from './browsers.ts';
 import { readAlertSettings } from './alerts.ts';
+import { readLook, type Look } from './look.ts';
 import type { AlertSettings } from './protocol.ts';
 
-export type Config = { token: string; port: number; browser?: BrowserId; alerts?: AlertSettings; windowHintShown?: boolean };
+export type Config = { token: string; port: number; browser?: BrowserId; alerts?: AlertSettings; windowHintShown?: boolean;
+  receivedDir?: string; // where files from the phone go; unset = the usual folder
+  look?: Look; widget?: { on: boolean; x?: number; y?: number }; recentCopies?: boolean };
 
 export type ConfigDeps = { read?: (file: string) => string; sleep?: (ms: number) => void; patient?: boolean }; // patient: at sign-in
 
@@ -33,10 +36,14 @@ function readConfig(file: string, deps: ConfigDeps): Config | 'damaged' | null {
   try {
     const c = JSON.parse(text.replace(/^\uFEFF/, '')); // Notepad adds a BOM
     if (typeof c.token !== 'string' || !c.token) return 'damaged';
-    const { browser, alerts, port, ...rest } = c;
+    const { browser, alerts, port, receivedDir, look, widget, recentCopies, ...rest } = c;
     return {
       ...rest, port: Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 8787, // a bad port is not worth the pairing
       ...(isBrowserId(browser) ? { browser } : {}), ...(alerts === undefined ? {} : { alerts: readAlertSettings(alerts) }),
+      ...(typeof receivedDir === 'string' && isAbsolute(receivedDir) ? { receivedDir } : {}),
+      ...(look === undefined ? {} : { look: readLook(look) }),
+      ...(typeof widget?.on === 'boolean' ? { widget: { on: widget.on, ...(Number.isInteger(widget.x) && Number.isInteger(widget.y) ? { x: widget.x, y: widget.y } : {}) } } : {}),
+      ...(typeof recentCopies === 'boolean' ? { recentCopies } : {}),
     };
   } catch { return 'damaged'; }
 }

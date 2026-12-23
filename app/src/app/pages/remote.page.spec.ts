@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { FAST_LINK_NATIVE } from '../fast-link';
 import { SECTIONS } from '../sections';
 import { CONNECTION, Session } from '../session';
 import { RemotePage } from './remote.page';
@@ -194,6 +195,45 @@ describe('RemotePage', () => {
       await flush();
       expect(session.notice()).toBeNull();
       expect(() => f.destroy()).not.toThrow();
+    });
+  });
+
+  describe('the Android app keeps the screen on itself too', () => {
+    let asked: boolean[];
+    let resume: () => void;
+    let fail: boolean;
+    beforeEach(() => {
+      asked = []; fail = false;
+      TestBed.overrideProvider(FAST_LINK_NATIVE, { useValue: {
+        link: { keepScreenOn: async ({ on }: { on: boolean }) => { asked.push(on); if (fail) throw new Error('old app'); } },
+        app: { addListener: async (_: string, fn: () => void) => { resume = fn; return { remove: async () => { resume = () => {}; } }; } },
+      } });
+    });
+    const see = (v: 'hidden' | 'visible') => {
+      Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    afterEach(() => { delete (document as unknown as Record<string, unknown>)['visibilityState']; });
+
+    it('on opening, again on return and on resume, off when hidden or left', async () => {
+      const { f } = render();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked).toEqual([true]);
+      see('hidden'); see('visible'); resume();
+      expect(asked).toEqual([true, false, true, true]);
+      f.destroy();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked.at(-1)).toBe(false);
+      const n = asked.length;
+      see('visible');
+      expect(asked.length).toBe(n);
+    });
+
+    it('a refusal is never shown', async () => {
+      fail = true;
+      const { session } = render();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(session.notice()).toBeNull();
     });
   });
 

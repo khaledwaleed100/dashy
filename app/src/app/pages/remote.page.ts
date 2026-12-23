@@ -1,4 +1,5 @@
 import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import { FAST_LINK_NATIVE } from '../fast-link';
 import { PageHead } from '../page-head';
 import { Session } from '../session';
 
@@ -26,18 +27,24 @@ import { Session } from '../session';
 export class RemotePage {
   private readonly session = inject(Session);
   private readonly conn = this.session.conn;
+  private readonly native = inject(FAST_LINK_NATIVE); // null in a browser
   protected readonly black = signal(false);
   private blackSeq = 0;
   private lock: WakeLockSentinel | null = null;
   private gone = false;
 
   constructor() {
-    const onVis = () => { if (document.visibilityState === 'hidden') this.release(); else void this.keepAwake(); };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') { this.release(); this.screenOn(false); } else void this.keepAwake();
+    };
     document.addEventListener('visibilitychange', onVis);
+    const resume = this.native?.app.addListener('resume', () => this.screenOn(true)); // a pause clears it without hiding the page
     inject(DestroyRef).onDestroy(() => {
       this.gone = true;
       document.removeEventListener('visibilitychange', onVis);
       this.release();
+      this.screenOn(false);
+      void resume?.then((h) => h.remove()).catch(() => {});
       if (this.lock) this.letSleep(this.lock);
     });
     // offline: let go of everything; online again (also after a drop the laptop has not noticed yet): the laptop is told to let go of everything
@@ -47,12 +54,17 @@ export class RemotePage {
 
   /** Stops the phone's screen turning off mid-talk. The phone drops the lock when hidden, so this is asked again on return. */
   private async keepAwake(): Promise<void> {
+    this.screenOn(true); // Android's WebView may refuse the web lock below
     try {
       const lock = await navigator.wakeLock?.request('screen');
       if (!lock) return;
       if (this.gone || (this.lock && !this.lock.released)) this.letSleep(lock); // left meanwhile, or already held
       else this.lock = lock;
     } catch { /* refused: the screen follows the phone's own setting */ }
+  }
+
+  private screenOn(on: boolean): void {
+    try { void this.native?.link.keepScreenOn({ on }).catch(() => {}); } catch { /* an older app: the web lock is all there is */ }
   }
 
   private letSleep(lock: WakeLockSentinel): void {

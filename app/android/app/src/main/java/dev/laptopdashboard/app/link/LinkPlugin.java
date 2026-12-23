@@ -3,6 +3,8 @@ package dev.laptopdashboard.app.link;
 import android.content.Context;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.view.Window;
+import android.view.WindowManager;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -37,6 +39,16 @@ public class LinkPlugin extends Plugin {
         });
     }
 
+    /** The Slides page's own way to keep the screen lit: Android's WebView may refuse the web's Wake Lock. */
+    @PluginMethod
+    public void keepScreenOn(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on"));
+        getActivity().runOnUiThread(() -> {
+            screen(on && !paused);
+            call.resolve();
+        });
+    }
+
     @Override
     protected void handleOnResume() {
         paused = false; // the page asks again itself
@@ -46,11 +58,23 @@ public class LinkPlugin extends Plugin {
     protected void handleOnPause() {
         paused = true;
         letGo();
+        screen(false);
     }
 
     @Override
     protected void handleOnDestroy() {
         letGo();
+        screen(false);
+    }
+
+    private void screen(boolean on) {
+        try {
+            Window window = getActivity().getWindow();
+            if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch (RuntimeException e) {
+            // no window any more: nothing to keep lit
+        }
     }
 
     private void acquire() {

@@ -7,6 +7,8 @@ public class PluginCall {
 
     public String getString(String name, String defaultValue) { return null; }
 
+    public Boolean getBoolean(String name) { return null; }
+
     public void resolve() {}
 
     public void resolve(JSObject data) {}

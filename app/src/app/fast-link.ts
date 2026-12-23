@@ -3,8 +3,8 @@ import { App } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { CONNECTION } from './session';
 
-/** The Java side (LinkPlugin). Both answer whether the lock is held. */
-export type LinkPlugin = { hold(): Promise<{ held: boolean }>; release(): Promise<{ held: boolean }> };
+/** The Java side (LinkPlugin). hold and release answer whether the lock is held. */
+export type LinkPlugin = { hold(): Promise<{ held: boolean }>; release(): Promise<{ held: boolean }>; keepScreenOn(o: { on: boolean }): Promise<void> };
 
 // null in a browser. (Wrapped: a plugin proxy must never be returned from a promise.)
 export const FAST_LINK_NATIVE = new InjectionToken<{ link: LinkPlugin; app: Pick<typeof App, 'addListener'> } | null>('fast-link-native', {

@@ -103,7 +103,7 @@ public class Panel : Flyout {
   const int Wide = 390, Edge = 18, Inner = 354, Columns = 39, Rows = 6;
   static readonly string[] House = { "....#....", "...###...", "..#####..", ".#######.", "#########", ".#######.", ".###.###.", ".###.###." };
 
-  readonly Flat full, cancel, receive, decline, files, link, ring, add;
+  readonly Flat full, cancel, receive, decline, files, link, ring, add, quit;
   readonly Flat[] send = new Flat[2];
   readonly System.Windows.Forms.Timer motion = new System.Windows.Forms.Timer();
   readonly float dpi;
@@ -151,11 +151,20 @@ public class Panel : Flyout {
       send[i].Centre = true;
     }
 
+    // Pressed twice: once by mistake would cut the phone off, and stop a file halfway.
+    quit = Add(QuitText, delegate {
+      if (quit.Text == QuitText) { quit.Text = quit.AccessibleName = "Press again to quit"; quit.Invalidate(); }
+      else { Shut(); Tray.Say("quit"); }
+    });
+    quit.Centre = true;
+
     motion.Interval = 100;
     motion.Tick += delegate { tick++; Invalidate(Box(Edge, yXfer, Inner, Rows * 9)); };
     Arrange();
     IntPtr made = Handle; // now, not at the first click
   }
+
+  const string QuitText = "Quit Dashy";
 
   Flat Add(string text, EventHandler click) {
     Flat b = new Flat(this, text);
@@ -183,6 +192,7 @@ public class Panel : Flyout {
   public override bool OpenOrJustShut { get { return Visible || unchecked(Environment.TickCount - hiddenAt) < 500; } }
 
   public override void Open() {
+    quit.Text = quit.AccessibleName = QuitText;
     Arrange();
     Place();
     Show();
@@ -296,7 +306,8 @@ public class Panel : Flyout {
     yStats = y + 134;
     y = yStats + 54;
     if (copiesOn) { yCopies = y + 10; y = yCopies + 26 + Math.Max(1, copies.Count) * 52; }
-    int tall = y + 16;
+    int yQuit = y + 12;
+    int tall = yQuit + 36 + 16;
 
     // a short screen (a small laptop at 150%) gets a smaller panel rather than a cut one
     float wanted = dpi;
@@ -325,6 +336,7 @@ public class Panel : Flyout {
       Set(send[i], there, there && copies[i][3] == "1", Box(305, yCopies + 32 + i * 52, 67, 40));
       if (there) send[i].AccessibleName = "Send " + copies[i][2];
     }
+    quit.Bounds = Box(212, yQuit, 160, 36);
     ResumeLayout(false);
 
     AccessibleDescription = Summary();

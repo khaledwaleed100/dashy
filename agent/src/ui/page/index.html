@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Dashy</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b5d55'/%3E%3Cpath d='M10 8h5a8 8 0 0 1 0 16h-5z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="message" class="message glass" role="alert" hidden></div>
+
+<div id="app" hidden>
+  <nav class="side glass" aria-label="Dashy">
+    <button type="button" data-page="overview">Overview</button>
+    <button type="button" data-page="phones">Phones</button>
+    <button type="button" data-page="files">Files</button>
+    <button type="button" data-page="settings">Settings</button>
+  </nav>
+
+  <main>
+    <p id="offline" class="banner" role="status" hidden>Dashy isn't running.</p>
+
+    <section data-view="overview" class="overview" hidden>
+      <h1><span id="dot" class="dot"></span><span id="status"></span></h1>
+      <div class="tiles">
+        <div class="tile glass"><h2>Processor</h2><b id="cpu"></b><span id="cpu-sub"></span></div>
+        <div class="tile glass"><h2>Graphics</h2><b id="gpu"></b><span id="gpu-sub"></span></div>
+        <div class="tile glass"><h2>Battery</h2><b id="battery"></b><span id="battery-sub"></span></div>
+      </div>
+      <div class="history glass">
+        <h2>Processor temperature, last 24 hours</h2>
+        <p id="no-temps" hidden>No temperature yet. To set it up, open Dashy on your phone and go to Stats.</p>
+        <div id="chart-box">
+          <svg id="chart" viewBox="0 0 960 100" preserveAspectRatio="none" role="img"></svg>
+          <p class="axis"><span>24 hours ago</span><span id="peak"></span><span>Now</span></p>
+        </div>
+      </div>
+      <p id="playing" class="playing glass" hidden><span id="playing-state"></span> <b id="playing-title" dir="auto"></b> <span id="playing-artist" dir="auto"></span></p>
+    </section>
+
+    <section data-view="phones" hidden>
+      <h1 id="phone-count"></h1>
+      <div class="pair glass">
+        <div class="qr"><img id="qr" alt="Pairing code for your phone" hidden><button type="button" id="show-code" class="primary">Show code</button></div>
+        <div>
+          <ol>
+            <li>Connect the phone to the same Wi-Fi as this laptop.</li>
+            <li>Open Dashy on the phone and tap Scan QR code.</li>
+            <li>Point it at the code here.</li>
+          </ol>
+          <div id="paste" hidden>
+            <label for="code">Can't scan? Paste this code on the phone instead</label>
+            <textarea id="code" readonly rows="3" spellcheck="false" dir="ltr"></textarea>
+            <div class="buttons"><button type="button" id="copy">Copy</button><button type="button" id="hide-code">Hide code</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="row glass">
+        <p>Every phone uses the same code. To remove one, disconnect them all and pair the others again.</p>
+        <button type="button" id="new-code" class="danger">Disconnect all phones and make a new code</button>
+      </div>
+    </section>
+
+    <section data-view="files" hidden>
+      <h1>Files from your phone</h1>
+      <p id="no-files" class="empty glass" hidden>Nothing here yet. Files you send from your phone show up here.</p>
+      <ul id="files" class="files glass"></ul>
+    </section>
+
+    <section data-view="settings" hidden>
+      <h1>Settings</h1>
+      <div class="glass group">
+        <label class="switch"><span>Start with Windows</span><input type="checkbox" role="switch" id="startup"></label>
+        <p id="startup-hint" class="hint"></p>
+      </div>
+      <fieldset class="glass group" id="alerts">
+        <legend>Alerts sent to your phone</legend>
+        <div class="alert"><label class="switch"><span>Laptop runs hot</span><input type="checkbox" role="switch" data-alert="hot"></label>
+          <label class="limit">at <input type="number" data-limit="hot" min="70" max="105" aria-label="Hot limit in degrees"> °C</label></div>
+        <div class="alert"><label class="switch"><span>Battery is low</span><input type="checkbox" role="switch" data-alert="low"></label>
+          <label class="limit">at <input type="number" data-limit="low" min="5" max="50" aria-label="Low battery limit in percent"> %</label></div>
+        <div class="alert"><label class="switch"><span>Battery is charged</span><input type="checkbox" role="switch" data-alert="charged"></label>
+          <label class="limit">at <input type="number" data-limit="charged" min="60" max="100" aria-label="Charged limit in percent"> %</label></div>
+        <div class="alert"><label class="switch"><span>Laptop sleeps or shuts down</span><input type="checkbox" role="switch" data-alert="power"></label></div>
+      </fieldset>
+      <div class="glass group">
+        <label class="field"><span>Browser for YouTube</span><select id="browser"></select></label>
+      </div>
+      <div class="glass group about">
+        <span>Dashy <span id="version"></span> on <span id="name" dir="auto"></span></span>
+        <button type="button" id="log">Open the log</button>
+        <button type="button" id="quit" class="danger">Quit Dashy</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="buttons"><button value="no" autofocus>Cancel</button><button value="yes" id="confirm-yes" class="danger"></button></div>
+  </form>
+</dialog>
+<p id="toast" role="status" aria-live="polite"></p>
+</body>
+</html>

@@ -10,7 +10,7 @@ export const DARK: Record<string, string> = {
   '--glass': 'rgba(255, 255, 255, .06)', '--glass-strong': 'rgba(255, 255, 255, .10)', '--glass-border': 'rgba(255, 255, 255, .14)', '--glass-hi': 'rgba(255, 255, 255, .10)',
   '--shadow': 'rgba(0, 0, 0, .25)', '--track': 'rgba(255, 255, 255, .10)', '--line': 'rgba(255, 255, 255, .09)',
   '--tabbar': 'rgba(14, 20, 32, .98)', '--toast-bg': 'rgba(14, 20, 32, .94)', '--on-btn': '#ffffff', '--blue-edge': '#ffffff59', '--btn-radius': '16px',
-  '--icon-near': '#ffffff', '--icon-far': '#59606e', '--icon-edge': '#dfe5ee', '--icon-mark': '#ffffff', // the glass in the icons (icon.ts)
+  '--icon-glass': '#3b404fd9', // the pane in the icons (icon.ts)
 };
 
 export const THEMES: Record<ThemeId, { name: string; vars: Record<string, string> }> = {
@@ -24,7 +24,7 @@ export const THEMES: Record<ThemeId, { name: string; vars: Record<string, string
     '--tabbar': 'rgba(250, 244, 238, .98)', '--toast-bg': 'rgba(255, 255, 255, .94)', '--on-btn': '#ffffff',
     '--blue-top': '#3b332d', '--blue-bot': '#1d1814', '--blue-edge': '#ffffff40', '--btn-glow': '#7a4a2a', '--btn-radius': '16px',
     '--wash1': 'rgba(247, 160, 100, .55)', '--wash2': 'rgba(255, 220, 178, .65)', '--wash3': 'rgba(196, 140, 98, .35)',
-    '--icon-near': '#ffffff', '--icon-far': '#fffaf5', '--icon-edge': '#a5806b', '--icon-mark': '#2a211a' } },
+    '--icon-glass': '#fffaf5d9' } },
   mint: { name: 'Aqua glass', vars: { ...DARK,
     '--ink': '#060b14', '--mint': '#5eead4', '--mint-glow': '#5eead466', '--sky': '#7aa7ff', '--sky-glow': '#7aa7ff66',
     '--blue-top': '#5b8cff', '--blue-bot': '#3b63e8', '--btn-glow': '#4f7cff',

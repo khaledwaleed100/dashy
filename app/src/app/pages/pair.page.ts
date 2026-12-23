@@ -59,7 +59,7 @@ import { Session } from '../session';
     .pair { padding-inline: var(--s4); max-width: 560px; margin-inline: auto; text-align: center; padding-top: calc(9dvh + var(--sat)); padding-bottom: var(--s6);
       .tile { width: 76px; height: 76px; margin: 0 auto var(--s4); display: grid; place-items: center; border-radius: 24px; background: #0b0f18; border: 1px solid #ffffff24;
         box-shadow: 0 12px 40px -8px #d9531e88, inset 0 1px 0 rgba(255, 255, 255, .18);
-        app-logo { width: 46px; height: 43px; } }
+        app-logo { width: 48px; height: 49px; } }
       h1 { font-size: 36px; margin-bottom: var(--s2); }
       .lead { color: var(--dim); margin: 0 0 var(--s5); }
       .bar { display: flex; gap: var(--s2); margin: 0 0 var(--s4);

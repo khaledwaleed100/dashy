@@ -418,18 +418,37 @@ public class Panel : Flyout {
     Words(g, text, font, Box(x, y, w, h), colour, TextFormatFlags.Left, true);
   }
 
-  // Dashy's icon: the orange laptop screen seen through a glass phone. Grey while no phone is connected.
+  // Dashy's icon: the laptop, seen through the phone, with an orange D. The D is grey while no phone is connected.
   void Logo(Graphics g, int x, int y) {
-    float k = Px(27) / 65f;
-    Color screen = connected ? Color.FromArgb(217, 83, 30) : Colours.Dim, through = connected ? Color.FromArgb(243, 158, 115) : Palette.Mix(Colours.Dim, Color.White, 0.35f);
-    RectangleF pane = new RectangleF(x + 30.4f * k, y + 12.7f * k, 33.8f * k, 47.8f * k);
+    float k = Px(28) / 49.5f;
+    Color ink = Colours.Text, far = Palette.Mix(Colours.Back, ink, 0.62f), glass = Palette.Mix(Colours.Back, ink, 0.14f);
     SmoothingMode was = g.SmoothingMode;
     g.SmoothingMode = SmoothingMode.AntiAlias;
-    using (GraphicsPath back = Curved(new RectangleF(x, y, 53 * k, 39 * k), 9.5f * k))
-    using (Brush b = new SolidBrush(screen)) g.FillPath(b, back);
-    using (GraphicsPath front = Curved(pane, 8.8f * k))
-    using (LinearGradientBrush glass = new LinearGradientBrush(RectangleF.Inflate(pane, 1, 1), through, Color.FromArgb(98, 101, 112), 55f))
-    using (Pen rim = new Pen(Color.FromArgb(225, 230, 238), Math.Max(1f, 1.8f * k))) { g.FillPath(glass, front); g.DrawPath(rim, front); }
+    using (GraphicsPath laptop = Curved(new RectangleF(x + 1.5f * k, y + 9.5f * k, 39 * k, 26.5f * k), 4.5f * k))
+    using (GraphicsPath stand = Curved(new RectangleF(x, y + 39 * k, 24 * k, 3.6f * k), 1.7f * k))
+    using (GraphicsPath phone = Curved(new RectangleF(x + 20.3f * k, y + 1.5f * k, 26.9f * k, 46.5f * k), 6.5f * k))
+    using (GraphicsPath letter = new GraphicsPath())
+    using (Pen back = new Pen(far, 2.8f * k))
+    using (Pen through = new Pen(Palette.Mix(glass, ink, 0.4f), 2.8f * k))
+    using (Pen front = new Pen(ink, 2.9f * k))
+    using (Brush b = new SolidBrush(far))
+    using (Brush pane = new SolidBrush(glass))
+    using (Brush d = new SolidBrush(connected ? Color.FromArgb(240, 113, 47) : Colours.Dim)) {
+      g.DrawPath(back, laptop);
+      g.FillPath(b, stand);
+      g.FillPath(pane, phone);
+      Region all = g.Clip;
+      g.SetClip(phone, CombineMode.Intersect);
+      g.DrawPath(through, laptop);
+      g.Clip = all;
+      all.Dispose();
+      letter.AddArc(x + 17.9f * k, y + 12.9f * k, 20 * k, 20 * k, 270, 180);
+      letter.AddLine(x + 27.9f * k, y + 32.9f * k, x + 24.2f * k, y + 32.9f * k);
+      letter.AddLine(x + 24.2f * k, y + 32.9f * k, x + 24.2f * k, y + 12.9f * k);
+      letter.CloseFigure();
+      g.FillPath(d, letter);
+      g.DrawPath(front, phone);
+    }
     g.SmoothingMode = was;
   }
 

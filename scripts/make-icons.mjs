@@ -1,4 +1,4 @@
-// Draws Dashy's icon ("Two panes": the orange laptop screen seen through a glass phone) into every file that needs it:
+// Draws Dashy's icon ("Two clear screens": the laptop, seen through the phone, with an orange D) into every file that needs it:
 // the phone's launcher icons and opening screen, the browser icon, Dashy.exe's icon and docs/icon.png.
 // Run: node scripts/make-icons.mjs   (needs Playwright with Chromium). The app's own copy of the drawing is app/src/app/icon.ts.
 import { createRequire } from 'node:module';
@@ -8,20 +8,24 @@ import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), res = join(root, 'app/android/app/src/main/res');
 
-const W = 65, H = 61.2;
-const MARK = `<defs><clipPath id="p"><rect x="29.7" y="12" width="35.2" height="49.2" rx="9.5"/></clipPath>
-<filter id="b" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="4"/></filter>
-<linearGradient id="e" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity=".35"/></linearGradient></defs>
-<rect width="53" height="39" rx="9.5" fill="#d9531e"/>
-<g clip-path="url(#p)"><rect x="29.7" y="12" width="35.2" height="49.2" fill="#363b48"/><rect width="53" height="39" rx="9.5" fill="#f0712f" filter="url(#b)"/><rect x="29.7" y="12" width="35.2" height="49.2" fill="#fff" fill-opacity=".26"/></g>
-<rect x="30.4" y="12.7" width="33.8" height="47.8" rx="8.8" fill="none" stroke="url(#e)" stroke-width="1.5"/>
-<rect x="42.3" y="54" width="10" height="2.7" rx="1.35" fill="#fff"/>`;
+const W = 48.7, H = 49.5;
+const MARK = `<path d="M5.1 9.7h32.1a4 4 0 0 1 4 4v18.9a4 4 0 0 1-4 4H5.1a4 4 0 0 1-4-4V13.7a4 4 0 0 1 4-4z" fill="#272a35" stroke="#b1b8ca" stroke-width="2.1"/>
+<rect y="39.3" width="24" height="3" rx="1.5" fill="#b1b8ca"/>
+<rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="#3b404f"/>
+<path d="M21 9.7h16.2a4 4 0 0 1 4 4v18.9a4 4 0 0 1-4 4H21" fill="none" stroke="#7f8390" stroke-width="2.1"/>
+<path d="M24.8 12.6h3a10.55 10.55 0 0 1 0 21.1h-3a1.5 1.5 0 0 1-1.5-1.5v-18.1a1.5 1.5 0 0 1 1.5-1.5z" fill="#f0712f"/>
+<rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="none" stroke="#eef5ff" stroke-width="2"/>
+<rect x="30.3" y="4.5" width="7.3" height="1.8" rx=".9" fill="#eef5ff"/><rect x="29.4" y="43.4" width="9.2" height="1.8" rx=".9" fill="#eef5ff"/>`;
+// For 32 pixels and less: thicker lines, nothing that would turn to dust.
+const SMALL = `<rect x="1.75" y="9.2" width="38" height="26" rx="4.5" fill="#272a35" stroke="#b1b8ca" stroke-width="3.5"/><rect y="39" width="24" height="4.2" rx="2.1" fill="#b1b8ca"/>
+<rect x="20.3" y="1.75" width="26.65" height="46" rx="6.5" fill="#3b404f" stroke="#eef5ff" stroke-width="3.5"/>
+<path d="M26 13h2.5a10.5 10.5 0 0 1 0 21H26a1.5 1.5 0 0 1-1.5-1.5v-18A1.5 1.5 0 0 1 26 13z" fill="#ff7a35"/>`;
 const TILE = '<defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#121826"/><stop offset="1" stop-color="#05080e"/></linearGradient></defs>';
 // share: how much of the width the drawing takes; tile: null, 'square' (rounded) or 'round' or 'full'
 function svg(w, h, share, tile) {
-  const m = Math.min(w, h), k = (m * share) / W, x = (w - W * k) / 2, y = (h - H * k) / 2;
+  const m = Math.min(w, h), k = (m * share) / H, x = (w - W * k) / 2, y = (h - H * k) / 2;
   const back = !tile ? '' : tile === 'full' ? `<rect width="${w}" height="${h}" fill="#0b0f18"/>` : `${TILE}<rect width="${w}" height="${h}" rx="${tile === 'round' ? m / 2 : m * 0.23}" fill="url(#t)"/>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${back}<g transform="translate(${x} ${y}) scale(${k})">${MARK}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${back}<g transform="translate(${x} ${y}) scale(${k})">${m <= 32 ? SMALL : MARK}</g></svg>`;
 }
 const browser = await chromium.launch(), page = await browser.newPage();
 const draw = async (w, h, share, tile, pixels = false) => {
@@ -39,7 +43,7 @@ const save = async (file, ...a) => { mkdirSync(dirname(file), { recursive: true 
 async function ico(file, sizes) {
   const parts = [];
   for (const n of sizes) {
-    const { png, raw } = await draw(n, n, n <= 32 ? 0.8 : n <= 48 ? 0.72 : 0.6, 'square', n < 256);
+    const { png, raw } = await draw(n, n, n <= 32 ? 0.82 : n <= 48 ? 0.72 : 0.6, 'square', n < 256);
     if (n >= 256) { parts.push([n, png]); continue; }
     const head = Buffer.alloc(40), px = Buffer.alloc(n * n * 4), mask = Buffer.alloc(Math.ceil(n / 32) * 4 * n);
     head.writeUInt32LE(40, 0); head.writeInt32LE(n, 4); head.writeInt32LE(n * 2, 8); head.writeUInt16LE(1, 12); head.writeUInt16LE(32, 14); head.writeUInt32LE(px.length + mask.length, 20);

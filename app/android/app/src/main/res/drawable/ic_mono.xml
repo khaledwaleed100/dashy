@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launcher icon in one colour, for phones that tint icons to match the wallpaper: laptop screen and phone. -->
+<!-- The launcher icon in one colour, for phones that tint icons to match the wallpaper. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M38.5,33h23a6.5,6.5 0,0 1,6.5 6.5v0.5h-8.5a9,9 0,0 0,-9 9v11h-12a6.5,6.5 0,0 1,-6.5 -6.5v-14a6.5,6.5 0,0 1,6.5 -6.5z" />
-    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
-        android:pathData="M59.5,42.5h10.5a6.5,6.5 0,0 1,6.5 6.5v19.5a6.5,6.5 0,0 1,-6.5 6.5h-10.5a6.5,6.5 0,0 1,-6.5 -6.5v-19.5a6.5,6.5 0,0 1,6.5 -6.5z M60,45.5a4,4 0,0 0,-4 4v18.5a4,4 0,0 0,4 4h9.5a4,4 0,0 0,4 -4v-18.5a4,4 0,0 0,-4 -4z M62,67.5h5.5v2h-5.5z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M47.10,40.87h-9.95a3.49,3.49 0,0 0,-3.49 3.49v16.50a3.49,3.49 0,0 0,3.49 3.49h9.95M34.01,69.07h13.10" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M56.10,33.27h12.57a5.67,5.67 0,0 1,5.67 5.67v30.12a5.67,5.67 0,0 1,-5.67 5.67h-12.57a5.67,5.67 0,0 1,-5.67 -5.67v-30.12a5.67,5.67 0,0 1,5.67 -5.67z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M55.40,44.62h2.18a9.21,9.21 0,0 1,0 18.42h-2.18z" />
 </vector>

@@ -97,13 +97,12 @@ jobs:
           # fixed names only on a normal release: the README's "latest" links point at them
           if [ -z "$PRE" ]; then FILES+=(dashy.apk dashy-windows.zip); fi
           gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
-          **What's new in 0.13**
-          - A new laptop window: your laptop and phone side by side, with files crossing between them as pixels.
-          - Click the icon beside the clock for a small panel; double-click it for the full window. Quit is in the panel too.
-          - Discord mute and deafen buttons for Quick actions (the app shows you how to set them up once).
-          - Hidden apps: Tasks shows programs with no window, and your phone is told when one uses a lot for 5 minutes.
-          - The video Dashy plays on YouTube no longer shows in Media.
-          - Panels that slide up on the phone are no longer see-through.
+          **What's new in 0.14**
+          - A new icon, Two panes: your laptop screen seen through a glass phone. It is on the phone, on the laptop and inside both.
+          - New icons inside the app and the laptop window, drawn the same way, in the colours of your theme.
+          - The phone's opening screen now shows Dashy's own icon.
+
+          Windows may show the old icon for a while; restarting the laptop refreshes it.
 
           **Update the phone and the laptop, both.** Install the new `.apk` over the old app. On the laptop, quit Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired.
 

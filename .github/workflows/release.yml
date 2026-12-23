@@ -97,12 +97,29 @@ jobs:
           # fixed names only on a normal release: the README's "latest" links point at them
           if [ -z "$PRE" ]; then FILES+=(dashy.apk dashy-windows.zip); fi
           gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
-          **Install in 3 steps**
-          1. Phone: download the `.apk` file and install it (allow "Install unknown apps" if asked).
-          2. Laptop: download the `dashy-windows-…zip` file, unzip it, double-click **Start Dashy.bat**.
-          3. Scan the QR code that opens in your browser with the app. Both devices on the same Wi-Fi.
+          **What's new in 0.12**
+          - Files of any size both ways; the other side is asked first (Receive or Decline).
+          - Share photos, files, text and links from any Android app to Dashy.
+          - Open a link on the laptop, or send a link or copied text to the phone.
+          - Scan a paper into a PDF on the phone.
+          - Ring my phone from the laptop, even on silent.
+          - Recent copies, colours and your own photo for the window, and a small widget.
+          - The phone's top bar hides while you scroll down.
 
-          **Updating?** Install the new `.apk` over the old app. On the laptop, close Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired.
+          **Update the phone and the laptop, both.** Install the new `.apk` over the old app. On the laptop, quit Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired.
+
+          **New here?** Install the `.apk`, unzip the laptop file, double-click **Start Dashy.bat**, and scan the code shown in the Dashy window (**Phones**) with the app. Both on the same Wi-Fi.
+
+          **Windows or your antivirus may warn you** because the app is new and unsigned: in "Windows protected your PC" click **More info**, then **Run anyway**. If your antivirus removes a file, allow the Dashy folder.
+
+          **Limits**
+          - With Dashy closed on the phone, files, links and ringing need **Alerts on this phone** turned on.
+          - Windows notifications have no Open button. Dropped files are copied first. The widget is a small card, not a Windows 11 widget.
+          - "Total silence" or being off the Wi-Fi keeps ringing quiet. "Force stop", battery savers or a sleeping laptop stop a file.
+          - Files over 4 GB don't fit on a FAT32 USB drive. Some cloud files must be saved on the phone before sharing.
+          - Scanning needs internet the first time. Copied pictures still use Windows' temporary folder while a phone is connected.
+          - On the phone, files now land in `Download/Dashy`.
+          - Voice-note transcription is not in this version.
 
           See the README for troubleshooting.
           NOTES

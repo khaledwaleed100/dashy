@@ -16,19 +16,19 @@ Nothing else to install: the laptop download includes everything it needs. All v
 ## Pair your phone with your laptop (once)
 
 1. Phone and laptop on the **same Wi‑Fi**.
-2. On the laptop, double-click **Start Dashy.bat**. A window opens and a browser tab shows a big **QR code**.
+2. On the laptop, double-click **Start Dashy.bat**. The Dashy window opens; go to **Phones** and click **Show code** to see the **QR code**.
    - Windows Firewall may ask for permission: tick **Private networks** and click **Allow access**.
 3. On the phone, open **Dashy** and tap **Scan QR code**. Point the camera at the QR on your laptop screen.
 4. Home appears. It remembers the pairing, so next time just start Dashy on the laptop and open the app.
 
 If it can't connect, the app tells you what is wrong (laptop not reachable, or the code is old) and what to do about it.
 
-Camera not working? In the browser tab, open **Can't scan? Paste this code instead**, copy the code, paste it in the app and tap **Connect**.
+Camera not working? Under the code, click **Copy code**, paste it in the app and tap **Connect**.
 
-**Updating?** Install the new `.apk` over the old app. On the laptop, close Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired. A new folder gets a new code, so you would have to scan again.
+**Updating?** Update both (files and links need the same version on each). Install the new `.apk` over the old app. On the laptop, quit Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired. A new folder gets a new code, so you would have to scan again.
 
 ## Everyday use
-- Start **Start Dashy.bat** on the laptop, then open the app. Keep the laptop window open (you can minimise it).
+- Start **Start Dashy.bat** on the laptop, then open the app. You can close the Dashy window: the icon next to the clock keeps it running.
 - **Home** is the first screen: what's playing (when something is), a card for each section, then **Quick actions**, up to 8 of your own programs. Tap one to open it on the laptop; tap **Edit** to remove one (✕) or drag to reorder; tap **+** to add more. The Stats card shows the hottest temperature, and Clipboard shows a number when you have new things copied on the laptop.
 - **Going Home:** every other page has a small **pixel house** at the bottom (on the Touchpad it is in the top bar). Press it or pull it up, or use Android's Back.
 - **Settings → Background:** pick one of four themes, or tap **+** to use your own photo. Two sliders set how much the cards blur the photo and how much it is darkened, and you can let the app take its colours from your photo. **Settings → Pairing** shows your laptop's name and address, with **Re-pair** (scan a new QR code; your current pairing stays until the new one works) and **Unpair this laptop**.
@@ -42,7 +42,9 @@ Camera not working? In the browser tab, open **Can't scan? Paste this code inste
 - **Slides:** three big buttons for your presentation: **Next**, **Previous** and **Black screen** (the `B` key: press again to come back). The phone's screen stays on while the page is open. Start the show on the laptop, and click the slide window there first if nothing happens. Works with PowerPoint and Google Slides.
 - **Touchpad:** the whole pad is your finger's trackpad. Drag to move the pointer, tap to click, tap with two fingers to right-click, drag with two fingers to scroll, tap and then touch again and drag to drag (move windows, select text). The **Left** and **Right** buttons below can be held (hold Left and drag with another finger to drag). Pick **Slow**, **Normal** or **Fast** pointer speed. **Keyboard** opens a typing field: type any language (Arabic, emoji, several lines), plus Esc, Tab, Backspace, Delete, arrows, Home, End, Page up and down and Enter. Tap **Ctrl**, **Alt**, **Shift** or **Win** first to add it to the next key (for example Ctrl then C). Leaving the page, closing the app or losing the connection lets go of everything, so no key or mouse button stays pressed on the laptop. It can't control programs running as administrator, the lock screen or Windows' permission (UAC) prompts.
 - **Screen:** tap **Peek** to see a picture of your laptop's screen; pinch or double-tap to zoom, drag to move around, **Save** to keep it in **Documents/Dashy** on the phone. Turn on **Live** for a new picture every 2 seconds (it stops when you leave the page). With several monitors, pick one at the top. A locked laptop gives a message or a black picture, and some video windows show black.
-- **Files:** **Choose files** sends them to **Downloads\Dashy** on the laptop (2 GB each at most; same names become `name (2)`; you can Cancel, and a send carries on after a short Wi‑Fi drop). To bring files to the phone, put them in **Downloads\Dashy\To phone**, tap **Save**, wait for **Ready to save**, then tap **Save** again (200 MB each at most). They land in **Documents/Dashy** on the phone (same names become `name (2)`); open them with the phone's Files app. Android 10 and older ask for permission first; if you refuse, the share sheet opens instead.
+- **Files:** any size, both ways, and the other side is asked first (**Receive** or **Decline**). From the phone: **Files → Choose files** or **Scan a document**, or share from any app to Dashy. From the laptop: **Send files to phone** in the window, or drop files on it. They land in **Downloads\Dashy** on the laptop (you can pick another folder) and **Download/Dashy** on the phone. The laptop's **Downloads\Dashy\To phone** folder still works as before (200 MB each at most).
+- **Links and text:** share a web page to Dashy and tap **Open on laptop**; in the laptop window, **Send a link** or send a remembered copy to the phone. The laptop keeps what it sent for 10 minutes.
+- **Laptop window:** **Ring my phone** (even on silent), **Copies** (the last 20 things copied, off until you turn it on, never saved), colours, light or dark, your own photo, and an optional small widget on the desktop. With Dashy closed on the phone, files, links and ringing need **Alerts on this phone**.
 - Animations follow your phone: turn on Android's **Remove animations** and Dashy stops moving things too.
 - **CPU temperature** needs the free program [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) on the laptop. **Set up CPU temperature** (on Stats) walks you through it: download and unpack it (install .NET Desktop Runtime 10 x64 if Windows asks), right-click it and choose **Run as administrator**, then **Options → Remote Web Server → Run**. Turn on **Run On Windows Startup**, **Start Minimized** and **Minimize To Tray** so it starts by itself. Everything else works without it.
 
@@ -79,7 +81,7 @@ Android only updates an app in place if every version is signed with the same ke
 - Never commit `*.keystore` or `*.jks` (they are git-ignored).
 - Dry run: Actions → Release → Run workflow → untick **Publish**. It builds, signs and prints the certificate fingerprint without publishing.
 
-**Status:** phases 0–5 and the v0.11 look are built. Much of it has only been tested against a pretend laptop: see `docs/v0.11-checklist.md`.
+**Status:** v0.12 (files, sharing, links, scan, ring, window themes and widget) is built. Much of it has only been tested against a pretend laptop: see `docs/v0.12-checklist.md`.
 
 ### YouTube remote
 Search or paste a link in the YouTube tab; it opens in your chosen browser on the laptop and the app becomes its remote.

@@ -7,13 +7,26 @@ import { parseHTML } from 'linkedom';
 const read = (name: string) => readFileSync(new URL(`../src/ui/page/${name}`, import.meta.url), 'utf8');
 const html = read('index.html'), css = read('app.css'), js = read('app.js');
 
-test('window page: title, the five pages, and only its own files', () => {
+test('window page: title, the pages, and only its own files', () => {
   const { document } = parseHTML(html);
   assert.equal(document.querySelector('title')?.textContent, 'Dashy'); // the tray helper finds the window by it
-  assert.deepEqual([...document.querySelectorAll('[data-page]')].map((b) => b.textContent), ['Overview', 'Phones', 'Files', 'Copies', 'Settings']);
+  assert.deepEqual([...document.querySelectorAll('nav [data-page]')].map((b) => b.textContent), ['Home', 'Files', 'Copies', 'Settings']);
+  assert.deepEqual([...document.querySelectorAll('[data-view]')].map((v) => v.getAttribute('data-view')), ['overview', 'phones', 'files', 'copies', 'settings']);
   assert.deepEqual([...document.querySelectorAll('script')].map((s) => s.getAttribute('src')), ['app.js']); // the CSP allows no inline script
   assert.equal(document.querySelectorAll('style, [style]').length, 0);
   assert.doesNotMatch(css + js, /@import|url\(\s*['"]?https?:/);
+});
+
+test('window page: the fonts it names are bundled, with their licence', () => {
+  const server = readFileSync(new URL('../src/ui/server.ts', import.meta.url), 'utf8');
+  const asked = [...css.matchAll(/url\(([^)]+\.woff2)\)/g)].map((m) => m[1]);
+  assert.equal(asked.length, 3);
+  for (const url of asked) {
+    const served = new RegExp(`'/${url}': \\['([^']+)'`).exec(server);
+    assert.ok(served && read(served[1]).startsWith('wOF2'), url);
+  }
+  assert.match(read('fonts/OFL.txt'), /Open Font License/i);
+  assert.match(server, /font-src 'self'/);
 });
 
 test('window page: nothing from the laptop or phone is put in as markup', () => {
@@ -54,14 +67,18 @@ test('window page: says which window it is, closes when told, says goodbye, open
 // A page wired to a pretend laptop: what it posts and uploads is written down in order.
 const base = () => ({
   version: '0.12.0', name: 'L', phones: 1, reading: null, temps: [], playing: null, files: [],
-  settings: { startup: null, alerts: { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: true, limit: 90 }, power: { on: true } }, browser: '', browsers: [] },
+  settings: { startup: null, alerts: { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: true, limit: 90 }, power: { on: true }, hidden: { on: true } }, browser: '', browsers: [] },
   transfers: [] as any[], room: { drive: 'C:', folder: 'Downloads\\Dashy', free: 90194313216 },
   can: { files: true, link: true, ring: true, why: {} as any }, ring: 'off',
   clips: { on: false, items: [] as any[] }, look: { theme: 'mint', mode: 'system', photo: null as number | null }, widget: false, folderChanged: false,
 });
 const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
-async function start(over: Partial<ReturnType<typeof base>> = {}, store: Record<string, string> = {}) {
+async function start(over: Partial<ReturnType<typeof base>> = {}, store: Record<string, string> = {}, { hash = '#k=abc', still = false } = {}) {
   const { window, document } = parseHTML(html);
+  const frames: ((t: number) => void)[] = [], location = { hash, pathname: '/' };
+  const draw: any = new Proxy({}, { get: (t: any, k) => t[k] ?? (() => {}), set: (t: any, k, v) => ((t[k] = v), true) });
+  Object.assign((document.getElementById('stream') as any), { getContext: () => draw });
+  Object.defineProperty(document.getElementById('browser') as any, 'value', { value: '', writable: true }); // linkedom's can only be read
   const calls: [string, any][] = [], timers: { f: () => void; ms: number }[] = [], uploads: any[] = [], on: Record<string, (e: any) => void> = {};
   const state = { ...base(), ...over };
   (document as any).addEventListener = (n: string, f: any) => { on[n] = f; };
@@ -73,14 +90,16 @@ async function start(over: Partial<ReturnType<typeof base>> = {}, store: Record<
     abort() { this.aborted = true; this.onabort?.(); }
   }
   runInNewContext(js, {
-    document, location: { hash: '#k=abc', pathname: '/' }, history: { replaceState: () => {} },
+    document, location, history: { replaceState: () => {} },
     sessionStorage: { getItem: () => 'abc', setItem() {} },
+    requestAnimationFrame: (f: (t: number) => void) => frames.push(f), cancelAnimationFrame: () => { frames.length = 0; },
+    matchMedia: (q: string) => ({ matches: still && q.includes('reduced-motion'), addEventListener() {} }),
     localStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } },
     window: { close() {} }, addEventListener: (n: string, f: any) => { on[n] = f; }, XMLHttpRequest: XHR,
     fetch: async (url: string, o: any) => {
       if (url === '/api/state') return { status: 200, ok: true, json: async () => structuredClone(state) };
       calls.push([url.slice(5), o.body ? JSON.parse(o.body) : null]);
-      const data = url === '/api/send/drop' ? { drop: 'd1' } : url === '/api/send/drop/done' ? { id: 'x' } : undefined;
+      const data = url === '/api/send/drop' ? { drop: 'd1' } : url === '/api/send/drop/done' ? { id: 'x' } : url === '/api/code' ? { svg: '', code: '' } : undefined;
       return { status: 200, ok: true, json: async () => ({ ok: true, data }) };
     },
     setTimeout: (f: () => void, ms: number) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: () => {}, AbortSignal, crypto, navigator: {},
@@ -92,7 +111,9 @@ async function start(over: Partial<ReturnType<typeof base>> = {}, store: Record<
   const poll = async () => { on.visibilitychange(undefined); await tick(); };
   const button = (name: string, root: any = document) => [...root.querySelectorAll('button')].find((b: any) => b.textContent === name) as any;
   const drop = async (files: any[], items?: any[]) => { on.drop({ preventDefault() {}, dataTransfer: { types: ['Files'], files, items } }); await tick(); };
-  return { document, state, calls, uploads, timers, store, $, fire, poll, button, drop };
+  const hashed = async (to: string) => { location.hash = to; on.hashchange(undefined); await tick(); };
+  const shown = () => (document.querySelector('[data-view]:not([hidden])') as any).getAttribute('data-view');
+  return { document, state, calls, uploads, timers, store, frames, on, $, fire, poll, button, drop, hashed, shown };
 }
 const transfer = (o: object) => ({ id: 'a1', dir: 'in', phone: 'Pixel', state: 'asking', files: [{ name: 'a.txt', size: 5 }], count: 1, total: 5, done: 0, rate: null, left: null, ...o });
 
@@ -199,4 +220,85 @@ test('window page: copies are text, links send, the look is applied and remember
   assert.equal(JSON.parse(p.store['dashy-look']).theme, 'violet');
   const q = await start({ look: undefined as any }, p.store);
   assert.equal((q.document.documentElement as any).getAttribute('data-theme'), 'violet');
+});
+
+const running = (o: object = {}) => transfer({ dir: 'out', state: 'running', total: 100 * 1048576, done: 42 * 1048576, rate: 18 * 1048576, left: 110, ...o });
+
+test('home: the middle shows the newest moving file, and how many more', async () => {
+  const p = await start({ transfers: [running(), running({ id: 'a2' }), running({ id: 'a3', state: 'waiting' })] });
+  assert.equal(p.shown(), 'overview');
+  assert.equal(p.$('flow-name').textContent, 'a.txt');
+  assert.equal(p.$('flow-state').textContent, '42%, 18 MB a second, 2 minutes left');
+  assert.equal(p.$('stream').getAttribute('aria-label'), 'a.txt: 42% sent to your phone');
+  assert.equal(p.$('flow-more').textContent, 'and 2 more');
+  p.fire(p.$('flow-cancel'), 'click');
+  await tick();
+  assert.deepEqual(p.calls, [['transfers/cancel', { id: 'a1' }]]);
+  p.fire(p.$('flow-more'), 'click');
+  assert.equal(p.shown(), 'files');
+});
+
+test('home: a file from the phone says so, and one that arrives is named for a moment', async () => {
+  const p = await start({ transfers: [running({ dir: 'in' })] });
+  assert.equal(p.$('stream').getAttribute('aria-label'), 'a.txt: 42% received from your phone');
+  p.state.transfers = [running({ dir: 'in', state: 'done', done: 100 * 1048576 })];
+  await p.poll();
+  assert.equal(p.$('flow-state').textContent, 'Saved');
+  assert.ok(p.$('flow-cancel').hidden);
+  p.timers.find((t) => t.ms === 6000)!.f();
+  assert.equal(p.$('flow-name').textContent, '');
+});
+
+test('home: frames are asked for only while a file moves where it can be seen, and never with reduced motion', async () => {
+  const idle = await start();
+  assert.equal(idle.frames.length, 0);
+  const p = await start({ transfers: [running()] });
+  assert.equal(p.frames.length, 1);
+  p.fire(p.document.querySelector('nav [data-page="files"]'), 'click');
+  assert.equal(p.frames.length, 0);
+  p.fire(p.document.querySelector('nav [data-page="overview"]'), 'click');
+  assert.equal(p.frames.length, 1);
+  (p.document as any).hidden = true;
+  await p.poll();
+  assert.equal(p.frames.length, 0);
+  assert.equal((await start({ transfers: [running()] }, {}, { still: true })).frames.length, 0);
+});
+
+test('home: the phone picture says what is there', async () => {
+  const p = await start({ phones: 0 }, {}, { hash: '#k=abc/link' });
+  assert.equal(p.$('phone-name').textContent, 'Add a phone');
+  assert.ok(p.$('phone-drop').hidden);
+  p.fire(p.$('phone'), 'click');
+  assert.equal(p.shown(), 'phones');
+  const q = await start({ transfers: [running()] });
+  assert.equal(q.$('phone-name').textContent, 'Pixel');
+  assert.equal(q.$('phone-state').textContent, 'Connected');
+  q.fire(q.$('phone-drop'), 'click');
+  await tick();
+  assert.deepEqual(q.calls, [['send/pick', {}]]);
+  q.state.phones = 2;
+  await q.poll();
+  assert.equal(q.$('phone-name').textContent, '2 phones');
+});
+
+test('home: an offer takes the middle, and goes back on top on other pages', async () => {
+  const p = await start({ transfers: [transfer({})] });
+  assert.ok(p.$('mid').contains(p.$('offers')));
+  assert.ok(p.$('flow').hidden);
+  p.fire(p.document.querySelector('nav [data-page="copies"]'), 'click');
+  assert.ok(!p.$('mid').contains(p.$('offers')));
+  assert.ok(p.button('Receive', p.$('offers')));
+});
+
+test('window page: opens at #phones and #link, also when asked while open', async () => {
+  const p = await start({}, {}, { hash: '#link' });
+  assert.equal(p.shown(), 'overview');
+  assert.equal(p.$('link-form').hidden, false);
+  await p.hashed('#phones');
+  assert.equal(p.shown(), 'phones');
+  await p.hashed('#link');
+  assert.deepEqual([p.shown(), p.$('link-form').hidden], ['overview', false]);
+  p.fire(p.$('link-close'), 'click');
+  assert.equal(p.$('link-form').hidden, true);
+  assert.equal((await start({}, {}, { hash: '#k=abc/phones' })).shown(), 'phones');
 });

@@ -38,7 +38,7 @@ const full = () => ({
     { id: '2', name: 'a.pdf.exe', size: 90_000, at: now - 3600000, open: false },
     { id: '3', name: 'تقرير "نهائي" & <b>draft</b> with a very long name that has to wrap somewhere sensible.pdf', size: 512, at: now - 2 * 86400000, open: true },
   ],
-  settings: { startup: { on: true, other: false }, alerts: { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: false, limit: 100 }, power: { on: true } },
+  settings: { startup: { on: true, other: false }, alerts: { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: false, limit: 100 }, power: { on: true }, hidden: { on: true } },
     browser: 'chrome', browsers: [{ id: 'chrome', name: 'Google Chrome' }, { id: 'edge', name: 'Microsoft Edge' }] },
 });
 const empty = () => ({ ...full(), transfers: [], clips: { on: false, items: [] }, can: { files: false, link: false, ring: false, why: { files: 'Open Dashy on your phone, or turn on Alerts on this phone in its Settings.', link: 'Open Dashy on your phone, or turn on Alerts on this phone in its Settings.', ring: 'Turn on Alerts on this phone in the phone\'s Settings.' } }, phones: 0, reading: null, temps: [], playing: null, files: [] });
@@ -46,10 +46,12 @@ const empty = () => ({ ...full(), transfers: [], clips: { on: false, items: [] }
 let state = full(), down = false, photo = null;
 const posts = [];
 const server = createServer(async (req, res) => {
-  const headers = { 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:" };
+  const headers = { 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; font-src 'self'" };
   const send = (status, type, body) => { res.writeHead(status, { ...headers, 'Content-Type': type }); res.end(body); };
   const name = { '/': 'index.html', '/app.css': 'app.css', '/app.js': 'app.js' }[req.url];
   if (name) return send(200, { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript' }[name.split('.')[1]], await readFile(new URL(name, page_)));
+  const font = /^\/fonts\/(barlow(?:-condensed)?)-(\d00)\.woff2$/.exec(req.url);
+  if (font) return send(200, 'font/woff2', await readFile(new URL(`fonts/${font[1]}-latin-${font[2]}-normal.woff2`, page_)));
   if (req.headers['x-dashy-key'] !== KEY) return send(403, 'application/json', '{}');
   if (down) return req.socket.destroy();
   if (req.url === '/api/photo' && req.method === 'GET') return send(200, 'image/jpeg', photo);
@@ -81,16 +83,26 @@ async function open(viewport, colorScheme, hash = `#k=${KEY}`) {
   await page.goto(url + hash);
   return page;
 }
-const nav = (page, name) => page.getByRole('navigation').getByRole('button', { name }).click();
+// Phones has no button in the top bar: it is reached from the picture of the phone, or from Settings.
+const nav = async (page, name) => {
+  if (name !== 'Phones') return page.getByRole('navigation').getByRole('button', { name }).click();
+  await nav(page, 'Settings');
+  await page.getByRole('button', { name: 'Show phones' }).click();
+};
+const connected = (page) => page.locator('#phone-state').getByText('Connected', { exact: true }).waitFor();
 
 for (const [w, h] of [[900, 600], [1400, 900]]) {
   for (const scheme of ['light', 'dark']) {
     const shot = (page, name) => page.screenshot({ path: `${out}/${w}x${h}-${scheme}-${name}.png`, animations: 'disabled' });
     state = full();
     let page = await open({ width: w, height: h }, scheme);
-    await page.getByText('Your phone is connected', { exact: true }).waitFor();
+    await connected(page);
     assert.equal(new URL(page.url()).hash, '', 'the key leaves the address bar');
+    assert.ok(await page.evaluate(() => document.fonts.check('600 16px Barlow') && document.fonts.check('700 40px "Barlow Condensed"')), 'the bundled fonts load');
     await shot(page, 'overview');
+    await page.getByRole('button', { name: 'Send a link' }).click();
+    await shot(page, 'link');
+    await page.keyboard.press('Escape');
     await nav(page, 'Phones');
     await shot(page, 'phones-hidden');
     await page.getByRole('button', { name: 'Show code' }).click();
@@ -108,7 +120,7 @@ for (const [w, h] of [[900, 600], [1400, 900]]) {
     await page.getByRole('button', { name: 'Disconnect all phones and make a new code' }).click();
     await shot(page, 'phones-confirm');
     await page.keyboard.press('Escape');
-    await nav(page, 'Overview');
+    await nav(page, 'Home');
     down = true;
     await page.getByText("Dashy isn't running.").waitFor();
     await shot(page, 'offline');
@@ -119,7 +131,7 @@ for (const [w, h] of [[900, 600], [1400, 900]]) {
     page = await open({ width: w, height: h }, scheme);
     await page.locator('#qr').waitFor();
     await shot(page, 'first-run');
-    for (const [name, label] of [['Overview', 'empty-overview'], ['Files', 'empty-files'], ['Copies', 'empty-copies']]) { await nav(page, name); await shot(page, label); }
+    for (const [name, label] of [['Home', 'empty-overview'], ['Files', 'empty-files'], ['Copies', 'empty-copies']]) { await nav(page, name); await shot(page, label); }
     await page.context().close();
 
     page = await open({ width: w, height: h }, scheme, '');
@@ -129,13 +141,53 @@ for (const [w, h] of [[900, 600], [1400, 900]]) {
   }
 }
 
+// Home in each state, also at the largest size
+const long = 'تقرير نهائي with a very long name that has to wrap somewhere sensible and keep going and going.pdf';
+const states = {
+  'out': () => full(),
+  'in': () => ({ ...full(), transfers: [transfer({ dir: 'in', done: 1_400_000_000 }), transfer({ id: 't4' }), transfer({ id: 't5', state: 'waiting' })] }),
+  'long-name': () => ({ ...full(), room: { drive: 'D:', folder: 'Users\\someone\\A very long folder name\\Another one\\Dashy', free: 1e9 }, playing: { title: long, artist: long, status: 'paused' },
+    transfers: [transfer({ phone: 'محمد Galaxy S24 Ultra of a very long name', files: [{ name: long, size: 9 }] })] }),
+  'offer': () => ({ ...full(), transfers: [offer()] }),
+  'idle': () => ({ ...full(), transfers: [], reading: { cpu: 18, cpuTemp: null, gpu: null, gpuTemp: null, battery: null } }),
+  'two-phones': () => ({ ...full(), transfers: [], phones: 2 }),
+  'no-phone': () => empty(),
+  'ringing': () => ({ ...full(), ring: 'ringing', can: { files: false, link: false, ring: true, why: { files: 'Update Dashy on your phone first.', link: 'Update Dashy on your phone first.' } } }),
+};
+for (const [w, h] of [[900, 600], [1100, 680], [1920, 1080]]) {
+  for (const [name, make] of Object.entries(states)) {
+    state = make();
+    const page = await open({ width: w, height: h }, 'dark', `#k=${KEY}/link`);
+    await page.locator('#link-form').waitFor();
+    await page.locator('#link-close').click();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${out}/home-${w}-${name}.png` });
+    assert.ok(await page.evaluate(() => { const m = document.querySelector('main'); return m.scrollWidth <= m.clientWidth && (innerWidth < 900 || m.scrollHeight <= m.clientHeight); }), `home fits: ${w} ${name}`);
+    await page.context().close();
+  }
+}
+// opened at a place while already open, and an arrival
+state = full();
+const at = await open({ width: 1100, height: 680 }, 'dark');
+await connected(at);
+await at.evaluate(() => { location.hash = '#phones'; });
+await at.getByRole('button', { name: 'Show code' }).or(at.locator('#qr')).first().waitFor();
+await at.evaluate(() => { location.hash = '#link'; });
+await at.locator('#link').waitFor();
+assert.equal(await at.evaluate(() => location.hash + document.activeElement.id), 'link');
+state.transfers = [transfer({ state: 'done', done: 1_900_000_000 })];
+await at.getByText('Sent', { exact: true }).first().waitFor();
+await at.waitForTimeout(250);
+await at.screenshot({ path: `${out}/home-1100-arrived.png` });
+await at.context().close();
+
 // behaviour
 state = empty();
 posts.length = 0;
 const page = await open({ width: 900, height: 600 }, 'light');
 await page.locator('#qr').waitFor();
 state = full();
-await page.getByText('Your phone is connected', { exact: true }).waitFor();
+await connected(page);
 await nav(page, 'Settings');
 const limit = page.getByLabel('Hot limit in degrees');
 await limit.fill('8');
@@ -227,10 +279,10 @@ const themed = async (w, h) => {
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(url + `#k=${KEY}`);
-  await page.getByText('Your phone is connected', { exact: true }).waitFor();
+  await connected(page);
   return page;
 };
-const PAGES = ['Overview', 'Phones', 'Files', 'Copies', 'Settings'];
+const PAGES = ['Home', 'Phones', 'Files', 'Copies', 'Settings'];
 async function tour(page, tag) {
   for (const name of PAGES) {
     await nav(page, name);

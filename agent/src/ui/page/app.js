@@ -5,10 +5,12 @@ const all = (q) => [...document.querySelectorAll(q)];
 const LOCKED = 'Open Dashy from the icon beside the clock.';
 const GONE = "Dashy isn't running.";
 
-// #k=<key>, or #k=<key>/phones to start on that page
-const given = /[#&]k=([^&/]+)(?:\/(phones|files))?/.exec(location.hash);
+// Where the window can open straight away: #k=<key>/phones (or files, link), or just #phones once it has the key.
+// "link" is Home with the Send a link box open.
+const place = () => /^#(?:k=[^&/]+\/)?(phones|files|link)$/.exec(location.hash)?.[1] || null;
+const given = /[#&]k=([^&/]+)/.exec(location.hash);
 if (given) sessionStorage.setItem('dashy-key', given[1]);
-let wanted = given?.[2] || null;
+let wanted = place();
 const me = crypto.randomUUID(); // this window, so the agent can tell an older one to close
 if (location.hash) history.replaceState(null, '', location.pathname);
 const key = sessionStorage.getItem('dashy-key');
@@ -33,6 +35,7 @@ function offline(yes) {
   $('app').hidden = false;
   $('offline').hidden = !yes;
   document.querySelector('main').classList.toggle('stale', yes && !!state);
+  animate();
 }
 
 let toastTimer = 0;
@@ -83,8 +86,31 @@ function go(to) {
   if (page === 'phones' && to !== 'phones') hideCode();
   page = to;
   for (const s of all('[data-view]')) s.hidden = s.dataset.view !== to;
-  for (const b of all('[data-page]')) b.toggleAttribute('aria-current', b.dataset.page === to);
+  for (const b of all('nav [data-page]')) b.toggleAttribute('aria-current', b.dataset.page === to);
+  // on Home an offer is shown large in the middle; elsewhere it is a card on top
+  if (to === 'overview') $('mid').prepend($('offers'));
+  else document.querySelector('main').insertBefore($('offers'), document.querySelector('[data-view]'));
   document.querySelector('main').scrollTop = 0;
+  repaint();
+}
+
+function openLink() {
+  go('overview');
+  $('link-form').hidden = false;
+  $('acts').hidden = true;
+  $('link-open').setAttribute('aria-expanded', 'true');
+  $('link').focus?.();
+}
+function closeLink() {
+  $('link-form').hidden = true;
+  $('acts').hidden = false;
+  $('link-open').setAttribute('aria-expanded', 'false');
+}
+
+function arrive(to) {
+  if (to === 'link') return openLink();
+  go(to);
+  if (to === 'phones') showCode();
 }
 
 async function showCode(path) {
@@ -108,7 +134,7 @@ function hideCode() {
   $('show-code').hidden = false;
 }
 
-const degrees = (t) => (t == null ? null : Math.round(t) + ' °C');
+const degrees = (t) => (t == null ? null : Math.round(t) + '°');
 const percent = (n) => Math.round(n) + '%';
 const set = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 
@@ -117,33 +143,127 @@ function tile(id, temp, load) {
   set(id + '-sub', load == null ? 'No reading' : temp == null ? 'busy' : percent(load) + ' busy');
 }
 
-// One bar for each half hour: its highest temperature. A half hour with no reading stays empty.
-let drawn = '';
-function chart(points, limit) {
-  const SLOT = 30 * 60000, COUNT = 48, end = Date.now();
-  const bars = new Array(COUNT).fill(null);
-  for (const p of points) {
-    const i = COUNT - 1 - Math.floor((end - p.t) / SLOT);
-    if (p.cpu != null && i >= 0 && i < COUNT) bars[i] = Math.max(bars[i] ?? 0, p.cpu);
+// ---- pixels ----
+
+const css = (name) => (typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement).getPropertyValue(name).trim() : '');
+const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// The canvas's size in CSS pixels, sharp on a scaled screen. null while it can't be seen.
+function surface(canvas, width, height) {
+  const g = canvas.getContext?.('2d');
+  const w = canvas.clientWidth ?? width, h = canvas.clientHeight ?? height;
+  if (!g || !w || !h) return null;
+  const k = Math.min(2, window.devicePixelRatio || 1);
+  if (canvas.width !== Math.round(w * k) || canvas.height !== Math.round(h * k)) {
+    canvas.width = Math.round(w * k);
+    canvas.height = Math.round(h * k);
   }
-  const has = bars.some((v) => v !== null);
-  $('no-temps').hidden = has;
-  $('chart-box').hidden = !has;
-  const sig = bars.join() + '/' + limit;
-  if (!has || sig === drawn) return;
-  drawn = sig;
-  const peak = Math.max(...bars.filter((v) => v !== null));
-  const top = Math.max(100, peak);
-  $('chart').replaceChildren(...bars.flatMap((v, i) => {
-    if (v === null) return [];
-    const h = Math.max(2, ((v - 20) / (top - 20)) * 96);
-    const bar = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    for (const [name, value] of [['x', i * 20 + 2], ['y', 100 - h], ['width', 16], ['height', h]]) bar.setAttribute(name, value);
-    if (v >= limit) bar.setAttribute('class', 'hot');
-    return [bar];
-  }));
-  set('peak', 'Highest ' + degrees(peak));
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.clearRect(0, 0, w, h);
+  return { g, w, h };
+}
+
+const noise = (x, y) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
+
+// The stream: solid up to the real part, a crumbling front, loose pixels ahead. A file from the phone runs right to left.
+let flow = { mode: 'none', part: 0, shown: 0, in: false }, clock = 0, sweepAt = 0, frame = 0, painted = 0, streamDrawn = '';
+function paintStream() {
+  const s = surface($('stream'), 340, 92);
+  if (!s) return;
+  streamDrawn = [flow.mode, flow.shown, flow.in].join();
+  const { g, w, h } = s, rows = 8, pitch = h / rows, cols = Math.floor(w / pitch), left = (w - cols * pitch) / 2, side = pitch * 0.72;
+  const running = flow.mode === 'run', sweep = flow.mode === 'sweep', front = flow.shown * cols;
+  const off = css('--text'), solid = css('--accent'), loose = css('--sky');
+  for (let x = 0; x < cols; x++) {
+    for (let y = 0; y < rows; y++) {
+      const px = left + (flow.in ? cols - 1 - x : x) * pitch, py = y * pitch;
+      let a = 0, colour = solid;
+      if (running) {
+        const d = x - front;
+        if (d < -4 * noise(x, y)) a = 1;
+        else if (d < 0) a = 0.55;
+        else if (flow.part < 1 && d < cols * 0.45) {
+          colour = loose;
+          if (noise((((x - Math.floor(clock * 8)) % 997) + 997) % 997, y + 50) > 0.62 + (d / cols) * 0.8) a = Math.max(0.15, 0.85 - (d / cols) * 1.3);
+        }
+      } else if (sweep) {
+        const d = (performance.now() - sweepAt) / 700 * (cols + 8) - x - noise(x, y) * 3;
+        if (d > 0 && d < 8) a = 1 - d / 8;
+      }
+      g.globalAlpha = 0.08;
+      g.fillStyle = off;
+      g.fillRect(px, py, side, side);
+      if (a > 0) {
+        g.globalAlpha = a;
+        g.fillStyle = colour;
+        g.fillRect(px, py, side, side);
+      }
+    }
+  }
+  g.globalAlpha = 1;
+}
+
+// Frames are asked for only while something moves where it can be seen, and at most 30 are drawn in a second.
+const moving = () => (flow.mode === 'run' || flow.mode === 'sweep') && page === 'overview' && !document.hidden && !ended && $('offline').hidden && !still() && !$('flow').hidden && typeof requestAnimationFrame === 'function';
+function animate() {
+  if (!moving()) {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+  } else if (!frame) frame = requestAnimationFrame(step);
+}
+function step(now) {
+  frame = 0;
+  if (now - painted >= 32) {
+    clock += Math.min(0.1, (now - painted) / 1000);
+    painted = now;
+    flow.shown += (flow.part - flow.shown) * 0.15;
+    if (flow.mode === 'sweep' && performance.now() - sweepAt > 1000) flow.mode = 'rest';
+    paintStream();
+  }
+  animate();
+}
+
+// The last 24 hours as columns of pixels, each the highest temperature of its stretch of time.
+let day = { points: [], limit: 100 }, drawn = '';
+function chart(points, limit) {
+  day = { points, limit };
+  const known = points.filter((p) => p.cpu != null && Date.now() - p.t < 86400000);
+  $('no-temps').hidden = known.length > 0;
+  $('chart-box').hidden = !known.length;
+  if (!known.length) return;
+  const peak = Math.max(...known.map((p) => p.cpu));
+  set('peak', 'Processor temperature, highest ' + degrees(peak));
   $('chart').setAttribute('aria-label', 'Processor temperature over the last 24 hours. Highest ' + degrees(peak) + '.');
+  if (page === 'overview') paintDay();
+}
+function paintDay(force) {
+  const canvas = $('chart'), end = Date.now(), cols = Math.floor((canvas.clientWidth || 0) / 6);
+  if (!cols) return;
+  const bars = new Array(cols).fill(null);
+  for (const p of day.points) {
+    const i = cols - 1 - Math.floor(((end - p.t) / 86400000) * cols);
+    if (p.cpu != null && i >= 0 && i < cols) bars[i] = Math.max(bars[i] ?? 0, p.cpu);
+  }
+  const sig = bars.join() + '/' + day.limit;
+  if (sig === drawn && !force) return;
+  const s = surface(canvas, 1000, 60);
+  if (!s) return;
+  drawn = sig;
+  const top = Math.max(100, ...bars.map((v) => v ?? 0)), rows = 10, pitch = s.h / rows, left = s.w - cols * 6;
+  const off = css('--text'), on = css('--bar'), hot = css('--hot');
+  bars.forEach((v, x) => {
+    const high = v === null ? 0 : Math.max(1, Math.round(((v - 30) / (top - 30)) * rows));
+    for (let y = 0; y < rows; y++) {
+      s.g.globalAlpha = y < high ? 1 : 0.08;
+      s.g.fillStyle = y < high ? (v >= day.limit ? hot : on) : off;
+      s.g.fillRect(left + x * 6, s.h - (y + 1) * pitch + 1, 4.5, pitch - 1.5);
+    }
+  });
+  s.g.globalAlpha = 1;
+}
+function repaint() {
+  if (page === 'overview') { paintStream(); paintDay(true); }
+  animate();
 }
 
 const size = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(1) + ' GB');
@@ -209,19 +329,18 @@ function render(next) {
   state = next;
   const { phones, reading: r, playing: p } = next;
   if (page === null) {
-    autoPair = phones === 0 && wanted !== 'files';
+    autoPair = phones === 0 && wanted !== 'files' && wanted !== 'link';
     const first = wanted || (autoPair ? 'phones' : 'overview');
     wanted = null;
-    go(first);
-    if (first === 'phones') showCode();
+    arrive(first);
   } else if (autoPair && had === 0 && phones > 0) {
     autoPair = false;
     go('overview');
   }
 
-  set('status', phones === 0 ? 'No phone connected' : phones === 1 ? 'Your phone is connected' : phones + ' phones are connected');
-  $('dot').classList.toggle('on', phones > 0);
-  set('phone-count', phones === 0 ? 'Connect your phone' : phones === 1 ? '1 phone connected' : phones + ' phones connected');
+  const counted = phones === 0 ? 'Connect your phone' : phones === 1 ? '1 phone connected' : phones + ' phones connected';
+  set('phone-count', counted);
+  set('phones-line', phones === 0 ? 'No phone connected' : counted);
   tile('cpu', r?.cpuTemp, r?.cpu);
   tile('gpu', r?.gpuTemp, r?.gpu);
   const b = r?.battery;
@@ -320,6 +439,7 @@ const plural = (n) => (n === 1 ? '1 file' : n + ' files');
 const amount = (n) => (n >= 10485760 && n < 1073741824 ? Math.round(n / 1048576) + ' MB' : size(n));
 const timeLeft = (s) => (s < 60 ? Math.max(1, Math.round(s)) + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.round((s % 3600) / 60) + ' min') + ' left';
 const where = (room) => (room.drive ? room.drive + ' drive, ' : '') + room.folder + ', ' + size(room.free).replace('.0 ', ' ') + ' free';
+const longLeft = (s) => (s < 60 ? Math.max(1, Math.round(s)) + ' seconds' : s < 3600 ? Math.ceil(s / 60) + (s <= 60 ? ' minute' : ' minutes') : Math.floor(s / 3600) + ' h ' + Math.round((s % 3600) / 60) + ' min') + ' left';
 const NO_FOLDER = "The folder isn't there. Pick another in Settings.";
 const final = (s) => ['done', 'declined', 'cancelled', 'expired', 'failed'].includes(s);
 const make = (tag, cls, text) => { const e = el(tag, text); if (cls) e.className = cls; return e; };
@@ -411,6 +531,57 @@ function offerCard(t) {
   return card;
 }
 
+// The middle of Home: the newest moving file, its end for a moment, or the resting pixels.
+let flowId = null, over = null, overTimer = 0, preparing = null, named = '';
+const GOING = ['running', 'waiting', 'asking'];
+function middle() {
+  const list = state?.transfers || [], phones = state?.phones || 0;
+  const going = list.filter((t) => GOING.includes(t.state) && !(t.dir === 'in' && t.state === 'asking'));
+  const t = going.find((x) => x.state === 'running') || going[0];
+  const ran = !t && flowId && list.find((x) => x.id === flowId && final(x.state));
+  if (ran) {
+    over = ran;
+    clearTimeout(overTimer);
+    overTimer = setTimeout(() => { over = null; middle(); }, 6000);
+    if (ran.state === 'done') { flow.mode = 'sweep'; sweepAt = typeof performance === 'undefined' ? 0 : performance.now(); }
+  }
+  flowId = t?.id || null;
+  if (t) over = null;
+  const show = t || over;
+  if (t) {
+    const part = t.total ? Math.min(1, t.done / t.total) : 0;
+    const fresh = flow.id !== t.id;
+    Object.assign(flow, { id: t.id, mode: t.state === 'running' ? 'run' : 'rest', part, in: t.dir === 'in' });
+    if (fresh || still() || !frame) flow.shown = part;
+  } else if (flow.mode !== 'sweep' || !over) flow.mode = phones ? 'rest' : 'none';
+  const name = preparing ? preparing.name : show ? title(show) : '';
+  put($('flow-name'), name);
+  let text = preparing ? preparing.text : '';
+  if (!preparing && show) {
+    text = show.state === 'running' ? [Math.floor(flow.part * 100) + '%', show.rate == null ? null : amount(show.rate) + ' a second', show.left == null ? null : longLeft(show.left)].filter(Boolean).join(', ') : status(show);
+  } else if (!preparing && phones) text = 'Drop files on the phone to send them.';
+  put($('flow-state'), text);
+  $('flow-state').classList.toggle('bad', show?.state === 'failed');
+  $('flow-cancel').hidden = !preparing && !t;
+  $('flow-more').hidden = going.length < 2;
+  put($('flow-more'), 'and ' + (going.length - 1) + ' more');
+  $('stream').setAttribute('class', flow.mode);
+  $('stream').setAttribute('aria-label', !t ? (show ? name + ': ' + text : 'No file is moving')
+    : name + ': ' + (t.state === 'running' ? Math.floor(flow.part * 100) + '% ' + (t.dir === 'in' ? 'received from your phone' : 'sent to your phone') : text));
+  // a resting stream is drawn once, not at every poll
+  if (!document.hidden && streamDrawn !== [flow.mode, flow.shown, flow.in].join()) paintStream();
+  animate();
+}
+
+function device(s) {
+  named = (s.transfers || []).find((t) => t.phone)?.phone || named;
+  const n = s.phones;
+  $('device').classList.toggle('none', n === 0);
+  put($('phone-name'), n === 0 ? 'Add a phone' : n === 1 ? named || 'Your phone' : n + ' phones');
+  put($('phone-state'), n === 0 ? 'No phone connected. Scan a code to connect one.' : 'Connected');
+  $('phone-drop').hidden = n === 0;
+}
+
 function transfers(s) {
   const list = s.transfers || [], room = s.room;
   set('room', room === undefined ? '' : room ? 'Files from your phone go to ' + where(room) : NO_FOLDER);
@@ -422,6 +593,10 @@ function transfers(s) {
   });
   sync($('transfers'), list.filter((t) => !(t.dir === 'in' && t.state === 'asking')), row, fillRow);
   $('clear').hidden = !list.some((t) => final(t.state));
+  set('home-room', room === undefined ? '' : room ? 'Files you receive go to ' + (room.drive ? room.drive + ' drive, ' : '') + room.folder + '. ' + size(room.free).replace('.0 ', ' ') + ' free.' : NO_FOLDER);
+  $('flow').hidden = list.some((t) => t.dir === 'in' && t.state === 'asking');
+  device(s);
+  middle();
 }
 
 // ---- sending from this laptop ----
@@ -451,17 +626,20 @@ function upload(url, file, progress, hold) {
 
 async function send(files) {
   let request = null, cancelled = false;
-  dropping = { cancel: () => { cancelled = true; $('preparing').hidden = true; request?.abort(); } };
+  const getting = () => { $('preparing').hidden = !preparing; middle(); };
+  dropping = { cancel: () => { cancelled = true; preparing = null; getting(); request?.abort(); } };
   const total = files.reduce((n, f) => n + f.size, 0);
   let sent = 0;
   const show = (now) => {
     const part = total ? Math.min(1, now / total) : 0;
     $('drop-fill').style.transform = 'scaleX(' + part + ')';
     set('drop-percent', Math.floor(part * 100) + '% of ' + size(total));
+    if (cancelled) return;
+    preparing = { name: $('drop-name').textContent, text: 'Getting ready, ' + $('drop-percent').textContent };
+    getting();
   };
   set('drop-name', files.length === 1 ? files[0].name : plural(files.length));
   show(0);
-  $('preparing').hidden = false;
   const started = await post('send/drop', { files: files.map((f) => ({ name: f.name, size: f.size })) });
   const drop = started?.data?.drop;
   let ok = !!drop;
@@ -473,7 +651,8 @@ async function send(files) {
   if (drop && ok && !cancelled) await post('send/drop/done', { drop });
   else if (drop) await post('send/drop/cancel', { drop });
   dropping = null;
-  $('preparing').hidden = true;
+  preparing = null;
+  getting();
   poll();
 }
 
@@ -497,17 +676,24 @@ addEventListener('drop', (e) => {
   if (dropping) return toast('Wait until the first files are ready.', true);
   const files = [...e.dataTransfer.files];
   if (files.length > 100) return toast('Dashy can send up to 100 files at once.', true);
-  if (files.length) { go('files'); send(files); }
+  if (files.length) { if (page !== 'overview') go('files'); send(files); }
 });
 $('drop-cancel').addEventListener('click', () => dropping?.cancel());
 let picking = false;
-$('send-files').addEventListener('click', async () => {
+const SENDERS = ['send-files', 'home-send', 'phone-drop'];
+async function pick() {
   if (picking || $('send-files').disabled) return;
-  picking = $('send-files').disabled = true;
+  picking = true;
+  for (const id of SENDERS) $(id).disabled = true;
   await post('send/pick'); // answers when Windows' file window closes
   picking = false;
   if (state) reach(state);
   poll();
+}
+for (const id of SENDERS) $(id).addEventListener('click', pick);
+$('flow-cancel').addEventListener('click', () => {
+  if (preparing) return dropping?.cancel();
+  if (flowId) post('transfers/cancel', { id: flowId }).then(poll);
 });
 $('clear').addEventListener('click', () => post('transfers/clear').then(poll));
 
@@ -515,7 +701,7 @@ $('clear').addEventListener('click', () => post('transfers/clear').then(poll));
 
 function reach(s) {
   const can = s.can || { files: false, link: false, ring: false, why: {} }, ringing = s.ring === 'ringing';
-  $('send-files').disabled = picking || !can.files;
+  for (const id of SENDERS) $(id).disabled = picking || !can.files;
   set('files-why', can.files ? '' : can.why.files || '');
   put($('ring'), ringing ? 'Stop ringing' : 'Ring my phone');
   $('ring').classList.toggle('primary', ringing);
@@ -523,6 +709,8 @@ function reach(s) {
   set('ring-why', s.ring === 'found' ? 'Found it' : ringing ? 'Your phone is ringing' : can.ring ? '' : can.why.ring || '');
   $('link-send').disabled = linking || !can.link;
   set('link-why', can.link ? '' : can.why.link || '');
+  const why = (!can.files && can.why.files) || (!can.link && can.why.link) || '';
+  set('home-why', why === $('ring-why').textContent ? '' : why);
 }
 
 let linking = false; // one link at a time, however often Enter is pressed
@@ -531,6 +719,9 @@ $('ring').addEventListener('click', async () => {
   await post('ring', { on: state?.ring !== 'ringing' });
   poll();
 });
+$('link-open').addEventListener('click', () => openLink());
+$('link-close').addEventListener('click', () => { closeLink(); $('link-open').focus?.(); });
+$('link-form').addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeLink(); $('link-open').focus?.(); } });
 $('link-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const url = $('link').value.trim();
@@ -539,6 +730,7 @@ $('link-form').addEventListener('submit', async (e) => {
   if (await post('link', { url })) {
     $('link').value = '';
     toast('Link sent to your phone');
+    closeLink();
   }
   linking = false;
   if (state) reach(state);
@@ -605,6 +797,8 @@ function applyLook(next) {
   $('photo-remove').hidden = !photo;
   if (typeof localStorage !== 'undefined') localStorage.setItem('dashy-look', JSON.stringify(next));
   wall(next.photo);
+  drawn = '';
+  repaint();
 }
 
 // The key is needed to read the photo, so it can't just be an address in the page.
@@ -697,7 +891,23 @@ $('folder-pick').addEventListener('click', async () => {
 $('folder-reset').addEventListener('click', () => post('folder/reset').then(poll));
 $('widget').addEventListener('change', (e) => change(e.target, 'widget', { on: e.target.checked }));
 
-document.addEventListener('visibilitychange', poll);
+document.addEventListener('visibilitychange', () => { animate(); poll(); });
+addEventListener('resize', repaint);
+addEventListener('hashchange', () => {
+  const to = place();
+  if (!to) return;
+  history.replaceState(null, '', location.pathname);
+  if (!state || ended) wanted = to;
+  else { autoPair = false; arrive(to); }
+});
+
+// the pixel house of the phone app (cubes.ts)
+['....#....', '...###...', '..#####..', '.#######.', '#########', '.#######.', '.###.###.', '.###.###.'].forEach((row, y) => [...row].forEach((c, x) => {
+  if (c !== '#') return;
+  const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  for (const [name, value] of [['x', x + 0.07], ['y', y + 0.5], ['width', 0.84], ['height', 0.84]]) r.setAttribute(name, value);
+  $('house').append(r);
+}));
 addEventListener('pagehide', () => {
   if (key) fetch('/api/bye', { method: 'POST', keepalive: true, headers: { 'X-Dashy-Key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: me }) }).catch(() => {});
 });

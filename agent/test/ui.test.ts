@@ -103,13 +103,16 @@ test('no key, wrong key, wrong Host or foreign Origin: 403 and nothing happens',
   const ok = await s.raw('/api/state', { headers: { ...K, Origin: s.origin } });
   assert.equal(ok.status, 200);
   assert.equal(ok.headers['cache-control'], 'no-store');
-  assert.equal(ok.headers['content-security-policy'], "default-src 'self'; img-src 'self' data: blob:");
+  assert.equal(ok.headers['content-security-policy'], "default-src 'self'; img-src 'self' data: blob:; font-src 'self'");
   await s.ui.close();
 });
 
-test('only the three page files are served', async () => {
+test('only the page files and its fonts are served', async () => {
   const pageDir = temp();
   for (const f of ['index.html', 'app.css', 'app.js', 'secret.txt']) writeFileSync(join(pageDir, f), f);
+  mkdirSync(join(pageDir, 'fonts'));
+  writeFileSync(join(pageDir, 'fonts', 'barlow-latin-400-normal.woff2'), 'font');
+  writeFileSync(join(pageDir, 'fonts', 'OFL.txt'), 'licence');
   const s = setup();
   const ui = (await startUiServer({ agentDir: s.agentDir, api: s.api, pageDir }, 0))!;
   const get = (path: string) => new Promise<{ status: number; body: string }>((resolve) => request({ host: '127.0.0.1', port: ui.port, path }, (res) => {
@@ -118,7 +121,8 @@ test('only the three page files are served', async () => {
   assert.deepEqual(await get('/'), { status: 200, body: 'index.html' });
   assert.equal((await get('/app.css')).body, 'app.css');
   assert.equal((await get('/app.js')).body, 'app.js');
-  for (const p of ['/secret.txt', '/../config.json', '/..%2fconfig.json', '/app.js/../secret.txt', '/index.html', '/api', '/api/nope']) {
+  assert.equal((await get('/fonts/barlow-400.woff2')).body, 'font');
+  for (const p of ['/fonts/OFL.txt', '/fonts/../secret.txt', '/secret.txt', '/../config.json', '/..%2fconfig.json', '/app.js/../secret.txt', '/index.html', '/api', '/api/nope']) {
     assert.ok([403, 404].includes((await get(p)).status), p);
   }
   await ui.close();

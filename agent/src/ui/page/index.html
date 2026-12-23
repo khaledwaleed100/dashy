@@ -14,46 +14,70 @@
 <div id="message" class="message glass" role="alert" hidden></div>
 
 <div id="app" hidden>
-  <nav class="side glass" aria-label="Dashy">
-    <button type="button" data-page="overview">Overview</button>
-    <button type="button" data-page="phones">Phones</button>
-    <button type="button" data-page="files">Files</button>
-    <button type="button" data-page="copies">Copies</button>
-    <button type="button" data-page="settings">Settings</button>
-  </nav>
+  <header>
+    <b><svg id="house" viewBox="0 0 9 9" aria-hidden="true"></svg>Dashy</b>
+    <nav aria-label="Dashy">
+      <button type="button" data-page="overview">Home</button>
+      <button type="button" data-page="files">Files</button>
+      <button type="button" data-page="copies">Copies</button>
+      <button type="button" data-page="settings">Settings</button>
+    </nav>
+  </header>
 
   <main>
     <p id="offline" class="banner" role="status" hidden>Dashy isn't running.</p>
 
     <div id="offers" aria-live="polite"></div>
 
-    <section data-view="overview" class="overview" hidden>
-      <h1><span id="dot" class="dot"></span><span id="status"></span></h1>
-      <div class="tiles">
-        <div class="tile glass"><h2>Processor</h2><b id="cpu"></b><span id="cpu-sub"></span></div>
-        <div class="tile glass"><h2>Graphics</h2><b id="gpu"></b><span id="gpu-sub"></span></div>
-        <div class="tile glass"><h2>Battery</h2><b id="battery"></b><span id="battery-sub"></span></div>
-      </div>
-      <div class="reach glass">
-        <div class="ring">
-          <button type="button" id="ring">Ring my phone</button>
-          <p id="ring-why" class="hint" role="status"></p>
+    <section data-view="overview" class="home" hidden>
+      <div class="link-row">
+        <div class="laptop">
+          <div class="screen">
+            <div>
+              <h1>This laptop</h1>
+              <p id="playing" hidden><span id="playing-state"></span> <span id="playing-title" dir="auto"></span> <span id="playing-artist" dir="auto"></span></p>
+            </div>
+            <div class="nums">
+              <div><b id="cpu"></b><span>Processor</span><small id="cpu-sub"></small></div>
+              <div><b id="gpu"></b><span>Graphics</span><small id="gpu-sub"></small></div>
+              <div><b id="battery"></b><span>Battery</span><small id="battery-sub"></small></div>
+            </div>
+          </div>
+          <div class="base"></div>
         </div>
-        <form id="link-form" novalidate>
+        <div id="mid" class="mid">
+          <div id="flow">
+            <canvas id="stream" role="img" aria-label="No file is moving"></canvas>
+            <b id="flow-name" dir="auto"></b>
+            <p id="flow-state"></p>
+            <div class="buttons"><button type="button" id="flow-cancel" hidden>Cancel</button><button type="button" id="flow-more" data-page="files" hidden></button></div>
+          </div>
+        </div>
+        <div id="device" class="device">
+          <button type="button" id="phone" data-page="phones"><b id="phone-name" dir="auto"></b><span id="phone-state"></span></button>
+          <button type="button" id="phone-drop">Drop files here<span>or choose them</span></button>
+        </div>
+      </div>
+      <div class="under">
+        <div class="notes"><p id="home-room" dir="auto"></p><p id="ring-why" role="status"></p><p id="home-why"></p></div>
+        <div id="acts" class="buttons">
+          <button type="button" id="ring">Ring my phone</button>
+          <button type="button" id="link-open" aria-expanded="false" aria-controls="link-form">Send a link</button>
+          <button type="button" id="home-send" class="primary">Send files</button>
+        </div>
+        <form id="link-form" novalidate hidden>
           <label for="link">Send a link</label>
-          <div class="line"><input type="text" id="link" inputmode="url" maxlength="2000" autocomplete="off" spellcheck="false" dir="ltr" placeholder="https://"><button id="link-send">Send to phone</button></div>
+          <div class="line"><input type="text" id="link" inputmode="url" maxlength="2000" autocomplete="off" spellcheck="false" dir="ltr" placeholder="https://"><button id="link-send" class="primary">Send to phone</button><button type="button" id="link-close">Close</button></div>
           <p id="link-why" class="hint"></p>
         </form>
       </div>
-      <div class="history glass">
-        <h2>Processor temperature, last 24 hours</h2>
+      <div class="day">
         <p id="no-temps" hidden>No temperature yet. To set it up, open Dashy on your phone and go to Stats.</p>
         <div id="chart-box">
-          <svg id="chart" viewBox="0 0 960 100" preserveAspectRatio="none" role="img"></svg>
+          <canvas id="chart" role="img" aria-label="Processor temperature over the last 24 hours"></canvas>
           <p class="axis"><span>24 hours ago</span><span id="peak"></span><span>Now</span></p>
         </div>
       </div>
-      <p id="playing" class="playing glass" hidden><span id="playing-state"></span> <b id="playing-title" dir="auto"></b> <span id="playing-artist" dir="auto"></span></p>
     </section>
 
     <section data-view="phones" hidden>
@@ -113,6 +137,12 @@
 
     <section data-view="settings" hidden>
       <h1>Settings</h1>
+      <div class="glass group">
+        <div class="line">
+          <span>Phones<small id="phones-line"></small></span>
+          <button type="button" data-page="phones">Show phones</button>
+        </div>
+      </div>
       <div class="glass group">
         <label class="switch"><span>Start with Windows</span><input type="checkbox" role="switch" id="startup"></label>
         <p id="startup-hint" class="hint"></p>

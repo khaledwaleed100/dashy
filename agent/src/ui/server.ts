@@ -13,9 +13,13 @@ import { PHOTO_BIG, PHOTO_MAX } from '../look.ts';
 const PAGE = join(dirname(fileURLToPath(import.meta.url)), 'page');
 const STATIC: Record<string, [file: string, type: string]> = {
   '/': ['index.html', 'text/html'], '/app.css': ['app.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'],
+  // Barlow (Latin), bundled; other scripts fall back to Windows' own. Licence: fonts/OFL.txt
+  '/fonts/barlow-400.woff2': ['fonts/barlow-latin-400-normal.woff2', 'font/woff2'],
+  '/fonts/barlow-600.woff2': ['fonts/barlow-latin-600-normal.woff2', 'font/woff2'],
+  '/fonts/barlow-condensed-700.woff2': ['fonts/barlow-condensed-latin-700-normal.woff2', 'font/woff2'],
 };
 const HEADERS = {
-  'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:",
+  'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; font-src 'self'",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
 };
 const MAX_BODY = 65_536;
@@ -57,7 +61,7 @@ export function startUiServer(deps: { api: UiApi; agentDir: string; pageDir?: st
   let host = '';
 
   const reply = (res: ServerResponse, status: number, body: string | Buffer, type = 'text/plain') =>
-    void res.writeHead(status, { ...HEADERS, 'Content-Type': `${type}; charset=utf-8` }).end(body);
+    void res.writeHead(status, { ...HEADERS, 'Content-Type': type.startsWith('font/') ? type : `${type}; charset=utf-8` }).end(body);
   const json = (res: ServerResponse, status: number, v: unknown) => reply(res, status, JSON.stringify(v), 'application/json');
 
   async function handle(req: IncomingMessage, res: ServerResponse) {

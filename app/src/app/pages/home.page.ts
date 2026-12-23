@@ -57,7 +57,7 @@ const NOT_LISTED = "That program isn't in the list. Refresh and try again.";
         </div>
       }
       @if (items().length < max) {
-        <a class="qa addtile" [class.empty]="!items().length" routerLink="/apps" [queryParams]="{ add: 1 }" (click)="open(null)">
+        <a class="qa addtile" [class.empty]="!items().length" routerLink="/apps" [queryParams]="{ add: 1 }">
           <span class="ico plus" aria-hidden="true">+</span>
           <span class="nm">{{ items().length ? 'Add' : 'Add your favourite programs' }}</span>
         </a>

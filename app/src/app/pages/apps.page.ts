@@ -4,7 +4,6 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
 import { firstLetter, searchApps } from '../app-search';
 import { iconQueue } from '../icon-queue';
-import { setNav } from '../motion';
 import { PageHead } from '../page-head';
 import type { AppEntry } from '../protocol';
 import { QUICK_MAX, QuickActions } from '../quick-actions';
@@ -271,7 +270,6 @@ export class AppsPage {
   }
 
   protected done(): void {
-    setNav('back');
     void this.router.navigateByUrl('/home', { replaceUrl: true }); // so Back doesn't return to adding
   }
 }

@@ -248,7 +248,7 @@ const saveWidget = (part: { on?: boolean; x?: number; y?: number }) => {
 };
 uiApi = createUiApi({
   ...info, ip, config, save: (c) => saveConfig(agentDir, c), rekey: (t) => server.rekey(t),
-  phones: () => server.phones(), reading: () => latest, history, alerts, youtube, startup,
+  phones: () => server.phones(), phoneName: () => server.phoneName(), reading: () => latest, history, alerts, youtube, startup,
   media: win ? win.media : fake.source,
   files: received,
   xfer, link: phoneLink, outbox, store: fileStore, usualDir: filesDir, copies, photo: createPhoto(agentDir),

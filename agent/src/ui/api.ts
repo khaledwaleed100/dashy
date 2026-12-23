@@ -24,6 +24,7 @@ import { fileSource, MAX_FILES, type FileStore, type UiRoom, type UiTransfer, ty
 export type UiState = {
   closeWindow?: true; // another window has taken over, or Dashy is quitting
   version: string; name: string; phones: number;
+  phoneName?: string; // the one phone's own name; left out when unknown or not just one
   reading: Omit<Reading, 't'> | null;
   temps: { t: number; cpu: number | null }[]; // 24 h of processor temperature
   playing: { title: string; artist: string; status: string } | null; // status: 'playing' or 'paused'
@@ -42,6 +43,7 @@ export type UiApiDeps = {
   config: Config; save(c: Config): void; // save throws when it couldn't
   rekey(token: string): void;
   phones(): number;
+  phoneName?(): string;
   reading(): Reading | null;
   history: Pick<History, 'get'>;
   media: Pick<MediaSource, 'read'>;
@@ -233,7 +235,7 @@ export function createUiApi(d: UiApiDeps) {
       if (r && Math.abs(now() - r.t) <= STALE) { const { t: _, ...rest } = r; reading = rest; }
       return {
         ...(close ? { closeWindow: true as const } : {}),
-        version: d.version, name: d.name, phones: d.phones(), reading,
+        version: d.version, name: d.name, phones: d.phones(), ...(d.phoneName?.() ? { phoneName: d.phoneName() } : {}), reading,
         temps: d.history.get(24).points.map((p) => ({ t: p[0], cpu: p[2] })),
         playing: now() - playingAt < PLAYING_FRESH ? playing : null,
         files,

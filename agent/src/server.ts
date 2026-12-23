@@ -24,7 +24,7 @@ const FEATURES = ['watch', 'history', 'alerts', 'xfer', 'link', 'sent', 'ring', 
 const MAX_FILE_SOCKETS = 4, MAX_FILE_MESSAGE = 400_000;
 const fileLimit = (cmd: Cmd) => (cmd === 'xfer.end' ? 60_000 : 30_000);
 
-export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; broadcast(m: ServerMsg): void; alert(a: Alert): Promise<void>; rekey(token: string): void; toFiles(device: string, m: ServerMsg): void; sendTo(conn: unknown, m: ServerMsg): void }> {
+export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; phoneName(): string; broadcast(m: ServerMsg): void; alert(a: Alert): Promise<void>; rekey(token: string): void; toFiles(device: string, m: ServerMsg): void; sendTo(conn: unknown, m: ServerMsg): void }> {
   let { token } = o; // rekey() replaces it
   const { intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
   const { normalMs = 5000, slowMs = 35_000, perCommandMs = COMMAND_TIMEOUTS_MS } = o.timeouts ?? {};
@@ -33,6 +33,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
   return new Promise((resolve, reject) => {
     const wss = new WebSocketServer({ port: o.port, maxPayload: MAX_AUTHED_MESSAGE });
     const authed = new Set<WebSocket>();
+    const names = new WeakMap<WebSocket, string>(); // what each phone calls itself
     const live = createLiveness(deadMs); // answered a ping, sent something, or bytes are still arriving
     const sockOf = (ws: WebSocket) => (ws as unknown as { _socket?: { bytesRead?: number; bytesWritten?: number } })._socket;
     const bytesOf = (ws: WebSocket): number => sockOf(ws)?.bytesRead ?? 0;
@@ -216,6 +217,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
           return send(ws, ready);
         }
         authed.add(ws);
+        names.set(ws, msg.name ?? '');
         live.add(ws, bytesOf(ws), writtenOf(ws), ws.bufferedAmount);
         send(ws, ready);
         hub.snapshot().forEach((m) => send(ws, m)); // late joiners get the current song at once
@@ -229,6 +231,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
       resolve({
         port: (wss.address() as { port: number }).port,
         phones: () => authed.size,
+        phoneName: () => (authed.size === 1 ? names.get([...authed][0]) ?? '' : ''), // '' when unknown or not just one
         broadcast: (m: ServerMsg) => authed.forEach((ws) => send(ws, m)),
         alert: (a: Alert) => watchers.alert(a), // to watchers only
         toFiles: (device: string, m: ServerMsg) => { const ws = filers.get(device); if (ws) send(ws, m); },

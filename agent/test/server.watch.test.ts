@@ -372,3 +372,17 @@ test('watch message stays under 8192 characters with 100 long Arabic names', asy
   assert.ok(sizes.every((n) => n < 8192));
   await r.s.close(); await r.xfer.close();
 });
+
+test('the one connected phone is known by its own name; none or two are not', async () => {
+  const r = await rig();
+  assert.equal(r.s.phoneName(), '');
+  const a = await r.login({ name: 'Pixel 8' });
+  assert.equal(r.s.phoneName(), 'Pixel 8');
+  await r.watcher({ name: 'Watcher' });
+  assert.equal(r.s.phoneName(), 'Pixel 8');
+  await r.login({ name: 'Galaxy' });
+  assert.equal(r.s.phoneName(), '');
+  a.ws.close();
+  await until(() => r.s.phoneName() === 'Galaxy');
+  await r.s.close();
+});

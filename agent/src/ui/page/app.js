@@ -574,7 +574,7 @@ function middle() {
 }
 
 function device(s) {
-  named = (s.transfers || []).find((t) => t.phone)?.phone || named;
+  named = s.phoneName || (s.transfers || []).find((t) => t.phone)?.phone || named;
   const n = s.phones;
   $('device').classList.toggle('none', n === 0);
   put($('phone-name'), n === 0 ? 'Add a phone' : n === 1 ? named || 'Your phone' : n + ' phones');

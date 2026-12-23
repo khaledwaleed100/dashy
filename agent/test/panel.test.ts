@@ -25,6 +25,7 @@ test('panel line: connection, stats, buttons and look', () => {
   assert.deepEqual(get(none, 'head'), ['No phone connected', '0']);
   assert.deepEqual(get(none, 'stats'), ['–', '–', '–']);
   assert.deepEqual(get(none, 'can'), ['0', '0', '0', 'off']);
+  assert.deepEqual(get(panelLine(state({ transfers: [], phoneName: 'Galaxy' })), 'head'), ['Galaxy is connected', '1']);
   assert.deepEqual(get(panelLine(state({ phones: 2 })), 'head'), ['2 phones are connected', '1']);
 });
 

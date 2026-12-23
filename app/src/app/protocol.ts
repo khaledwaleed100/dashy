@@ -53,3 +53,6 @@ export type LhmState = 'ok' | 'off' | 'locked' | 'no-temp';
 export type StartupInfo = { supported: boolean; on: boolean; other?: boolean };
 /** The laptop's alert choices, shared by every paired phone. */
 export type AlertSettings = { hot: { on: boolean; limit: number }; low: { on: boolean; limit: number }; charged: { on: boolean; limit: number }; power: { on: boolean } };
+
+/** Something the laptop sent to this phone (`sent`). A text is fetched with `sent.get`. */
+export type SentItem = { id: string; kind: 'text' } | { id: string; kind: 'link'; url: string };

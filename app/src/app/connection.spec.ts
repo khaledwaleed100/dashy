@@ -27,7 +27,7 @@ describe('Connection', () => {
   it('sends hello on open and is online after ready', () => {
     const c = mk(); c.connect(P);
     const s = FakeSocket.all[0]; s.open();
-    expect(JSON.parse(s.sent[0])).toEqual({ type: 'hello', token: 't' });
+    expect(JSON.parse(s.sent[0])).toEqual({ type: 'hello', token: 't', can: ['xfer', 'link', 'sent'] });
     expect(c.state()).toBe('connecting');
     s.recv({ type: 'ready' });
     expect(c.state()).toBe('online');
@@ -352,29 +352,6 @@ describe('Connection', () => {
           c.disconnect();
         });
       }
-      it('two uploads on a silent link end up waiting, not failed', async () => {
-        vi.useFakeTimers();
-        const c = silent();
-        const { createUploader } = await import('./transfer-engine');
-        const sender = { send: (cmd: string, a?: Record<string, unknown>, t?: number) => c.send(cmd, a, t), online: () => c.state() === 'online', whenOnline: () => new Promise<void>(() => undefined) };
-        const up = createUploader({ sender, read: async (_f, a, b) => new Uint8Array(b - a), onChange: () => undefined });
-        up.add([{ name: 'a', size: 600_000 } as File, { name: 'b', size: 600_000 } as File]);
-        await vi.advanceTimersByTimeAsync(30_000);
-        expect(c.state()).not.toBe('online');
-        expect(up.list().map((u) => u.state)).toEqual(['waiting', 'waiting']);
-        up.stopAll(); c.disconnect();
-      });
-      it('a laptop that stays online but never answers file.begin fails the row after three tries', async () => {
-        vi.useFakeTimers();
-        const { createUploader } = await import('./transfer-engine');
-        let begins = 0;
-        const sender = { send: () => { begins++; return Promise.reject(new Error('The laptop took too long to respond.')); }, online: () => true, whenOnline: () => Promise.resolve() };
-        const up = createUploader({ sender, read: async (_f, x, y) => new Uint8Array(y - x), onChange: () => undefined });
-        up.add([{ name: 'a', size: 10 } as File]);
-        await vi.advanceTimersByTimeAsync(30_000);
-        expect(begins).toBe(3);
-        expect(up.list()[0]).toMatchObject({ state: 'failed', error: 'The laptop took too long to respond.' });
-      });
       it('a 30 s command holds a silent link until its own deadline, then it drops', () => {
         vi.useFakeTimers();
         const c = silent();

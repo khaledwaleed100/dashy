@@ -1,8 +1,9 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { ScrollFade } from './scroll-fade';
 import { fitWithin, timeAgo } from './cliputil';
 import type { ClipFull, ClipItem } from './protocol';
 import { SAVE_FILE, savedText } from './save-file';
+import { openOnLaptop, webLink } from './send-link';
 import { Session } from './session';
 
 const FULL_TIMEOUT_MS = 30_000; // a big full picture takes longer than a normal command over Wi-Fi
@@ -13,9 +14,10 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
   imports: [ScrollFade],
   template: `
     <section class="send glass">
-      <textarea #box dir="auto" rows="3" aria-label="Text to send to your laptop" placeholder="Type or paste text to send to your laptop"></textarea>
+      <textarea #box dir="auto" rows="3" aria-label="Text to send to your laptop" placeholder="Type or paste text to send to your laptop" (input)="typed.set(box.value)"></textarea>
       <div class="actions">
         <button class="btn" [disabled]="busy()" (click)="sendText(box)">Send text</button>
+        @if (link()) { <button class="btn open" [disabled]="busy()" (click)="openLink(box)">Open on laptop</button> }
         <button class="btn ghost" [disabled]="busy()" (click)="pasteFromPhone(box)">Paste from phone</button>
       </div>
       <input #file type="file" accept="image/*" hidden (change)="photo(file)" />
@@ -51,6 +53,7 @@ const MAX_SIDE = 2048; // phone photos are shrunk to this before sending
     textarea:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 15%, transparent); }
     .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
     .actions .btn { padding: 0 var(--s3); white-space: nowrap; }
+    .actions .open ~ .btn { grid-column: 1 / -1; }
     .hint, .empty { margin: 0; font-size: 14px; color: var(--dim); }
     .empty { margin-top: var(--s4); }
     h2 { margin: var(--s5) 0 0; font: 600 15px/1 Barlow, sans-serif; color: var(--dim); }
@@ -75,6 +78,8 @@ export class ClipboardTab {
   protected readonly savingId = signal<number | null>(null); // the card being saved, from the fetch to the last byte
   private readonly saveFile = inject(SAVE_FILE);
   private readonly now = signal(Date.now());
+  protected readonly typed = signal(''); // what is in the box
+  protected readonly link = computed(() => webLink(this.typed()));
 
   constructor() {
     const id = setInterval(() => this.now.set(Date.now()), 30_000);
@@ -85,7 +90,16 @@ export class ClipboardTab {
 
   protected async sendText(box: HTMLTextAreaElement): Promise<void> {
     if (!box.value.trim()) { this.tell('Type or paste something first.', true); return; }
-    if (await this.cmd('clip.send', { kind: 'text', text: box.value }, 'Sent. Ready to paste on your laptop.')) box.value = '';
+    if (await this.cmd('clip.send', { kind: 'text', text: box.value }, 'Sent. Ready to paste on your laptop.')) this.fill(box, '');
+  }
+
+  protected async openLink(box: HTMLTextAreaElement): Promise<void> {
+    if (await openOnLaptop(this.session, box.value)) this.fill(box, '');
+  }
+
+  private fill(box: HTMLTextAreaElement, text: string): void {
+    box.value = text;
+    this.typed.set(text);
   }
 
   protected async pasteFromPhone(box: HTMLTextAreaElement): Promise<void> {
@@ -96,7 +110,7 @@ export class ClipboardTab {
         const type = e.types.find((t) => t.startsWith('image/'));
         if (type) { await this.sendImage(await e.getType(type)); return; }
       }
-      box.value = await navigator.clipboard.readText();
+      this.fill(box, await navigator.clipboard.readText());
     } catch {
       this.tell("Couldn't read the phone's clipboard. Press and hold in the box and choose Paste.", true);
     }

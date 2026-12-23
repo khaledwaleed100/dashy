@@ -41,3 +41,5 @@
 
 @if (shell() && !onHome() && !onPad()) { <app-home-button /> }
 @if (go.leaving()) { <div class="shield"></div> }
+@if (paired()) { <app-offer-sheet /> }
+<app-share-sheet />

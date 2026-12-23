@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
-import type { ArtState, ClipItem, LyricsState, NowPlaying, Pairing, Stats, TrackState, YtAccount } from './protocol';
+import type { ArtState, ClipItem, LyricsState, NowPlaying, Pairing, SentItem, Stats, TrackState, YtAccount } from './protocol';
+import { webLink } from './send-link';
 
 export type ConnState = 'idle' | 'connecting' | 'online' | 'reconnecting';
 
@@ -19,6 +20,9 @@ export class Connection {
   readonly badCode = signal(false); // the laptop refused our code (1008 unauthorized) before ready; reconnecting stops
   readonly offlineSince = signal(Date.now()); // when the link was last lost, for the "can't reach your laptop" notice
   readonly features = signal<string[] | null>(null); // what the laptop program can do, from ready; [] for older agents, null until known
+  readonly sent = signal<SentItem[]>([]); // links and texts the laptop sent here, newest first
+  /** `offer` and `offerEnd` go to the phone's file service as the laptop wrote them. */
+  onFiles: ((message: string) => void) | null = null;
   private ws: WebSocket | null = null;
   private pairing: Pairing | null = null;
   private attempt = 0;
@@ -107,6 +111,7 @@ export class Connection {
     this.agentVersion.set(null);
     this.features.set(null);
     this.ytAccount.set(null);
+    this.sent.set([]); // another laptop's (or nobody's) from here on
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     if (this.watchdog) clearInterval(this.watchdog);
@@ -123,7 +128,7 @@ export class Connection {
     if (!p) return;
     const ws = this.socketFactory(p.url);
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token, can: ['xfer', 'link', 'sent'] }));
     ws.onmessage = (e) => {
       let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines']; name?: string; version?: string; features?: unknown; account?: YtAccount; timedOut?: boolean } & Partial<Stats>;
       this.lastMsg = Date.now();
@@ -155,6 +160,10 @@ export class Connection {
         this.clips.update((l) => l.filter((x) => x.id !== m.id));
       } else if (m?.type === 'ytAccount' && m.account && typeof m.account.signedIn === 'boolean') {
         this.ytAccount.set({ account: m.account, timedOut: !!m.timedOut });
+      } else if (m?.type === 'offer' || m?.type === 'offerEnd') {
+        this.onFiles?.(e.data as string);
+      } else if (m?.type === 'sent') {
+        this.addSent(m as { id?: unknown; kind?: unknown; url?: unknown });
       } else if (m?.type === 'stats') {
         this.stats.set(m as Stats);
         this.history.update((h) => [...h.slice(-59), m as Stats]);
@@ -165,6 +174,14 @@ export class Connection {
       else this.lost(ws);
     };
     ws.onerror = () => {}; // close always follows; retry is handled there
+  }
+
+  private addSent(m: { id?: unknown; kind?: unknown; url?: unknown }): void {
+    const id = m.id;
+    if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || this.sent().some((x) => x.id === id)) return;
+    const url = m.kind === 'link' ? webLink(m.url) : null;
+    const item: SentItem | null = url ? { id, kind: 'link', url } : m.kind === 'text' ? { id, kind: 'text' } : null;
+    if (item) this.sent.update((l) => [item, ...l].slice(0, 20));
   }
 
   // The laptop refused our code: it changed. Stop for good; Session turns this into "scan again".

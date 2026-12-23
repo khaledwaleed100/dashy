@@ -2,13 +2,15 @@ import { Component, effect, inject } from '@angular/core';
 import { ClipboardTab } from '../clipboard-tab';
 import { writeClipSeen } from '../home-util';
 import { PageHead } from '../page-head';
+import { SentCard } from '../sent-card';
 import { Session } from '../session';
 
 @Component({
   selector: 'app-clipboard-page',
-  imports: [PageHead, ClipboardTab],
+  imports: [PageHead, SentCard, ClipboardTab],
   template: `
     <app-page-head section="clipboard" />
+    <app-sent-card />
     <app-clipboard />`,
   styles: ':host { display: block; }',
 })

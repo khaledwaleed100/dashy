@@ -124,3 +124,18 @@ describe('ClipboardTab full pictures', () => {
     expect(t.say).toHaveBeenCalledWith("Couldn't save the picture.", true);
   });
 });
+
+describe('ClipboardTab links', () => {
+  it('a typed web link gets Open on laptop beside Send text; javascript: does not', () => {
+    const t = setup();
+    const el: HTMLElement = t.fixture.nativeElement;
+    const box = el.querySelector('textarea') as HTMLTextAreaElement;
+    const open = () => [...el.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Open on laptop');
+    for (const [value, shown] of [['https://example.com', true], ['javascript:alert(1)', false], ['see https://example.com', false]] as const) {
+      box.value = value;
+      box.dispatchEvent(new Event('input'));
+      t.fixture.detectChanges();
+      expect(open()).toBe(shown);
+    }
+  });
+});

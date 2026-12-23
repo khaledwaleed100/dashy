@@ -587,9 +587,6 @@ async function checkRoute(page, route, fail, shot = route) {
 
 // ---------- 10. Files and Screen end to end against the fake agent ----------
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-const tree = (dir, rel = '') => readdirSync(join(dir, rel), { withFileTypes: true })
-  .flatMap((e) => (e.isDirectory() ? [`${join(rel, e.name)}/`, ...tree(dir, join(rel, e.name))] : [join(rel, e.name)])).sort();
-const partFiles = () => readdirSync(FILES_DIR).filter((n) => n.endsWith('.part'));
 async function until(pred, ms = 8000) {
   const end = Date.now() + ms;
   for (;;) {
@@ -602,7 +599,7 @@ async function until(pred, ms = 8000) {
 // A phone whose WebSocket passes through the test, so it can see every frame and slow chosen ones down (the product is untouched).
 async function wiredPhone(browser, base, pairing, route) {
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: 'reduce', acceptDownloads: true });
-  const wire = { sent: [], chunkDelay: 0, peekDelay: 0, peeks: new Set(), maxPeeks: 0, apps: null, lists: new Set() }; // apps: a program list to answer with instead
+  const wire = { sent: [], peekDelay: 0, peeks: new Set(), maxPeeks: 0, apps: null, lists: new Set() }; // apps: a program list to answer with instead
   await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (ws) => {
     const server = ws.connectToServer();
     const later = (ms, fn) => (ms > 0 ? setTimeout(fn, ms) : fn());
@@ -611,7 +608,7 @@ async function wiredPhone(browser, base, pairing, route) {
       if (j.type === 'cmd') wire.sent.push(j);
       if (j.cmd === 'apps.list') wire.lists.add(j.id);
       if (j.cmd === 'screen.peek') { wire.peeks.add(j.id); wire.maxPeeks = Math.max(wire.maxPeeks, wire.peeks.size); }
-      later(j.cmd === 'file.chunk' ? wire.chunkDelay : 0, () => server.send(m));
+      server.send(m);
     });
     server.onMessage((m) => {
       const j = JSON.parse(String(m));
@@ -628,140 +625,125 @@ async function wiredPhone(browser, base, pairing, route) {
   return { context, page, wire };
 }
 
+// The new app's plugins, faked on the page: the transfers, the offer and the shared thing are whatever the test says.
+const FAKE_PLUGINS = () => {
+  let state = { transfers: [], offers: [], free: 41_000_000_000 }, change = null, shared = null, share = null;
+  const none = async () => {};
+  globalThis.__dashyPlugins = {
+    files: { setPairing: none, clearPairing: none, pushed: none, clear: none, cancel: none, answer: none, pick: async () => ({ files: [] }), send: async () => ({ id: 'x' }),
+      state: async () => state, addListener: async (_n, f) => { change = f; return { remove: none }; } },
+    extras: { scan: async () => ({ cancelled: true }), openLink: none, copy: none, sentSeen: none,
+      shared: async () => { const item = shared; shared = null; return { item }; }, addListener: async (_n, f) => { share = f; return { remove: none }; } },
+  };
+  window.__fake = { emit: (s) => { state = { ...state, ...s }; change?.(state); }, share: (item) => { shared = item; share?.(); } };
+};
+
+// The fake agent may not know the new commands yet, so the test answers them on the way.
+async function phoneWithPlugins(browser, base, pairing, route, { plugins = true, photo = false, theme = 'sand' } = {}) {
+  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: 'reduce', acceptDownloads: true });
+  let toPage = () => {};
+  await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (ws) => {
+    const server = ws.connectToServer();
+    toPage = (m) => ws.send(JSON.stringify(m));
+    ws.onMessage((m) => {
+      const j = JSON.parse(String(m));
+      const answer = { 'xfer.room': { drive: 'C:', folder: 'Downloads\\Dashy', free: 90_194_313_216 }, 'link.open': { host: 'example.com' }, 'sent.get': { text: 'The wifi password is on the fridge.' } }[j.cmd];
+      if (answer) ws.send(JSON.stringify({ type: 'result', id: j.id, ok: true, data: answer }));
+      else server.send(m);
+    });
+    server.onMessage((m) => {
+      const j = JSON.parse(String(m));
+      ws.send(j.type === 'ready' ? JSON.stringify({ ...j, features: [...(j.features ?? []), 'xfer', 'link'] }) : m);
+    });
+  });
+  await initPhone(context, pairing);
+  if (plugins) await context.addInitScript(FAKE_PLUGINS);
+  await context.addInitScript((t) => localStorage.setItem('theme-v2', t), theme);
+  const page = await context.newPage();
+  if (photo) {
+    await page.goto(base);
+    await page.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 1600; c.height = 1000;
+      const g = c.getContext('2d');
+      g.fillStyle = '#eef6ff'; g.fillRect(0, 0, 1600, 500); g.fillStyle = '#1c3320'; g.fillRect(0, 500, 1600, 500);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+      const db = await new Promise((r) => { const o = indexedDB.open('dashy', 1); o.onupgradeneeded = () => o.result.createObjectStore('bg'); o.onsuccess = () => r(o.result); });
+      await new Promise((r) => { const t = db.transaction('bg', 'readwrite'); t.objectStore('bg').put(blob, 'photo'); t.oncomplete = r; });
+      db.close();
+      localStorage.setItem('bg-v1', JSON.stringify({ v: 2, photo: true, blur: 12, darken: 40, photoAccents: true }));
+    });
+    await page.reload();
+  }
+  await page.goto(`${base}#/${route}`);
+  await page.locator(ONLINE).waitFor({ timeout: 15000 });
+  await settle(page, 800);
+  return { context, page, toPage: (m) => toPage(m) };
+}
+
+const TRANSFERS = [
+  { id: 'a', dir: 'up', state: 'asking', files: [{ name: 'Holiday photos from the long weekend in the mountains.zip', size: 3e9 }], count: 1, total: 3e9, done: 0, rate: null, left: null },
+  { id: 'b', dir: 'up', state: 'running', files: [{ name: 'video.mp4', size: 8e8 }, { name: 'notes.txt', size: 10 }], count: 12, total: 9e8, done: 3.8e8, rate: 18e6, left: 120 },
+  { id: 'c', dir: 'down', state: 'failed', files: [{ name: 'Report.pdf', size: 2e6 }], count: 1, total: 2e6, done: 1e6, rate: null, left: null, error: 'The connection was gone for too long.' },
+];
+
 async function checkFiles(browser, base, pairing, fail) {
   const route = 'files';
-  const { context, page, wire } = await wiredPhone(browser, base, pairing, route);
-  wire.error = (m) => fail(route, 'files-e2e', m);
+  for (const look of [{ theme: 'sand' }, { theme: 'mint' }, { theme: 'violet' }, { theme: 'ice' }, { theme: 'sand', photo: true }]) {
+    const name = look.photo ? 'photo' : look.theme;
+    const { context, page, toPage } = await phoneWithPlugins(browser, base, pairing, route, look);
+    page.on('pageerror', (e) => fail(route, name, `page error: ${e.message}`));
+    const shot = (s) => page.screenshot({ path: join(SHOTS, `${s}-${name}.png`) });
+    const sheetOk = async (s) => {
+      await page.locator('app-sheet .sheet').waitFor({ timeout: 5000 });
+      await settle(page, 300);
+      await shot(s);
+      const bad = await page.evaluate(() => [...document.querySelectorAll('app-sheet button')].filter(window.__visible)
+        .map((el) => el.getBoundingClientRect()).filter((r) => r.height < 47.5 || r.bottom > innerHeight - 40).length);
+      if (bad) fail(route, `${s}-${name}`, `${bad} sheet button(s) too small or under the bottom inset`);
+      await page.locator('app-sheet .backdrop').click({ position: { x: 10, y: 10 } });
+      await page.locator('app-sheet .sheet').waitFor({ state: 'detached', timeout: 3000 });
+    };
+    try {
+      await page.evaluate((t) => window.__fake.emit({ transfers: t }), TRANSFERS);
+      await page.getByText('42% · 17.2 MB/s · 2 min left').waitFor({ timeout: 5000 });
+      await settle(page, 300);
+      await shot('files-transfers');
+      await checkRoute(page, route, fail, `files-rows-${name}`);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.evaluate(() => window.__fake.emit({ offers: [{ offerId: 'o', count: 11, total: 4.2e9, files: Array.from({ length: 8 }, (_, i) => ({ name: `IMG_2026_holiday_${i}.jpg`, size: 4e6 })), secondsLeft: 118, enough: true }] }));
+      await sheetOk('files-offer');
+      await page.evaluate(() => window.__fake.share({ kind: 'link', url: 'https://example.com/a/very/long/address/that/goes/on/and/on?with=a&query=too&and=more' }));
+      await sheetOk('files-share');
+      await page.goto(`${base}#/clipboard`);
+      toPage({ type: 'sent', id: 'a'.repeat(24), kind: 'link', url: 'https://example.com/shopping' });
+      toPage({ type: 'sent', id: 'b'.repeat(24), kind: 'text' });
+      await page.getByText('on the fridge').waitFor({ timeout: 5000 });
+      await page.getByRole('textbox').fill('https://example.com');
+      await page.getByRole('button', { name: 'Open on laptop' }).waitFor({ timeout: 3000 });
+      await settle(page, 2000);
+      await checkRoute(page, 'clipboard', fail, `clipboard-sent-${name}`);
+    } catch (e) {
+      fail(route, name, `error: ${e.message}`);
+    } finally { await context.close(); }
+  }
+  await checkToPhone(browser, base, pairing, fail);
+}
+
+// laptop -> phone: files dropped into "To phone" appear; get, then a second tap on Save hands over identical bytes
+async function checkToPhone(browser, base, pairing, fail) {
+  const route = 'files';
+  const { context, page } = await phoneWithPlugins(browser, base, pairing, route, { plugins: false });
   try {
-    const choose = async (files) => {
-      const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator('.pick input').click()]);
-      await chooser.setFiles(files.map(([name, buffer]) => ({ name, mimeType: 'application/octet-stream', buffer })));
-    };
-    const row = (name) => page.locator('.row').filter({ has: page.locator('.nm', { hasText: name }) });
-    const status = (name) => row(name).last().locator('.st').innerText();
-    const expectStatus = async (check, name, text, ms) => {
-      if (!(await until(async () => (await row(name).count()) > 0 && (await status(name)) === text, ms))) {
-        fail(route, check, `the row for "${name}" says "${(await row(name).count()) ? await status(name) : '(no row)'}", expected "${text}"`);
-      }
-    };
-    const expectFile = (check, name, bytes) => {
-      const p = join(FILES_DIR, name);
-      if (!existsSync(p)) fail(route, check, `${name} is not in the Dashy folder (${readdirSync(FILES_DIR).join(', ')})`);
-      else if (sha(readFileSync(p)) !== sha(bytes)) fail(route, check, `${name} differs from the file that was chosen`);
-    };
-    const noParts = (check) => { const p = partFiles(); if (p.length) fail(route, check, `.part files left: ${p.join(', ')}`); };
-
-    // (a) a chosen file lands byte-identical
-    const first = randomBytes(700 * 1024 + 123);
-    await choose([['photo.bin', first]]);
-    await expectStatus('send', 'photo.bin', 'Saved as photo.bin');
-    expectFile('send', 'photo.bin', first);
-    noParts('send');
-
-    // (b) the same name again gets " (2)", and the first copy is untouched
-    const second = randomBytes(300 * 1024 + 7);
-    await choose([['photo.bin', second]]);
-    await expectStatus('send-twice', 'photo.bin', 'Saved as photo (2).bin');
-    expectFile('send-twice', 'photo (2).bin', second);
-    expectFile('send-twice', 'photo.bin', first);
-    noParts('send-twice');
-
-    // (d) hostile names stay inside the folder: compare the whole temp tree before and after
-    for (const [hostile, saved] of [['..\\..\\evil.txt', 'evil.txt'], ['../../worse.txt', 'worse.txt']]) {
-      const before = tree(FILES_ROOT), body = randomBytes(2048);
-      await choose([[hostile, body]]);
-      await expectStatus('hostile-name', saved, `Saved as ${saved}`);
-      const asked = wire.sent.filter((m) => m.cmd === 'file.begin').at(-1)?.args.name;
-      if (asked !== hostile) fail(route, 'hostile-name', `the phone sent the name ${JSON.stringify(asked)}, not ${JSON.stringify(hostile)}, so this check proves nothing`);
-      const added = tree(FILES_ROOT).filter((p) => !before.includes(p));
-      if (added.join('|') !== join('a', 'b', 'Dashy', saved)) fail(route, 'hostile-name', `sending ${JSON.stringify(hostile)} created ${JSON.stringify(added)}`);
-      for (const outside of [join(tmpdir(), saved), join(FILES_ROOT, saved), join(FILES_ROOT, 'a', saved)]) if (existsSync(outside)) fail(route, 'hostile-name', `${outside} exists`);
-      expectFile('hostile-name', saved, body);
-    }
-
-    // an empty file is refused on its row
-    await choose([['empty.txt', Buffer.alloc(0)]]);
-    await expectStatus('empty-file', 'empty.txt', 'That file is empty.');
-
-    // (e) cancel in the middle: slow each chunk down so there is a middle to cancel in
-    const big = randomBytes(20 * 1024 * 1024);
-    wire.chunkDelay = 250;
-    await choose([['big-video.bin', big]]);
-    const midway = await until(() => partFiles().some((n) => statSync(join(FILES_DIR, n)).size >= 512 * 1024), 15000);
-    if (!midway) fail(route, 'cancel', 'the big file never got part of the way');
-    else {
-      const got = statSync(join(FILES_DIR, partFiles()[0])).size;
-      if (got >= big.length) fail(route, 'cancel', 'the big file had already arrived before Cancel');
-      await page.getByRole('button', { name: 'Cancel sending big-video.bin' }).click();
-      await expectStatus('cancel', 'big-video.bin', 'Cancelled');
-      await until(() => partFiles().length === 0, 3000);
-      await sleep(600); // a late chunk must not bring it back
-      noParts('cancel');
-      if (existsSync(join(FILES_DIR, 'big-video.bin'))) fail(route, 'cancel', 'a cancelled file was saved');
-      if (!wire.sent.some((m) => m.cmd === 'file.cancel')) fail(route, 'cancel', 'the phone never sent file.cancel');
-    }
-    wire.chunkDelay = 0;
-
-    // (c) laptop -> phone: files dropped into "To phone" appear; get, then a second tap on Save hands over identical bytes
     const fromLaptop = randomBytes(600 * 1024 + 11);
-    const longName = 'Quarterly_report_with_a_really_long_name_that_never_breaks_on_its_own_2026_final_FINAL_v3.pdf';
     writeFileSync(join(OUT_DIR, 'from-laptop.bin'), fromLaptop);
-    writeFileSync(join(OUT_DIR, longName), fromLaptop);
-    writeFileSync(join(OUT_DIR, 'notes.txt'), 'hello from the laptop\n');
-    const getRow = (name) => page.locator('section[aria-labelledby="get-h"] .row').filter({ has: page.locator('.nm', { hasText: name }) });
-    await getRow('from-laptop.bin').waitFor({ timeout: 9000 }).catch(() => fail(route, 'list', 'a file dropped into To phone never appeared'));
-    let downloads = 0;
-    page.on('download', () => { downloads++; });
-    await getRow('from-laptop.bin').getByRole('button', { name: 'Save from-laptop.bin' }).click();
-    await getRow('from-laptop.bin').getByText('Ready to save').waitFor({ timeout: 8000 }).catch(() => fail(route, 'save', 'the download never became ready'));
-    await sleep(500);
-    if (downloads) fail(route, 'save', 'the file was handed over before the second tap on Save');
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), getRow('from-laptop.bin').getByRole('button', { name: 'Save from-laptop.bin' }).click()]);
-    if (download.suggestedFilename() !== 'from-laptop.bin') fail(route, 'save', `saved as ${download.suggestedFilename()}`);
+    const getRow = page.locator('section[aria-labelledby="get-h"] .row').filter({ has: page.locator('.nm', { hasText: 'from-laptop.bin' }) });
+    await getRow.waitFor({ timeout: 9000 });
+    await getRow.getByRole('button', { name: 'Save from-laptop.bin' }).click();
+    await getRow.getByText('Ready to save').waitFor({ timeout: 8000 });
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), getRow.getByRole('button', { name: 'Save from-laptop.bin' }).click()]);
     if (sha(readFileSync(await download.path())) !== sha(fromLaptop)) fail(route, 'save', 'the saved bytes differ from the laptop file');
-    await getRow('from-laptop.bin').getByText('Saved', { exact: true }).waitFor({ timeout: 3000 }).catch(() => fail(route, 'save', 'the row never said Saved'));
-    await sleep(5500); // one more list poll
-    const left = await getRow('from-laptop.bin').getByRole('button').count();
-    if (left) fail(route, 'save', `a saved row still has ${left} button(s)`);
-
-    // the same through the share sheet, when the phone offers one
-    await page.evaluate(() => {
-      navigator.canShare = () => true;
-      navigator.share = async ({ files }) => { window.__shared = { name: files[0].name, bytes: [...new Uint8Array(await files[0].arrayBuffer())] }; };
-    });
-    await getRow(longName).getByRole('button', { name: `Save ${longName}` }).click();
-    await getRow(longName).getByText('Ready to save').waitFor({ timeout: 8000 }).catch(() => fail(route, 'share', 'the download never became ready'));
-    if (await page.evaluate(() => !!window.__shared)) fail(route, 'share', 'shared before the second tap');
-    // screenshot and layout checks with rows in several states, one of them still sending
-    wire.chunkDelay = 2000;
-    await choose([['holiday_photos_from_the_long_weekend_in_the_mountains_all_of_them_zipped_together.zip', randomBytes(3 * 1024 * 1024)]]);
-    await sleep(2500);
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await checkRoute(page, route, fail, 'files-rows');
-    // thumbing up over the middle of the screen (where the rows are) must bring the last row clear of the house
-    await page.evaluate(() => { window.scrollTo(0, 0); for (const el of document.querySelectorAll('main .scroll-area')) el.scrollTop = 0; });
-    const cdp = await context.newCDPSession(page);
-    for (let i = 0; i < 8; i++) {
-      await dragTouch(cdp, { x: 180, y: 520 }, { x: 180, y: 200 }, 8, 16);
-      await touch(cdp, 'touchEnd', []);
-      await sleep(350);
-    }
-    const last = await page.evaluate(() => ({ bottom: [...document.querySelectorAll('app-files-page section .row')].at(-1).getBoundingClientRect().bottom, house: document.querySelector('app-home-button button').getBoundingClientRect().top }));
-    if (last.bottom > last.house - 8) fail(route, 'swipe-to-end', `after swiping up over the list the last row ends at ${last.bottom.toFixed(1)}, under the house (top ${last.house.toFixed(1)})`);
-    await page.evaluate(() => { window.scrollTo(0, 0); });
-    await page.screenshot({ path: join(SHOTS, 'files-rows-full.png'), fullPage: true });
-    await page.locator('section[aria-labelledby="get-h"]').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: join(SHOTS, 'files-rows-laptop.png') });
-    await getRow(longName).getByRole('button', { name: `Save ${longName}` }).click();
-    await page.waitForFunction(() => !!window.__shared, undefined, { timeout: 5000 }).catch(() => fail(route, 'share', 'the share sheet never got the file'));
-    const shared = await page.evaluate(() => window.__shared ?? null);
-    if (shared && (shared.name !== longName || sha(Buffer.from(shared.bytes)) !== sha(fromLaptop))) fail(route, 'share', `shared ${shared.name} with different bytes`);
-    await page.getByRole('button', { name: /^Cancel sending holiday/ }).click();
-    wire.chunkDelay = 0;
-    await until(() => partFiles().length === 0, 4000);
-    noParts('end');
   } catch (e) {
-    fail(route, 'files-e2e', `error: ${e.message}`);
+    fail(route, 'to-phone', `error: ${e.message}`);
   } finally { await context.close(); }
 }
 

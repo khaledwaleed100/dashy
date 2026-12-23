@@ -7,16 +7,18 @@ import { filter, map } from 'rxjs';
 import { Backdrop, Backgrounds } from './backdrop';
 import { installBackButton } from './back';
 import { GoHome, HomeButton } from './home-button';
+import { OfferSheet } from './offer-sheet';
 import { HomePage } from './pages/home.page';
 import { PhoneKeyboard } from './phone-keyboard';
 import { installRipple } from './ripple';
 import { PAIR_MESSAGES } from './pair-probe';
 import { Session } from './session';
+import { ShareSheet } from './share-sheet';
 import { Sheets } from './sheet';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, NgTemplateOutlet, HomeButton, HomePage, Backdrop],
+  imports: [RouterOutlet, NgTemplateOutlet, HomeButton, HomePage, Backdrop, OfferSheet, ShareSheet],
   styleUrl: './app.scss',
   templateUrl: './app.html',
 })
@@ -50,6 +52,13 @@ export class App {
     const keyboard = inject(PhoneKeyboard); // from the start: it learns the height of the screen without a keyboard
     if (Capacitor.isNativePlatform()) installBackButton(this.router, inject(Sheets), keyboard, this.go);
     effect(() => { this.path(); window.scrollTo(0, 0); }); // every page opens at its top
+    let newest = '';
+    effect(() => {
+      const item = this.conn.sent?.()[0];
+      if (!item || item.id === newest) return;
+      newest = item.id;
+      untracked(() => { if (this.path() !== '/clipboard') this.session.say(`${this.session.laptopName()} sent ${item.kind === 'link' ? 'a link' : 'some text'}. Open Clipboard to see it.`); });
+    });
   }
 
   // Keep the saved pairing: it is only replaced once a new code has actually been verified.

@@ -1,5 +1,6 @@
 import { Injectable, InjectionToken, effect, inject, signal, untracked } from '@angular/core';
 import { Connection } from './connection';
+import { FILES_PLUGIN, type FilesPlugin } from './native/files';
 import { PAIR_MESSAGES } from './pair-probe';
 import { parsePairing } from './pairing';
 import type { Pairing } from './protocol';
@@ -17,6 +18,8 @@ export type Notice = { text: string; bad: boolean };
 export class Session {
   readonly conn = inject(CONNECTION);
   private readonly watch = inject(Watch);
+  private readonly files = inject(FILES_PLUGIN);
+  private filing: Promise<unknown> = Promise.resolve();
   private readonly _paired = signal(false);
   readonly paired = this._paired.asReadonly();
   /** Who we are paired with (the laptop's secret code), '' when unpaired. Changes when the user pairs with a different laptop. */
@@ -30,6 +33,7 @@ export class Session {
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
+    this.conn.onFiles = (message) => this.tellFiles((f) => f.pushed({ message }));
     const saved = parsePairing(localStorage.getItem(KEY) ?? '');
     if (saved) this.start(saved);
     effect(() => {
@@ -66,6 +70,8 @@ export class Session {
   }
 
   pairWith(p: Pairing, name: string | null = null): void {
+    // another laptop: nothing queued or running may reach it
+    if (this.pairingId() && this.pairingId() !== p.token) this.tellFiles((f) => f.clearPairing());
     localStorage.setItem(KEY, JSON.stringify(p));
     this.setName(name);
     this.start(p);
@@ -79,6 +85,7 @@ export class Session {
     this.setName(null);
     this._paired.set(false);
     this.pairingId.set('');
+    this.tellFiles((f) => f.clearPairing());
     // the alert service must not outlive the pairing
     void this.watch.disable(refused).then(() => this.sayAlertProblem());
   }
@@ -96,6 +103,13 @@ export class Session {
     this.error.set('');
     this._paired.set(true);
     this.pairingId.set(p.token);
+    this.tellFiles((f) => f.setPairing({ url: p.url, token: p.token, name: this._laptopName() }));
     this.conn.connect(p);
+  }
+
+  // one call at a time, in the order asked; the file service never stops the rest of the app
+  private tellFiles(call: (f: FilesPlugin) => Promise<void>): void {
+    const f = this.files;
+    if (f) this.filing = this.filing.then(() => call(f)).catch(() => undefined);
   }
 }

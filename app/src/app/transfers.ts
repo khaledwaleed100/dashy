@@ -1,89 +1,122 @@
-import { Injectable, OnDestroy, effect, inject, signal, untracked } from '@angular/core';
-import { SAVE_FILE, savedText } from './save-file';
-import { CONNECTION, Session } from './session';
-import { MSG, createDownloader, createUploader, type Download, type Sender, type Upload } from './transfer-engine';
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { FILES_PLUGIN, type FilesState, type PhoneOffer, type PhoneTransfer, type Picked } from './native/files';
+import { Session } from './session';
+import { WATCH_PLUGIN, onResume } from './watch';
 
-const readSlice = async (f: File | Blob, start: number, end: number): Promise<Uint8Array> => new Uint8Array(await f.slice(start, end).arrayBuffer());
+/** What the laptop keeps free beyond the files themselves. */
+export const SPARE = 268_435_456;
+export const NO_ROOM = "Your laptop doesn't have enough free space for that.";
+export const OLD_LAPTOP = 'Update Dashy on your laptop to send files.';
+const ASKED = 'files-notify-asked';
 
-/** Owns the transfer queue for the whole app, so sends carry on while the user moves between pages. */
+export type Room = { drive: string; folder: string; free: number };
+
+export async function laptopRoom(session: Session): Promise<Room | null> {
+  try {
+    const r = (await session.conn.send('xfer.room')) as Partial<Room> | null;
+    return r && typeof r.drive === 'string' && typeof r.folder === 'string' && typeof r.free === 'number' ? (r as Room) : null;
+  } catch { return null; } // the laptop checks again itself when the offer arrives
+}
+
+/** The phone's file service as the pages see it: it moves the bytes, this only shows its state and passes on taps. */
 @Injectable({ providedIn: 'root' })
-export class Transfers implements OnDestroy {
-  private readonly conn = inject(CONNECTION);
+export class Transfers {
+  private readonly plugin = inject(FILES_PLUGIN);
+  private readonly watch = inject(WATCH_PLUGIN);
   private readonly session = inject(Session);
-  readonly uploads = signal<Upload[]>([]);
-  readonly downloads = signal<Download[]>([]);
-  private waiters: (() => void)[] = [];
-  private told = new Set<string>();
-  private lastPairing = '';
-
-  private readonly sender: Sender = {
-    send: (cmd, args, timeoutMs) => this.conn.send(cmd, args, timeoutMs),
-    online: () => this.conn.state() === 'online',
-    whenOnline: () => (this.conn.state() === 'online' ? Promise.resolve() : new Promise<void>((r) => this.waiters.push(r))),
-  };
-  private readonly up = createUploader({
-    sender: this.sender,
-    read: readSlice,
-    onChange: (u) => { this.uploads.set(u); this.tellFailures(u.filter((x) => x.state === 'failed').map((x) => `u${x.id}`), u.filter((x) => x.state === 'failed').map((x) => `${x.name}: ${x.error ?? ''}`)); },
-  });
-  private readonly down = createDownloader({
-    sender: this.sender,
-    save: inject(SAVE_FILE),
-    onChange: (d) => { this.downloads.set(d); this.tellFailures(d.filter((x) => x.state === 'failed').map((x) => `d${x.name}`), d.filter((x) => x.state === 'failed').map((x) => `${x.name}: ${x.error ?? ''}`)); },
-  });
+  readonly supported = this.plugin !== null;
+  readonly list = signal<PhoneTransfer[]>([]);
+  readonly offers = signal<PhoneOffer[]>([]);
+  readonly free = signal(0);
+  /** When each offer runs out, by this phone's clock. */
+  readonly until = new Map<string, number>();
+  readonly answered = signal<ReadonlySet<string>>(new Set());
+  private readonly hidden = signal<ReadonlySet<string>>(new Set());
+  /** The offer to ask about now; `waiting` also has the ones put aside. */
+  readonly asking = computed(() => this.offers().find((o) => !this.hidden().has(o.offerId)) ?? null);
+  readonly waiting = computed(() => this.offers().filter((o) => this.hidden().has(o.offerId)));
+  private sending = false;
+  private changes = 0;
 
   constructor() {
+    const p = this.plugin;
+    if (!p) return;
+    const off = inject(DestroyRef);
+    const handle = p.addListener('change', (s) => this.take(s));
+    const stop = onResume(() => void this.refresh());
+    off.onDestroy(() => { stop(); void handle.then((h) => h.remove()); });
+    let pairing: string | null = null;
     effect(() => {
-      if (this.conn.state() === 'online') untracked(() => { this.wake(); this.up.flushOrphans(); });
-    });
-    effect(() => {
-      // pairing with a different laptop: whatever was queued must never go to the new one
       const id = this.session.pairingId();
       untracked(() => {
-        const prev = this.lastPairing;
-        this.lastPairing = id;
-        if (prev && id && id !== prev) {
-          const active = this.uploads().length > 0 || this.downloads().length > 0;
-          this.stopAll();
-          if (active) this.session.say(MSG.stopped, true);
-        }
+        if (pairing !== null && pairing !== id) { this.take({ transfers: [], offers: [], free: this.free() }); this.hidden.set(new Set()); }
+        pairing = id;
+        void this.refresh();
       });
     });
-    effect(() => {
-      // unpaired, or the laptop refused our code: nothing can continue
-      if (!this.session.paired() || this.conn.badCode()) untracked(() => this.stopAll());
-    });
   }
 
-  // One toast per failed row, said once.
-  private tellFailures(keys: string[], texts: string[]): void {
-    keys.forEach((k, i) => { if (!this.told.has(k)) { this.told.add(k); this.session.say(texts[i], true); } });
-  }
-  private wake(): void { const w = this.waiters; this.waiters = []; w.forEach((r) => r()); }
-
-  add(files: File[]): void { this.up.add(files); }
-  cancel(id: number): void { this.up.cancel(id); }
-  retry(id: number): void {
-    this.told.delete(`u${id}`);
-    this.up.retry(id);
-    if (this.up.list().find((u) => u.id === id)?.state === 'failed') this.told.add(`u${id}`); // refused again (empty / too large): no second toast
-  }
-  clearFinished(): void { this.up.clearFinished(); this.down.clearFinished(); }
-  download(name: string, size: number): void { this.told.delete(`d${name}`); this.down.start(name, size); }
-  cancelDownload(name: string): void { this.down.cancel(name); }
-  /** Tapped Save on a finished download: a fresh gesture for the share sheet. */
-  async saveDownload(name: string): Promise<void> {
-    this.told.delete(`d${name}`);
-    const where = await this.down.save(name);
-    if (where) this.session.say(savedText(where), false);
+  private take(s: FilesState): void {
+    this.changes++;
+    this.until.clear();
+    for (const o of s.offers) this.until.set(o.offerId, Date.now() + o.secondsLeft * 1000);
+    this.list.set(s.transfers);
+    this.offers.set(s.offers);
+    this.free.set(s.free);
   }
 
-  stopAll(): void {
-    this.up.stopAll();
-    this.down.stopAll();
-    this.told.clear();
-    this.wake(); // waiters see the cancel and unwind
+  async refresh(): Promise<void> {
+    const before = this.changes;
+    try {
+      const s = await this.plugin?.state();
+      if (s && before === this.changes) this.take(s); // a change that arrived meanwhile is newer
+    } catch { /* the next change brings it */ }
   }
 
-  ngOnDestroy(): void { this.stopAll(); }
+  hide(offerId: string): void { this.hidden.update((h) => new Set(h).add(offerId)); }
+  show(offerId: string): void { this.hidden.update((h) => new Set([...h].filter((x) => x !== offerId))); }
+
+  /** Sends what was picked, scanned or shared. False: nothing was sent (and the reason was said). */
+  async send(files: Picked[]): Promise<boolean> {
+    const p = this.plugin;
+    if (!p || !files.length || this.sending) return false;
+    this.sending = true;
+    try {
+      const room = await laptopRoom(this.session);
+      if (room && files.reduce((a, f) => a + f.size, 0) + SPARE > room.free) { this.session.say(NO_ROOM, true); return false; }
+      await this.askOnce();
+      await p.send({ refs: files.map((f) => f.ref) });
+      return true;
+    } catch (e) {
+      this.session.say((e as Error).message, true);
+      return false;
+    } finally { this.sending = false; }
+  }
+
+  async answer(offerId: string, accept: boolean): Promise<void> {
+    const p = this.plugin;
+    if (!p || this.answered().has(offerId)) return; // a second tap
+    this.answered.update((a) => new Set(a).add(offerId));
+    try {
+      if (accept) await this.askOnce();
+      await p.answer({ offerId, accept });
+    } catch (e) {
+      this.answered.update((a) => new Set([...a].filter((x) => x !== offerId)));
+      this.session.say((e as Error).message, true);
+    }
+  }
+
+  cancel(id: string): void { this.act(this.plugin?.cancel({ id })); }
+  clear(): void { this.act(this.plugin?.clear()); }
+
+  private act(call: Promise<void> | undefined): void {
+    void call?.then(() => this.refresh(), (e) => this.session.say((e as Error).message, true));
+  }
+
+  // Once, for the progress notification. A no changes nothing else.
+  private async askOnce(): Promise<void> {
+    if (!this.watch || localStorage.getItem(ASKED)) return;
+    localStorage.setItem(ASKED, '1');
+    try { await this.watch.askNotifications(); } catch { /* sending goes on */ }
+  }
 }

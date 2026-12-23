@@ -8,11 +8,12 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /** What another app shared to Dashy, checked, until the page takes it. Anything may arrive here. */
-final class ShareInbox {
+public final class ShareInbox {
 
     private static final int FROM_RECENTS = 0x00100000; // Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY
     private static final int MAX_FILES = 100, MAX_TEXT = 100_000;
     private static final String CANT = "That file can't be sent.";
+    public static final String PROGRAM = "dev.laptopdashboard.app.PROGRAM"; // a "worth a look" notification opened the app
 
     interface Files {
         /** The file as a Picked; IOException with a sentence to show. */
@@ -28,7 +29,7 @@ final class ShareInbox {
     }
 
     static boolean isShare(String action) {
-        return "android.intent.action.SEND".equals(action) || "android.intent.action.SEND_MULTIPLE".equals(action) || SentNotes.TAPPED.equals(action);
+        return "android.intent.action.SEND".equals(action) || "android.intent.action.SEND_MULTIPLE".equals(action) || SentNotes.TAPPED.equals(action) || PROGRAM.equals(action);
     }
 
     /** false for what isn't a new share. Otherwise there is something to hand over: an item or an error. */
@@ -37,13 +38,19 @@ final class ShareInbox {
         item = null;
         error = null;
         try {
-            item = SentNotes.TAPPED.equals(action) ? new JSONObject().put("kind", "sent") : uris.isEmpty() ? text(text) : files(uris, files);
+            item = PROGRAM.equals(action) ? program(text) : SentNotes.TAPPED.equals(action) ? new JSONObject().put("kind", "sent") : uris.isEmpty() ? text(text) : files(uris, files);
         } catch (IOException e) {
             error = e.getMessage();
         } catch (JSONException e) {
             error = CANT;
         }
         return true;
+    }
+
+    /** Only ever used to ask the laptop about a program by name; anyone may send it. */
+    private static JSONObject program(CharSequence name) throws IOException, JSONException {
+        if (name == null || name.length() == 0 || name.length() > 200) throw new IOException("That program couldn't be opened.");
+        return new JSONObject().put("kind", "program").put("name", name.toString());
     }
 
     private JSONObject files(List<String> uris, Files files) throws IOException, JSONException {

@@ -104,6 +104,7 @@ export function fakeTaskSource(): TaskSource & { killed: number[]; focused: numb
     { pid: 900, ppid: 500, name: 'notepad', cpu: 0, memBytes: 12_000_000 },
     { pid: 910, ppid: 500, name: 'Discord', cpu: 2.5, memBytes: 310_000_000 },
     { pid: 920, ppid: 1, name: 'svchost', cpu: 0.3, memBytes: 25_000_000 },
+    { pid: 930, ppid: 1, name: 'updater', cpu: 45, memBytes: 398_000_000 },
   ];
   let tick = 0;
   const killed: number[] = [], focused: number[][] = [];

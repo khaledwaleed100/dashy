@@ -18,7 +18,8 @@ final class Protocol {
     static final int MAX_TITLE = 80, MAX_TEXT = 240;
     private static final int MAX_MESSAGE = 8192; // real ones are far below 1 KB
     private static final double MAX_ID = 9007199254740991d; // the largest whole number JavaScript can count to
-    private static final List<String> KINDS = Arrays.asList("hot", "low", "charged", "sleep", "shutdown", "test");
+    private static final List<String> KINDS = Arrays.asList("hot", "low", "charged", "sleep", "shutdown", "test", "hidden");
+    static final int MAX_PROGRAM = 200;
 
     private static final Pattern ID = Pattern.compile("[0-9a-f]{24}");
     private static final int RING_AT_MOST = 60; // seconds
@@ -76,7 +77,14 @@ final class Protocol {
         final long id, at;
         final String kind, title, text; // text may be ""
 
+        final String program; // "hidden" alerts: which program a tap opens; else null
+
         Alert(long id, long at, String kind, String title, String text) {
+            this(id, at, kind, title, text, null);
+        }
+
+        Alert(long id, long at, String kind, String title, String text, String program) {
+            this.program = program;
             this.id = id;
             this.at = at;
             this.kind = kind;
@@ -194,7 +202,8 @@ final class Protocol {
         String title = clean(o.opt("title"), MAX_TITLE);
         if (id == null || title.isEmpty()) return null;
         Object kind = o.opt("kind");
-        return new Alert(id, at == null ? 0 : at, KINDS.contains(kind) ? (String) kind : "other", title, clean(o.opt("text"), MAX_TEXT));
+        String program = "hidden".equals(kind) ? clean(o.opt("name"), MAX_PROGRAM) : "";
+        return new Alert(id, at == null ? 0 : at, KINDS.contains(kind) ? (String) kind : "other", title, clean(o.opt("text"), MAX_TEXT), program.isEmpty() ? null : program);
     }
 
     private static boolean lists(Object array, String what) {

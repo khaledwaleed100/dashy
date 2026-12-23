@@ -33,7 +33,9 @@ export type YtAccount = { signedIn: boolean; avatar: string | null; name: string
 export type YtBrowser = { id: string; name: string; current: boolean };
 
 /** One entry of `tasks.list`: every process of a program, grouped (cpu in %, mem in bytes). */
-export type TaskGroup = { name: string; count: number; cpu: number; mem: number; canEnd: boolean };
+export type TaskGroup = { name: string; count: number; cpu: number; mem: number; canEnd: boolean; window?: boolean; windows?: boolean; odd?: boolean }; // the last three: laptops with the 'hidden' feature
+export type ProgramUse = { cpu: number; mem: number; gpu: number | null };
+export type ProgramInfo = { name: string; running: boolean; window: boolean; windows: boolean; odd: boolean; ignored: boolean; folder: string | null; publisher: string | null; signature: 'valid' | 'invalid' | 'unsigned' | 'unknown'; startup: boolean | null; cpu: number | null; mem: number | null; gpu: number | null; normal: ProgramUse | null };
 
 /** One entry of `apps.list`: a program the laptop can open. */
 export type AppEntry = { id: string; name: string };
@@ -52,7 +54,7 @@ export type LhmState = 'ok' | 'off' | 'locked' | 'no-temp';
 /** Reply of `startup.get` / `startup.set`. other: a Dashy in another folder is the one that starts with Windows. */
 export type StartupInfo = { supported: boolean; on: boolean; other?: boolean };
 /** The laptop's alert choices, shared by every paired phone. */
-export type AlertSettings = { hot: { on: boolean; limit: number }; low: { on: boolean; limit: number }; charged: { on: boolean; limit: number }; power: { on: boolean } };
+export type AlertSettings = { hot: { on: boolean; limit: number }; low: { on: boolean; limit: number }; charged: { on: boolean; limit: number }; power: { on: boolean }; hidden?: { on: boolean } };
 
 /** Something the laptop sent to this phone (`sent`). A text is fetched with `sent.get`. */
 export type SentItem = { id: string; kind: 'text' } | { id: string; kind: 'link'; url: string };

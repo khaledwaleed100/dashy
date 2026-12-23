@@ -69,6 +69,13 @@ public class ProtocolTest {
     }
 
     @Test
+    public void aProgramWorthALookCarriesItsNameAndOtherKindsNeverDo() {
+        assertEquals("updater", alert("{\"type\":\"alert\",\"id\":1,\"kind\":\"hidden\",\"title\":\"Worth a look\",\"name\":\"updater\"}").program);
+        assertEquals(null, alert("{\"type\":\"alert\",\"id\":1,\"kind\":\"hidden\",\"title\":\"Worth a look\"}").program);
+        assertEquals(null, alert("{\"type\":\"alert\",\"id\":1,\"kind\":\"hot\",\"title\":\"Hot\",\"name\":\"updater\"}").program);
+    }
+
+    @Test
     public void anUnknownKindIsStillShown() {
         assertEquals("other", alert("{\"type\":\"alert\",\"id\":1,\"kind\":\"new-thing\",\"title\":\"Hi\"}").kind);
         assertEquals("other", alert("{\"type\":\"alert\",\"id\":1,\"title\":\"Hi\"}").kind);

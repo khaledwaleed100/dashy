@@ -10,6 +10,7 @@ const LIST = [g('chrome', 12, 900 * 1024 * 1024, 5), g('notepad', 0, 20 * 1024 *
 
 describe('TasksPage', () => {
   const state = signal<string>('online');
+  const features = signal<string[]>([]);
   let send: ReturnType<typeof vi.fn>;
   let list: TaskGroup[];
 
@@ -17,10 +18,11 @@ describe('TasksPage', () => {
     localStorage.clear();
     vi.useFakeTimers();
     state.set('online');
+    features.set([]);
     list = LIST;
     send = vi.fn(async (cmd: string) => (cmd === 'tasks.list' ? list : { ended: 1 }));
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: CONNECTION, useValue: { state, send, stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }],
+      providers: [provideRouter([]), { provide: CONNECTION, useValue: { state, send, stats: signal(null), laptopName: signal(''), features, badCode: signal(false), disconnect: () => {}, connect: () => {} } }],
     });
   });
   afterEach(() => vi.useRealTimers());
@@ -154,5 +156,42 @@ describe('TasksPage', () => {
     await vi.advanceTimersByTimeAsync(2000);
     f.detectChanges();
     expect(cards(el).length).toBe(3);
+  });
+
+  it('an older laptop shows no filter, labels or Details', async () => {
+    const { el } = await render();
+    expect(el.textContent).not.toContain('No window');
+    expect(el.textContent).not.toContain('Details');
+  });
+
+  it('labels programs, filters to those with no window, and opens one with its details and buttons', async () => {
+    features.set(['hidden']);
+    const info = { name: 'updater', running: true, window: false, windows: false, odd: false, ignored: false, folder: 'C:\\Temp', publisher: null, signature: 'unsigned', startup: true, cpu: 45, mem: 400 * 1024 * 1024, gpu: null, normal: { cpu: 2, mem: 100 * 1024 * 1024, gpu: 0 } };
+    list = [{ ...g('chrome', 12, 1), window: true }, { ...g('svchost', 1, 1), window: false, odd: true }, { ...g('updater', 45, 1), window: false }, { ...g('csrss', 0, 1), window: false, windows: true }];
+    send.mockImplementation(async (cmd: string) => (cmd === 'tasks.list' ? list : cmd === 'tasks.info' ? info : cmd === 'tasks.scan' ? { result: 'off' } : undefined));
+    const { f, el } = await render();
+    expect(el.textContent).toContain('Part of Windows');
+    expect(el.textContent).toContain('Uses a Windows name from an unusual place');
+    (el.querySelector('[aria-pressed]') as HTMLButtonElement).click();
+    f.detectChanges();
+    expect(names(el)).toEqual(['updater', 'svchost', 'csrss']);
+    (el.querySelector('[aria-label="Details of updater"]') as HTMLButtonElement).click();
+    f.detectChanges();
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(send).toHaveBeenCalledWith('tasks.info', { name: 'updater' }, 45_000);
+    const sheet = el.querySelector('[role="dialog"]')!;
+    const text = sheet.textContent!.replace(/\s+/g, ' ');
+    for (const part of ['Not signed', 'C:\\Temp', 'Starts with WindowsYes', '45%', '2%', '400.0 MB', 'isn\'t an antivirus']) expect(text.replace('Windows Yes', 'WindowsYes')).toContain(part);
+    expect(text.toLowerCase()).not.toContain('virus.');
+    const button = (label: string) => [...sheet.querySelectorAll('button')].find((b) => b.textContent!.includes(label))!;
+    button('Scan with Windows Defender').click();
+    await vi.advanceTimersByTimeAsync(0);
+    f.detectChanges();
+    expect(sheet.textContent).toContain('Windows Defender is turned off on this laptop.');
+    button('This is normal').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledWith('tasks.normal', { name: 'updater', on: true }, undefined);
+    expect(sheet.querySelector('app-hold-button')).toBeTruthy();
   });
 });

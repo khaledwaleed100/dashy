@@ -21,6 +21,7 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
+import dev.laptopdashboard.app.extras.ShareInbox;
 import dev.laptopdashboard.app.MainActivity;
 import dev.laptopdashboard.app.R;
 import dev.laptopdashboard.app.extras.Ringer;
@@ -295,7 +296,9 @@ public class WatchService extends Service {
 
         @Override
         public void show(Protocol.Alert alert) {
-            post(alert.kind, NOTE_ALERT, alertNote(WatchService.this, alert.title, alert.text, alert.at));
+            Notification.Builder b = alertBuilder(WatchService.this, alert.title, alert.text, alert.at);
+            if (alert.program != null) b.setContentIntent(programIntent(WatchService.this, alert.program));
+            post(alert.kind, NOTE_ALERT, b.build());
             try {
                 WatchConfig.sawAlert(file(WatchService.this), token, alert.id);
             } catch (IOException e) {
@@ -504,10 +507,21 @@ public class WatchService extends Service {
 
     /** at: the laptop's time of the alert; used when it is believable, because a missed alert can be minutes old. */
     private static Notification alertNote(Context context, String title, String body, long at) {
+        return alertBuilder(context, title, body, at).build();
+    }
+
+    /** Opens the app at that program's details; ShareInbox takes the name from here. */
+    private static PendingIntent programIntent(Context context, String program) {
+        Intent open = new Intent(context, MainActivity.class).setAction(ShareInbox.PROGRAM).putExtra(Intent.EXTRA_TEXT, program)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(context, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private static Notification.Builder alertBuilder(Context context, String title, String body, long at) {
         long now = System.currentTimeMillis();
         Notification.Builder b = note(context, CHANNEL_ALERTS).setContentTitle(title).setAutoCancel(true).setShowWhen(true).setWhen(at <= now && now - at < 3_600_000 ? at : now);
         if (!body.isEmpty()) b.setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body));
-        return b.build();
+        return b;
     }
 
     private PendingIntent alarmIntent() {

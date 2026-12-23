@@ -111,4 +111,12 @@ public class ShareInboxTest {
         assertEquals("sent", inbox.handOver().getJSONObject("item").getString("kind"));
         assertTrue(inbox.handOver().isNull("item"));
     }
+
+    @Test
+    public void aTappedProgramNotificationNamesTheProgram() throws Exception {
+        assertTrue(inbox.take(ShareInbox.PROGRAM, 0, false, Collections.emptyList(), "updater", files));
+        assertEquals("updater", inbox.handOver().getJSONObject("item").getString("name"));
+        assertTrue(inbox.take(ShareInbox.PROGRAM, 0, false, Collections.emptyList(), null, files));
+        assertTrue(inbox.handOver().isNull("item"));
+    }
 }

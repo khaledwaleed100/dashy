@@ -29,7 +29,7 @@ describe('Alerts card', () => {
       if (cmd === 'alerts.get') return { settings: structuredClone(settings), temps: temps.cpuTemp || temps.gpuTemp, ...temps };
       if (cmd === 'alerts.set') {
         const patch = (args as { alerts: Record<string, object> }).alerts;
-        for (const [k, v] of Object.entries(patch)) Object.assign(settings[k as keyof AlertSettings], v);
+        for (const [k, v] of Object.entries(patch)) Object.assign(settings[k as keyof AlertSettings]!, v);
         return structuredClone(settings);
       }
       return undefined;
@@ -375,5 +375,23 @@ describe('Alerts card', () => {
     await tap('Test alert');
     expect(calls('alerts.test').length).toBe(1);
     expect(text()).toContain('Sent. It should appear in a few seconds.');
+  });
+
+  it('shows the no-window alert only when the laptop has it, and undoes a "this is normal"', async () => {
+    await render();
+    expect(button('An app with no window')).toBeUndefined();
+    let normal = ['updater'];
+    send.mockImplementation(async (cmd: string) => {
+      if (cmd === 'alerts.get') return { settings: { ...defaults(), hidden: { on: true } }, cpuTemp: true, gpuTemp: true, normal };
+      if (cmd === 'tasks.normal') normal = [];
+      return undefined;
+    });
+    f.destroy();
+    await render();
+    expect(checked('An app with no window')).toBe('true');
+    expect(text()).toContain('updater');
+    await tap('Undo');
+    expect(calls('tasks.normal')[0][1]).toEqual({ name: 'updater', on: false });
+    expect(text()).not.toContain('updater');
   });
 });

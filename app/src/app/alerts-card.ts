@@ -4,7 +4,7 @@ import type { AlertSettings } from './protocol';
 import { Session } from './session';
 import { Watch, onResume } from './watch';
 
-type Laptop = { settings: AlertSettings; cpuTemp: boolean; gpuTemp: boolean };
+type Laptop = { settings: AlertSettings; cpuTemp: boolean; gpuTemp: boolean; normal: string[] };
 type Kind = keyof AlertSettings;
 type Limited = 'hot' | 'low' | 'charged';
 type Row = { kind: Kind; label: string; limit?: { kind: Limited; min: number; max: number; unit: string; text: (v: string) => string } };
@@ -14,6 +14,7 @@ const ROWS: Row[] = [
   { kind: 'low', label: 'Battery low', limit: { kind: 'low', min: 5, max: 50, unit: '%', text: (v) => `At ${v} or less` } },
   { kind: 'charged', label: 'Charging finished', limit: { kind: 'charged', min: 60, max: 100, unit: '%', text: (v) => `At ${v}` } },
   { kind: 'power', label: 'Sleep or shutdown' },
+  { kind: 'hidden', label: 'An app with no window uses a lot' },
 ];
 
 @Component({
@@ -55,12 +56,13 @@ const ROWS: Row[] = [
           <h2 class="sub">What to tell you about</h2>
           <p class="hint">The same for every paired phone.</p>
           @for (row of rows; track row.kind) {
+            @if (l.settings[row.kind]; as setting) {
             <div class="kind">
-              <button class="switch" role="switch" [attr.aria-checked]="l.settings[row.kind].on" (click)="flip(row.kind)">
+              <button class="switch" role="switch" [attr.aria-checked]="setting.on" (click)="flip(row.kind)">
                 <span>{{ row.label }}</span><i class="knob" aria-hidden="true"></i>
               </button>
               @if (row.limit; as r) {
-                @if (l.settings[row.kind].on) {
+                @if (setting.on) {
                   <label class="slider"><span>{{ r.text(shown(l, r.kind) + r.unit) }}</span>
                     <input type="range" [attr.aria-label]="row.label + ' limit'" [attr.aria-valuetext]="shown(l, r.kind) + r.unit"
                       [min]="r.min" [max]="r.max" step="1" [value]="shown(l, r.kind)" [style.--p]="((shown(l, r.kind) - r.min) / (r.max - r.min)) * 100"
@@ -75,6 +77,15 @@ const ROWS: Row[] = [
                     <button class="btn ghost small rip" (click)="guide.set(true)">Set up CPU temperature</button>
                   }
                 </div>
+              }
+            </div>
+            }
+          }
+          @if (l.normal.length) {
+            <div class="kind">
+              <p class="hint">Marked as normal: no alerts about these.</p>
+              @for (name of l.normal; track name) {
+                <div class="ok"><span>{{ name }}</span><button class="btn ghost small rip" [attr.aria-label]="'Alert me about ' + name + ' again'" (click)="forget(name)">Undo</button></div>
               }
             </div>
           }
@@ -100,7 +111,8 @@ const ROWS: Row[] = [
     .warns { display: grid; gap: var(--s2); &:empty { margin-top: calc(var(--s2) * -1); } } /* stays rendered, or it isn't announced */
     .sub { margin-top: var(--s3); }
     .kind { display: grid; border-top: 1px solid var(--line); padding-top: var(--s1); }
-    .slider { gap: 0; }`,
+    .slider { gap: 0; }
+    .ok { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); span { overflow-wrap: anywhere; } }`,
 })
 export class AlertsCard {
   protected readonly session = inject(Session);
@@ -163,7 +175,8 @@ export class AlertsCard {
       const r = (await this.conn.send('alerts.get')) as Partial<Laptop> | null;
       if (mine !== this.generation) return;
       if (!r?.settings?.hot) throw new Error('unusable');
-      this.laptop.set({ settings: r.settings, cpuTemp: r.cpuTemp === true, gpuTemp: r.gpuTemp === true });
+      this.laptop.set({ settings: r.settings, cpuTemp: r.cpuTemp === true, gpuTemp: r.gpuTemp === true,
+        normal: Array.isArray(r.normal) ? r.normal.filter((n): n is string => typeof n === 'string') : [] });
     } catch {
       if (mine === this.generation && !this.laptop()) this.failed.set(true);
     }
@@ -176,7 +189,11 @@ export class AlertsCard {
 
   protected flip(kind: Kind): void {
     const l = this.laptop();
-    if (l) void this.set(kind, { on: !l.settings[kind].on });
+    if (l) void this.set(kind, { on: !l.settings[kind]?.on });
+  }
+
+  protected async forget(name: string): Promise<void> {
+    if ((await this.session.run('tasks.normal', { name, on: false })).ok) await this.read();
   }
 
   protected shown(l: Laptop, kind: Limited): number { return this.dragged()[kind] ?? l.settings[kind].limit; }

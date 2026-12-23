@@ -1,4 +1,4 @@
-import { Component, DestroyRef, type ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, type ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
@@ -11,7 +11,7 @@ import { QUICK_MAX, QuickActions } from '../quick-actions';
 import { Session } from '../session';
 import { Skeleton } from '../skeleton';
 
-const LIST_MS = 20_000, ICON_MS = 20_000, OPEN_MS = 20_000, BATCH = 24, COAST_MS = 150;
+const LIST_MS = 20_000, ICON_MS = 20_000, OPEN_MS = 20_000, BATCH = 24, COAST_MS = 150, ARRIVE_MS = 400;
 
 /** A name cut into matched and unmatched pieces; the template writes each one as text. */
 function pieces(name: string, ranges: [number, number][]): { t: string; hit: boolean }[] {
@@ -31,28 +31,32 @@ function pieces(name: string, ranges: [number, number][]): { t: string; hit: boo
   selector: 'app-apps-page',
   imports: [PageHead, Skeleton],
   template: `
-    @if (add()) {
-      <header class="addhead">
-        <h1>Add to Quick actions</h1>
-        <button class="btn done" type="button" (click)="done()">Done</button>
-      </header>
-      <p class="hint lead" role="status">{{ quick.items().length < max ? 'Tap an app to add it.' : 'Tap one with a tick to remove it.' }} {{ quick.items().length }} of {{ max }} chosen.</p>
-    } @else {
-      <app-page-head section="apps" />
-    }
-    <form class="bar" [class.stuck]="stuck()" (submit)="enter($event)">
-      <div class="field">
+    @if (!add()) { <app-page-head section="apps" /> }
+    <div #start class="start"></div>
+    <div #bar class="bar" [class.stuck]="stuck()">
+      @if (add()) {
+        <header class="addhead">
+          <h1>Add to Quick actions</h1>
+          <button class="btn done" type="button" (click)="done()">Done</button>
+        </header>
+      }
+      <form class="field" (submit)="enter($event)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z" /></svg>
         <input #field type="search" aria-label="Search your apps" placeholder="Search your apps" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-          [attr.enterkeyhint]="add() ? 'done' : 'go'" [value]="query()" (input)="query.set(field.value)" />
+          [attr.enterkeyhint]="add() ? 'done' : 'go'" [value]="query()" (input)="search(field.value)" />
         @if (query()) {
           <button class="clear" type="button" aria-label="Clear search" (mousedown)="$event.preventDefault()" (click)="clear()">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" /></svg>
           </button>
         }
-      </div>
-    </form>
-    @if (loading() && !all().length) {
+      </form>
+    </div>
+    @if (add()) {
+      <p class="lead" role="status">{{ quick.items().length < max ? 'Tap an app to add it.' : 'Tap one with a tick to remove it.' }} {{ quick.items().length }} of {{ max }} chosen.</p>
+    }
+    @if (offline() && !all().length) {
+      <p class="note glass" role="status">Your laptop isn't connected. Your apps will show here as soon as it is.</p>
+    } @else if (loading() && !all().length) {
       <app-skeleton [rows]="6" />
     } @else if (failed() && !all().length) {
       <p class="note glass" role="status">Couldn't read the program list. Check the link and tap Refresh.</p>
@@ -77,24 +81,24 @@ function pieces(name: string, ranges: [number, number][]): { t: string; hit: boo
         }
       </ul>
     }
-    <button class="btn ghost refresh" type="button" [disabled]="loading()" (click)="load(true)">{{ loading() ? 'Reading the list…' : 'Refresh' }}</button>`,
+    <button class="btn ghost refresh" type="button" [disabled]="reading()" (click)="load(true)">{{ reading() ? 'Reading the list…' : 'Refresh' }}</button>`,
   styles: `
-    :host { display: block; }
+    :host { display: block; overflow-anchor: none; } /* new results must not drag the page along with an old row */
+    .start { margin-top: calc(var(--sat) * -1); }
     /* body's overflow-x: hidden makes it a scroll container that never scrolls, and a sticky child would stick to that. "clip" cuts the same without one. */
     ::ng-deep body:has(app-apps-page) { overflow-x: clip; }
     /* Messages go to the bottom here: at the top they would cover the search field. */
     ::ng-deep body:has(app-apps-page) .toast { top: auto; bottom: calc(var(--dock-h, 80px) + var(--sab) + var(--s5)); }
-    .addhead { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+    .addhead { margin-bottom: var(--s2); display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
     h1 { margin: 0; font: 600 24px/1.15 Barlow, sans-serif; letter-spacing: -.01em; }
-    .done { width: auto; min-height: var(--tap); flex: none; }
-    .lead { margin: var(--s1) 0 0; color: var(--text); }
+    .done { pointer-events: auto; width: auto; min-height: var(--tap); flex: none; }
+    .lead { margin: 0 0 var(--s2); font-size: 14px; color: var(--text); }
     .note { margin: 0; padding: var(--s4); overflow-wrap: anywhere; }
-    .bar { position: sticky; z-index: 2; top: 0; padding: calc(var(--sat) + var(--s2)) 0 var(--s3); margin-top: calc(var(--sat) * -1);
-      pointer-events: none; }
+    .bar { position: sticky; z-index: 2; top: 0; padding: calc(var(--sat) + var(--s2)) 0 var(--s3); pointer-events: none; }
     /* Once rows slide under the field, a short fade keeps them out of the status bar. */
     .bar::before { content: ''; position: absolute; z-index: -1; inset: 0 calc(var(--page-x) * -1) -8px; opacity: 0; background: linear-gradient(to bottom, var(--ink) 70%, transparent); }
     .bar.stuck { pointer-events: auto; } /* a tap beside the field must not reach the row hidden behind it */
-    .bar.stuck::before { opacity: .85; }
+    .bar.stuck::before { opacity: .92; }
     /* The same dark on white in every theme and over any photo: nothing here comes from the theme but the focus ring. */
     .field { --on: #16202b; position: relative; pointer-events: auto; color: var(--on); text-shadow: none; }
     .field > svg { position: absolute; left: 16px; top: 16px; width: 24px; height: 24px; fill: #52606d; pointer-events: none; }
@@ -131,6 +135,9 @@ export class AppsPage {
   protected readonly quick = inject(QuickActions);
   protected readonly max = QUICK_MAX;
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('field');
+  private readonly start = viewChild.required<ElementRef<HTMLElement>>('start'); // where the bar rests when the page isn't scrolled
+  private readonly bar = viewChild.required<ElementRef<HTMLElement>>('bar');
+  private readonly injector = inject(Injector);
   private readonly rows = viewChild<ElementRef<HTMLElement>>('rows');
   /** Adding to Quick actions. It lives in the address only, so leaving that address is all it takes to stop. */
   protected readonly add = toSignal(inject(ActivatedRoute).queryParamMap.pipe(map((q) => q.get('add') === '1')), { requireSync: true });
@@ -138,6 +145,9 @@ export class AppsPage {
   protected readonly query = signal('');
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
+  protected readonly offline = computed(() => this.conn.state() !== 'online');
+  /** The laptop is really being asked, not only waited for. */
+  protected readonly reading = computed(() => this.loading() && !this.offline());
   protected readonly icons = signal<Record<string, string | null>>({});
   protected readonly stuck = signal(false);
   private readonly firstRow = signal(0); // roughly the first row on screen
@@ -148,7 +158,8 @@ export class AppsPage {
     batch: BATCH,
   });
   private lastScroll = -Infinity;
-  private pressed = { id: -1, y: 0, coasting: false };
+  private pressed = { id: -1, y: 0, ignore: false };
+  private arrived = 0;
 
   private readonly found = computed(() => searchApps(this.all(), this.query()).map(({ app, ranges }) => ({ app, parts: pieces(app.name, ranges), letter: firstLetter(app.name) })));
   protected readonly shown = computed(() => {
@@ -157,6 +168,7 @@ export class AppsPage {
   });
 
   constructor() {
+    effect(() => { this.add(); this.arrived = Date.now(); });
     // Read the list as soon as the laptop answers, and again after a lost connection if there is still nothing to show.
     effect(() => { if (this.conn.state() === 'online' && !untracked(this.all).length) untracked(() => void this.load(false)); });
     // Icons for the rows on screen and a little further.
@@ -171,7 +183,7 @@ export class AppsPage {
 
   private onScroll(): void {
     this.lastScroll = Date.now();
-    this.stuck.set(window.scrollY > 0 && this.field().nativeElement.getBoundingClientRect().top < 64);
+    this.stuck.set(window.scrollY > 0 && this.bar().nativeElement.getBoundingClientRect().top <= 0);
     const box = this.rows()?.nativeElement.getBoundingClientRect(), n = this.found().length;
     const row = box && n ? box.height / n : 0;
     // in steps, so a slow scroll doesn't ask on every pixel
@@ -194,8 +206,20 @@ export class AppsPage {
 
   // ----- the search field -----
 
+  protected search(text: string): void {
+    this.query.set(text);
+    // once the new rows are in place: before that the page still has its old length
+    afterNextRender(() => this.toStart(), { injector: this.injector });
+  }
+
+  /** Puts the first result right under the field if the page is scrolled past it. */
+  private toStart(): void {
+    const top = this.start().nativeElement.getBoundingClientRect().top;
+    if (top < 0) window.scrollTo({ top: window.scrollY + top, behavior: 'instant' });
+  }
+
   protected clear(): void {
-    this.query.set('');
+    this.search('');
     const el = this.field().nativeElement;
     el.value = '';
     el.focus();
@@ -206,6 +230,7 @@ export class AppsPage {
     e.preventDefault();
     const first = this.query().trim() ? this.shown()[0] : undefined;
     if (!first) return;
+    this.toStart(); // show what Enter acts on
     if (!this.add()) void this.open(first.app);
     else if (first.pinned) this.session.say(`${first.app.name} is already in Quick actions.`);
     else this.toggle(first.app);
@@ -214,12 +239,12 @@ export class AppsPage {
   // ----- the rows -----
 
   protected press(e: PointerEvent): void {
-    this.pressed = { id: e.pointerId, y: window.scrollY, coasting: Date.now() - this.lastScroll < COAST_MS };
+    this.pressed = { id: e.pointerId, y: window.scrollY, ignore: Date.now() - this.lastScroll < COAST_MS || Date.now() - this.arrived < ARRIVE_MS };
   }
 
-  /** A touch that only stopped a fling, or moved the list, is not a tap. Keyboard and screen-reader clicks have no such touch. */
+  /** A touch that only stopped a fling, moved the list, or was the second half of a double tap on Home, is not a tap. Keyboard and screen-reader clicks have no such touch. */
   private stray(e: Event): boolean {
-    return (e as PointerEvent).pointerId === this.pressed.id && (this.pressed.coasting || window.scrollY !== this.pressed.y);
+    return (e as PointerEvent).pointerId === this.pressed.id && (this.pressed.ignore || window.scrollY !== this.pressed.y);
   }
 
   protected tap(e: Event, a: AppEntry): void {

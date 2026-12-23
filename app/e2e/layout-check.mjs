@@ -584,20 +584,21 @@ async function until(pred, ms = 8000) {
 // A phone whose WebSocket passes through the test, so it can see every frame and slow chosen ones down (the product is untouched).
 async function wiredPhone(browser, base, pairing, route) {
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: 'reduce', acceptDownloads: true });
-  const wire = { sent: [], chunkDelay: 0, peekDelay: 0, peeks: new Set(), maxPeeks: 0 };
+  const wire = { sent: [], chunkDelay: 0, peekDelay: 0, peeks: new Set(), maxPeeks: 0, apps: null, lists: new Set() }; // apps: a program list to answer with instead
   await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (ws) => {
     const server = ws.connectToServer();
     const later = (ms, fn) => (ms > 0 ? setTimeout(fn, ms) : fn());
     ws.onMessage((m) => {
       const j = JSON.parse(String(m));
       if (j.type === 'cmd') wire.sent.push(j);
+      if (j.cmd === 'apps.list') wire.lists.add(j.id);
       if (j.cmd === 'screen.peek') { wire.peeks.add(j.id); wire.maxPeeks = Math.max(wire.maxPeeks, wire.peeks.size); }
       later(j.cmd === 'file.chunk' ? wire.chunkDelay : 0, () => server.send(m));
     });
     server.onMessage((m) => {
       const j = JSON.parse(String(m));
       const peek = j.type === 'result' && wire.peeks.has(j.id);
-      later(peek ? wire.peekDelay : 0, () => { if (peek) wire.peeks.delete(j.id); ws.send(m); });
+      later(peek ? wire.peekDelay : 0, () => { if (peek) wire.peeks.delete(j.id); ws.send(j.type === 'result' && wire.apps && wire.lists.has(j.id) ? JSON.stringify({ ...j, ok: true, data: wire.apps }) : m); });
     });
   });
   await initPhone(context, pairing);
@@ -785,7 +786,7 @@ async function checkApps(browser, base, pairing, fail) {
 
     await page.evaluate(() => { location.hash = '#/apps'; });
     await row('Notepad').waitFor({ timeout: 5000 });
-    await settle(page, 400);
+    await settle(page, 700); // the page ignores a finger for 400 ms after it opens
     const look = await field.evaluate((el) => { const c = getComputedStyle(el); return { w: el.getBoundingClientRect().width, color: c.webkitTextFillColor, bg: c.backgroundColor, size: c.fontSize }; });
     if (look.w < 300) fail(route, 'field-width', `the search field is only ${look.w.toFixed(1)} px wide`);
     if (look.color !== 'rgb(22, 32, 43)' || look.bg !== 'rgb(255, 255, 255)' || look.size !== '18px') fail(route, 'field-look', JSON.stringify(look));
@@ -800,6 +801,48 @@ async function checkApps(browser, base, pairing, fail) {
     if (at.top < INSET_TOP || at.top > INSET_TOP + 24 || !at.hit) fail(route, 'sticky-field', `after scrolling ${at.y} px the field is at ${at.top.toFixed(1)} px${at.hit ? '' : ' and covered'}`);
     if (opened().length !== 1) fail(route, 'scroll-opens', `a swipe opened ${JSON.stringify(opened().slice(1))}`);
     await page.screenshot({ path: join(SHOTS, 'apps-scrolled.png') });
+
+    // a quick double tap on Home's +: the second tap must not add whatever row lands under the finger
+    await page.evaluate(() => { localStorage.setItem('quick-actions-v1', '[]'); location.hash = '#/home'; });
+    await page.reload();
+    await page.locator('.pill.online').waitFor({ timeout: 15000 });
+    await settle(page, 600);
+    const plus = await page.locator('.addtile').boundingBox();
+    const at2 = [{ id: 1, x: plus.x + 40, y: plus.y + plus.height / 2 }];
+    await touch(cdp, 'touchStart', at2); await touch(cdp, 'touchEnd', []);
+    await row('Calculator').waitFor({ timeout: 5000 });
+    await touch(cdp, 'touchStart', at2); await touch(cdp, 'touchEnd', []);
+    await sleep(500);
+    if ((await saved()).length) fail(route, 'double-tap', `the second tap of a double tap added ${JSON.stringify(await saved())}`);
+
+    // 400 programs, scrolled far down: what is typed must show its first result right under the field, and Done stays in reach
+    wire.apps = Array.from({ length: 400 }, (_, i) => ({ id: `many.${i}`, name: `${i % 33 === 5 ? 'Zed tool' : i % 2 ? 'Alpha app' : 'Beta app'} ${String(i).padStart(3, '0')}` }));
+    await page.getByRole('button', { name: 'Refresh' }).tap();
+    await row('Beta app 398').waitFor({ timeout: 5000 });
+    const firstRow = () => page.evaluate(() => {
+      const r = document.querySelector('.app').getBoundingClientRect(), f = document.querySelector('input[type=search]').getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + 80, r.top + r.height / 2)?.closest('.app');
+      return { y: Math.round(scrollY), gap: r.top - f.bottom, seen: hit === document.querySelector('.app'), name: document.querySelector('.app').textContent.trim() };
+    });
+    const deep = async () => { await page.evaluate(() => window.scrollTo(0, 9000)); await settle(page, 300); };
+    for (const [what, act] of [
+      ['typing "alpha"', async () => { await deep(); await field.pressSequentially('alpha', { delay: 40 }); }],
+      ['clearing', async () => { await deep(); await page.getByRole('button', { name: 'Clear search' }).tap(); }],
+      ['typing "zed"', async () => { await deep(); await field.pressSequentially('zed', { delay: 40 }); }],
+    ]) {
+      await act();
+      await settle(page, 400);
+      const r = await firstRow();
+      if (!r.seen || r.gap < 0 || r.gap > 60) fail(route, 'results-in-view', `after ${what} from far down, the first result (${r.name}) is ${r.gap.toFixed(1)} px below the field${r.seen ? '' : ' and out of sight'} (page at ${r.y})`);
+      if (what.includes('alpha')) await page.screenshot({ path: join(SHOTS, 'apps-search-from-deep.png') });
+    }
+    await page.getByRole('button', { name: 'Clear search' }).tap();
+    await row('Beta app 398').waitFor({ timeout: 5000 }); // the long list is back, so the page can scroll far
+    await deep();
+    await page.screenshot({ path: join(SHOTS, 'apps-add-deep.png') });
+    const doneAt = await page.evaluate(() => { const b = document.querySelector('.done'), r = b.getBoundingClientRect(); return { y: scrollY, top: r.top, hit: b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; });
+    if (doneAt.y < 8000) fail(route, 'done-reach', `the page only scrolled to ${doneAt.y}, so this check proves nothing`);
+    if (doneAt.top < INSET_TOP || !doneAt.hit) fail(route, 'done-reach', `scrolled down, Done is at ${doneAt.top.toFixed(1)} px and ${doneAt.hit ? 'can' : 'cannot'} be tapped`);
   } catch (e) {
     fail(route, 'apps-e2e', `error: ${e.message}`);
   } finally { await context.close(); }

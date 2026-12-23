@@ -34,13 +34,15 @@ describe('AppsPage', () => {
 
   afterEach(() => { document.body.replaceChildren(); document.documentElement.removeAttribute('style'); });
 
-  async function render(url = '/apps') {
+  /** Opens the page. `wait` lets the moment pass in which a leftover tap from the page before is ignored. */
+  async function render(url = '/apps', wait = true) {
     const f = await RouterTestingHarness.create(url);
     const el = f.routeNativeElement as HTMLElement;
     document.body.appendChild(f.fixture.nativeElement);
     f.detectChanges();
     await vi.advanceTimersByTimeAsync(0);
     f.detectChanges();
+    if (wait) await vi.advanceTimersByTimeAsync(600);
     return { f, el, session: TestBed.inject(Session) };
   }
   const tiles = (el: HTMLElement) => [...el.querySelectorAll('.app')] as HTMLElement[];
@@ -212,6 +214,7 @@ describe('AppsPage', () => {
       expect(TestBed.inject(Router).url).toBe('/home');
       const page = await f.navigateByUrl('/apps', AppsPage).then(() => f.routeNativeElement as HTMLElement);
       await settle(f);
+      await vi.advanceTimersByTimeAsync(600);
       expect(page.querySelector('app-page-head')).toBeTruthy();
       tap(tiles(page)[0]); await settle(f);
       expect(calls('apps.open').length).toBe(1);
@@ -221,6 +224,7 @@ describe('AppsPage', () => {
     it('is only the address: going to /apps without leaving the page ends it, and only add=1 starts it', async () => {
       const { f, el } = await render('/apps?add=1');
       await TestBed.inject(Router).navigateByUrl('/apps'); await settle(f);
+      await vi.advanceTimersByTimeAsync(600);
       expect(el.querySelector('app-page-head')).toBeTruthy();
       tap(tiles(el)[0]); await settle(f);
       expect(calls('apps.open').length).toBe(1);
@@ -302,12 +306,83 @@ describe('AppsPage', () => {
     state.set('connecting');
     const { f, el } = await render();
     expect(calls('apps.list').length).toBe(0);
-    expect(el.querySelector('app-skeleton')).toBeTruthy();
+    expect(el.querySelector('app-skeleton')).toBeNull(); // nothing is being read
+    expect(el.querySelector('[role="status"]')!.textContent).toContain("Your laptop isn't connected.");
+    const refresh = el.querySelector('.refresh') as HTMLButtonElement;
+    expect(refresh.textContent!.trim()).toBe('Refresh');
+    expect(refresh.disabled).toBe(false);
     state.set('online'); await settle(f); await settle(f);
     expect(names(el).length).toBe(3);
     state.set('reconnecting'); await settle(f);
     state.set('online'); await settle(f);
     expect(calls('apps.list').length).toBe(1);
+  });
+
+  for (const url of ['/apps?add=1', '/apps']) {
+    it(`a leftover tap from Home is ignored for a moment after arriving at ${url}`, async () => {
+      const { f, el } = await render(url, false);
+      await vi.advanceTimersByTimeAsync(300);
+      tap(tiles(el)[0]); tap(pins(el)[1]); await settle(f);
+      expect(saved()).toEqual([]);
+      expect(calls('apps.open').length).toBe(0);
+      await vi.advanceTimersByTimeAsync(300);
+      tap(pins(el)[0]); await settle(f);
+      expect(saved()).toEqual(['c']);
+    });
+  }
+
+  it('entering add mode without leaving the page counts as arriving too, and Enter on a row works at once', async () => {
+    const { f, el } = await render();
+    await TestBed.inject(Router).navigateByUrl('/apps?add=1'); await settle(f);
+    tap(tiles(el)[0]); await settle(f);
+    expect(saved()).toEqual([]);
+    keyClick(tiles(el)[0]); await settle(f);
+    expect(saved()).toEqual(['c']);
+  });
+
+  it('typing, clearing and Enter bring a list scrolled down back to its start; a page near the top is left alone', async () => {
+    const { f, el } = await render();
+    let y = 9000;
+    vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => y);
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(((o: ScrollToOptions) => { y = o.top!; }) as typeof window.scrollTo);
+    (el.querySelector('.start') as HTMLElement).getBoundingClientRect = () => ({ top: 120 - y }) as DOMRect;
+    type(f, el, 'zo'); expect(y).toBe(120);
+    y = 9000; (el.querySelector('.clear') as HTMLElement).click(); f.detectChanges(); expect(y).toBe(120);
+    type(f, el, 'zo'); y = 9000; await enter(f, el); expect(y).toBe(120);
+    scrollTo.mockClear(); y = 40;
+    type(f, el, 'z');
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('a tap on a row keeps the keyboard while adding but not while opening; + and the tick always keep it', async () => {
+    const kept = (t: HTMLElement) => { const e = new MouseEvent('mousedown', { bubbles: true, cancelable: true }); t.dispatchEvent(e); return e.defaultPrevented; };
+    const { f, el } = await render('/apps?add=1');
+    expect(kept(tiles(el)[0])).toBe(true);
+    expect(kept(pins(el)[0])).toBe(true);
+    await TestBed.inject(Router).navigateByUrl('/apps'); await settle(f);
+    expect(kept(tiles(el)[0])).toBe(false);
+    expect(kept(pins(el)[0])).toBe(true);
+  });
+
+  it('a row stays the same element while the list around it changes, so focus and its icon stay', async () => {
+    const { f, el } = await render();
+    const zoom = tiles(el)[2];
+    zoom.focus();
+    type(f, el, 'zo');
+    expect(tiles(el)[0]).toBe(zoom);
+    tap(pins(el)[0]); await settle(f);
+    expect(tiles(el)[0]).toBe(zoom);
+    expect(document.activeElement).toBe(zoom);
+  });
+
+  it('Done stays in the sticky bar with the field, and replaces the address so Back does not return to adding', async () => {
+    const { f, el } = await render('/apps?add=1');
+    const done = el.querySelector('.bar .done') as HTMLButtonElement;
+    expect(done).toBeTruthy();
+    expect(done.type).toBe('button'); // it must not submit the search
+    const go = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+    done.click(); await settle(f);
+    expect(go).toHaveBeenCalledWith('/home', { replaceUrl: true });
   });
 
   it('a touch right after a scroll (stopping a fling) or one that moved the list does not open a program', async () => {

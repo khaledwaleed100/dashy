@@ -42,7 +42,7 @@ mkdir -p "$OUT/app" "$OUT/tests" "$OUT/gen/dev/laptopdashboard/app"
 find "$MAIN" "$OUT/gen" test-stubs -name '*.java' -print0 | xargs -0 \
   javac -Xlint:unchecked -Werror -proc:none -encoding UTF-8 -d "$OUT/app" -cp "$ANDROID:$OKHTTP:$OKIO:$KOTLIN"
 echo "All of the app's Java compiles against Android 16."
-javac -Xlint:unchecked -Werror -proc:none -encoding UTF-8 -d "$OUT/tests" -cp "$OUT/app:$ANDROID:$JUNIT:$HAMCREST" "$TESTS"/*/*.java
+javac -Xlint:unchecked -Werror -proc:none -encoding UTF-8 -d "$OUT/tests" -cp "$OUT/app:$ANDROID:$JUNIT:$HAMCREST:$OKHTTP:$OKIO:$KOTLIN" "$TESTS"/*/*.java
 echo "The tests compile against Android 16."
 
 CLASSES="$(cd "$TESTS" && for t in */*Test.java; do t="${t%.java}"; printf 'dev.laptopdashboard.app.%s ' "${t/\//.}"; done)"
@@ -50,5 +50,30 @@ CLASSES="$(cd "$TESTS" && for t in */*Test.java; do t="${t%.java}"; printf 'dev.
 for json in "$JSON" "$ANDROID"; do
   echo "tests with org.json from $(basename "$json")"
   # shellcheck disable=SC2086 # one word per class
-  java -cp "$OUT/app:$OUT/tests:$JUNIT:$HAMCREST:$json" org.junit.runner.JUnitCore $CLASSES
+  java -cp "$OUT/app:$OUT/tests:$JUNIT:$HAMCREST:$json:$OKHTTP:$OKIO:$KOTLIN" org.junit.runner.JUnitCore $CLASSES
 done
+
+# The joined-up check: the real laptop program with stand-ins for Windows (FAKE=1), in a folder of its own.
+AGENT=../../agent
+if ! command -v node >/dev/null || [ ! -d "$AGENT/node_modules" ]; then
+  echo "LiveAgentTest skipped: it needs Node and the laptop program's packages (cd agent && npm ci)."
+  exit 0
+fi
+LIVE="$OUT/live"
+mkdir -p "$LIVE/received" "$LIVE/agent"
+cp -r "$AGENT/src" "$AGENT/package.json" "$LIVE/agent/"
+ln -s "$(cd "$AGENT/node_modules" && pwd -P)" "$LIVE/agent/node_modules"
+printf '{"token":"%s","port":%d}\n' "$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')" $((20000 + RANDOM % 20000)) > "$LIVE/agent/config.json"
+# A build machine may have no home-network address: the program is told it has one (the test uses 127.0.0.1).
+NET="data:text/javascript,import os from 'node:os';import {syncBuiltinESMExports} from 'node:module';"
+NET+="os.networkInterfaces=()=>({lan:[{family:'IPv4',internal:false,address:'192.168.1.2'}]});syncBuiltinESMExports()"
+FAKE=1 NO_BROWSER=1 DASHY_FAKE_FILES_DIR="$LIVE/received" node --import "$NET" "$LIVE/agent/src/main.ts" > "$LIVE/agent.log" 2>&1 &
+AGENT_PID=$!
+trap 'kill "$AGENT_PID" 2>/dev/null || true; wait "$AGENT_PID" 2>/dev/null || true; rm -rf "$OUT"' EXIT
+for _ in $(seq 100); do [ -s "$LIVE/agent/ui.json" ] && break; sleep 0.1; done
+[ -s "$LIVE/agent/ui.json" ] || { echo "The laptop program didn't start:"; cat "$LIVE/agent.log"; exit 1; }
+# the test reads the program's settings and puts its files in one folder
+ln -s agent/config.json "$LIVE/config.json"; ln -s agent/ui.json "$LIVE/ui.json"; ln -s agent/outbox "$LIVE/outbox"
+echo "joined-up check against the laptop program"
+DASHY_LIVE_DIR="$LIVE" java -cp "$OUT/app:$OUT/tests:$JUNIT:$HAMCREST:$JSON:$OKHTTP:$OKIO:$KOTLIN" org.junit.runner.JUnitCore \
+  dev.laptopdashboard.app.files.LiveAgentTest || { tail -30 "$LIVE/agent.log"; exit 1; }

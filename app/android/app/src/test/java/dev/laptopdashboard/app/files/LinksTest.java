@@ -15,4 +15,18 @@ public class LinksTest {
             assertNull(bad, Links.parse(bad));
         }
     }
+
+    /** What the laptop accepts (URL.href leaves these as they are) is accepted here too, as the same address. */
+    @Test
+    public void whatTheLaptopAcceptsIsAccepted() {
+        assertEquals("https://x.com/?a=1%7C2&b=%7Bc%7D", Links.parse("https://x.com/?a=1|2&b={c}"));
+        assertEquals("https://x.com/a%7Cb%5E%5B1%5D?q=%60%5C#f%7B%23", Links.parse("https://x.com/a|b^[1]?q=`\\#f{#"));
+        assertEquals("https://x.com/100%25?p=%25zz", Links.parse("https://x.com/100%?p=%zz"));
+        assertEquals("https://x.com/%20ok", Links.parse("https://x.com/%20ok"));
+        assertEquals("http://my_pc:8080/a", Links.parse("http://my_pc:8080/a"));
+        assertEquals("https://a_b.example.com/", Links.parse("https://a_b.example.com/"));
+        for (String bad : new String[] { "https://x.com/a b", "https://x|y.com/", "https://me@my_pc/", "http://my_pc:99999/", "http://my_pc:x/" }) {
+            assertNull(bad, Links.parse(bad));
+        }
+    }
 }

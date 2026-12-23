@@ -46,7 +46,7 @@ export class ShareSheet {
   private readonly extras = inject(EXTRAS_PLUGIN);
   private readonly transfers = inject(Transfers);
   private readonly router = inject(Router);
-  private readonly queue = signal<SharedItem[]>([]);
+  private readonly queue = signal<Exclude<SharedItem, { kind: 'sent' }>[]>([]);
   protected readonly item = computed(() => this.queue()[0] ?? null);
   protected readonly online = computed(() => this.session.conn.state() === 'online');
   protected readonly url = computed(() => { const it = this.item(); return it?.kind === 'link' ? webLink(it.url) : null; });
@@ -96,7 +96,8 @@ export class ShareSheet {
     try {
       const r = await this.extras!.shared();
       if (r.error) this.session.say(r.error, true);
-      if (r.item) { this.hidden.set(false); this.queue.update((q) => [...q, r.item!]); }
+      if (r.item?.kind === 'sent') void this.router.navigateByUrl('/clipboard'); // the card is there; the laptop sends it again
+      else if (r.item) { const item = r.item; this.hidden.set(false); this.queue.update((q) => [...q, item]); }
     } catch (e) { this.session.say((e as Error).message, true); }
   }
 

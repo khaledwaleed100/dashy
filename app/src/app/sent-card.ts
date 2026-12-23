@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { EXTRAS_PLUGIN } from './native/extras';
 import type { SentItem } from './protocol';
 import { Session } from './session';
@@ -38,7 +38,12 @@ export class SentCard {
   private readonly seen = new Set<string>();
   private readonly asked = new Set<string>();
 
+  private readonly unseen = new Set<string>(); // shown while the app was out of view: the notification stays
+
   constructor() {
+    const look = () => { if (document.visibilityState === 'visible') for (const id of [...this.unseen]) this.shown(id); };
+    document.addEventListener('visibilitychange', look);
+    inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', look));
     effect(() => {
       const online = this.session.conn.state() === 'online';
       const list: SentItem[] = this.items();
@@ -53,6 +58,8 @@ export class SentCard {
 
   private shown(id: string): void {
     if (this.seen.has(id)) return;
+    if (document.visibilityState !== 'visible') { this.unseen.add(id); return; }
+    this.unseen.delete(id);
     this.seen.add(id);
     void this.extras?.sentSeen({ id }).catch(() => undefined);
   }

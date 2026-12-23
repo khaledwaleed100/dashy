@@ -18,6 +18,7 @@ public final class SentNotes {
 
     private static final String CHANNEL = "sent";
     private static final int NOTE = 20;
+    static final String TAPPED = "dev.laptopdashboard.app.SENT"; // a "Text from" notification opened the app
 
     static volatile boolean inView; // the page shows what arrives
 
@@ -38,7 +39,8 @@ public final class SentNotes {
         if (link == null) return new Shown("Text from " + from + ". Tap to see it.", "");
         String host = "";
         try {
-            host = String.valueOf(new URI(link).getHost());
+            URI u = new URI(link);
+            host = String.valueOf(u.getHost() != null ? u.getHost() : u.getRawAuthority()); // no user name in a checked link
         } catch (URISyntaxException e) {
             // checked before it got here
         }
@@ -64,7 +66,8 @@ public final class SentNotes {
         if (!shown.body.isEmpty()) b.setContentText(shown.body);
         PendingIntent tap;
         if (link == null) {
-            Intent open = new Intent(context, MainActivity.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent open = new Intent(context, MainActivity.class).setAction(TAPPED).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) b.setTimeoutAfter(600_000); // the laptop keeps a text for 10 minutes
             tap = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE);
         } else {
             tap = PendingIntent.getActivity(context, 0, view(link), PendingIntent.FLAG_IMMUTABLE);

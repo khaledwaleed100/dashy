@@ -15,7 +15,7 @@ export async function openOnLaptop(session: Session, url: string): Promise<boole
   if (!link) { session.say("That isn't a web link.", true); return false; }
   const features = session.conn.features();
   if (features && !features.includes('link')) { session.say('Update Dashy on your laptop to open links there.', true); return false; }
-  if (!(await session.run('link.open', { url: link })).ok) return false;
+  if (!(await session.run('link.open', { url: link }, 15_000)).ok) return false; // Windows may take 10 s to open it
   session.say(`Opened on ${session.laptopName()}.`);
   return true;
 }

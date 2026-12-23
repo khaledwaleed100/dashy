@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { Connection } from './connection';
+import { Connection, phoneModel } from './connection';
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -391,5 +391,14 @@ describe('Connection', () => {
       expect(await p).toEqual({ freed: 9 });
       c.disconnect();
     });
+  });
+});
+
+describe('phoneModel', () => {
+  it('reads the model Android puts in the browser name, and nothing else', () => {
+    expect(phoneModel('Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A.231005.007; wv) AppleWebKit/537.36')).toBe('SM-S918B');
+    expect(phoneModel('Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36')).toBe('Pixel 7');
+    expect(phoneModel('Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36')).toBeUndefined();
+    expect(phoneModel('Mozilla/5.0 (X11; Linux x86_64)')).toBeUndefined();
   });
 });

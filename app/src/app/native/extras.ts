@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { Picked } from './files';
 
 /** Contract C: sharing into Dashy, the document scanner, links and the phone's clipboard. */
-export type SharedItem = { kind: 'files'; files: Picked[] } | { kind: 'text'; text: string } | { kind: 'link'; url: string };
+export type SharedItem = { kind: 'files'; files: Picked[] } | { kind: 'text'; text: string } | { kind: 'link'; url: string } | { kind: 'sent' }; // sent: a "Text from your laptop" notification was tapped
 export type ExtrasPlugin = {
   shared(): Promise<{ item: SharedItem | null; error?: string }>; // what was shared to Dashy; handed over once
   scan(): Promise<{ file: Picked & { pages: number } } | { cancelled: true }>;

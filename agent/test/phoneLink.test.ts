@@ -43,8 +43,13 @@ test('sent items: fetched by id, kept 10 minutes, at most 20, replayed once per 
   s.p.leave('w1');
   s.p.join('w2', { kind: 'watch', can: ALL, device: 'd1' });
   assert.equal(s.to('w2').length, 0);
-  s.p.join('a', { kind: 'app', can: ALL, device: 'd2' });
-  assert.equal(s.to('a').length, 0);
+  // the app, opened from the notification, gets them too: every time it joins (the page drops what it already shows)
+  s.p.join('a', { kind: 'app', can: ALL });
+  assert.deepEqual(s.to('a'), s.to('w1'));
+  s.p.join('a2', { kind: 'app', can: ALL });
+  assert.deepEqual(s.to('a2'), s.to('w1'));
+  s.p.join('old', { kind: 'app', can: [] });
+  assert.equal(s.to('old').length, 0);
   s.tick(600_001);
   assert.throws(() => s.p.get(text), /That isn't there any more\./);
   const ids = Array.from({ length: 21 }, () => s.p.sendText('t'));

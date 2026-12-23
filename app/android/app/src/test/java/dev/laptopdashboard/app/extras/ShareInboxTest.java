@@ -101,4 +101,14 @@ public class ShareInboxTest {
         assertTrue(inbox.handOver().isNull("item"));
         assertEquals(0, added.size());
     }
+
+    @Test
+    public void aTappedTextNotificationIsHandedToThePageOnce() throws Exception {
+        assertTrue(ShareInbox.isShare(SentNotes.TAPPED));
+        assertFalse(inbox.take(SentNotes.TAPPED, 0x00100000, false, Collections.emptyList(), null, files)); // opened again from recents
+        assertFalse(inbox.take(SentNotes.TAPPED, 0, true, Collections.emptyList(), null, files));
+        assertTrue(inbox.take(SentNotes.TAPPED, 0, false, Collections.emptyList(), null, files));
+        assertEquals("sent", inbox.handOver().getJSONObject("item").getString("kind"));
+        assertTrue(inbox.handOver().isNull("item"));
+    }
 }

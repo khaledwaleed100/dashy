@@ -24,7 +24,7 @@ export function createPhoneLink(o: { send(conn: unknown, m: ServerMsg): void; no
   const push = (item: SentItem): string => {
     const s = { id: newId(), at: now(), item, had: new Set<string>() };
     sent.push(s); fresh();
-    each('sent', (conn, c) => { if (c.device) s.had.add(c.device); o.send(conn, msg(s)); });
+    each('sent', (conn, c) => { if (c.kind === 'watch' && c.device) s.had.add(c.device); o.send(conn, msg(s)); });
     return s.id;
   };
   const ringId = () => (ringing && now() < ringing.until ? ringing.id : null);
@@ -33,10 +33,11 @@ export function createPhoneLink(o: { send(conn: unknown, m: ServerMsg): void; no
   return {
     join(conn: unknown, c: Conn): void {
       conns.set(conn, c);
-      // a watcher that comes (back) gets what was sent while it was away; the app connection is never sent old ones
-      if (c.kind !== 'watch' || !c.can.includes('sent')) return;
+      // A watcher that comes (back) gets what was sent while it was away, once, so it notifies once.
+      // The app gets all of the last 10 minutes each time, so what a notification was about is there when it is tapped.
+      if (!c.can.includes('sent')) return;
       for (const s of fresh()) {
-        if (c.device) { if (s.had.has(c.device)) continue; s.had.add(c.device); }
+        if (c.kind === 'watch' && c.device) { if (s.had.has(c.device)) continue; s.had.add(c.device); }
         o.send(conn, msg(s));
       }
     },

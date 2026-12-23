@@ -28,7 +28,7 @@ final class ShareInbox {
     }
 
     static boolean isShare(String action) {
-        return "android.intent.action.SEND".equals(action) || "android.intent.action.SEND_MULTIPLE".equals(action);
+        return "android.intent.action.SEND".equals(action) || "android.intent.action.SEND_MULTIPLE".equals(action) || SentNotes.TAPPED.equals(action);
     }
 
     /** false for what isn't a new share. Otherwise there is something to hand over: an item or an error. */
@@ -37,7 +37,7 @@ final class ShareInbox {
         item = null;
         error = null;
         try {
-            item = uris.isEmpty() ? text(text) : files(uris, files);
+            item = SentNotes.TAPPED.equals(action) ? new JSONObject().put("kind", "sent") : uris.isEmpty() ? text(text) : files(uris, files);
         } catch (IOException e) {
             error = e.getMessage();
         } catch (JSONException e) {

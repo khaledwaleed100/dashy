@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
-import { startServer } from '../src/server.ts';
+import { COMMAND_TIMEOUTS_MS, startServer } from '../src/server.ts';
 import { parseClientMsg } from '../src/protocol.ts';
 
 const opts = { port: 0, token: 'secret', intervalMs: 20, helloTimeoutMs: 200 };
@@ -150,7 +150,7 @@ test('an ordinary command is still cut off at the normal timeout', async () => {
 
 test('COMMAND_TIMEOUTS_MS pins apps.* to 15000 and screen.list / screen.peek to 10000, with the earlier limits unchanged', async () => {
   const { COMMAND_TIMEOUTS_MS } = await import('../src/server.ts');
-  assert.deepEqual(COMMAND_TIMEOUTS_MS, { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000, 'apps.list': 15_000, 'apps.icons': 15_000, 'apps.open': 15_000, 'screen.list': 10_000, 'screen.peek': 10_000 });
+  assert.deepEqual(COMMAND_TIMEOUTS_MS, { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000, 'apps.list': 15_000, 'apps.icons': 15_000, 'apps.open': 15_000, 'screen.list': 10_000, 'screen.peek': 10_000, 'link.open': 12_000 });
 });
 
 for (const cmd of ['apps.list', 'apps.icons']) {
@@ -541,4 +541,8 @@ test('server: with only the normal limit injected, the real COMMAND_TIMEOUTS_MS 
   const slowDispatch = await startServer({ ...opts, timeouts: { normalMs: 50 }, dispatch: async () => { await wait(150); return 1; } });
   assert.match((await cmdResult(slowDispatch, 'pc.lock')).error, /took too long/);
   await slowDispatch.close();
+});
+
+test('link.open waits longer than the opener (10 s), and less than the phone does (15 s)', () => {
+  assert.ok(COMMAND_TIMEOUTS_MS['link.open']! > 10_000 && COMMAND_TIMEOUTS_MS['link.open']! < 15_000);
 });

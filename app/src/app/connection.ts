@@ -4,6 +4,12 @@ import { webLink } from './send-link';
 
 export type ConnState = 'idle' | 'connecting' | 'online' | 'reconnecting';
 
+/** The phone's model from the browser's name, so the laptop can say which phone this is. */
+export function phoneModel(ua: string): string | undefined {
+  const m = /Android [^;)]+; ([^;)]+?)(?: Build\/[^)]*|; wv)?\)/.exec(ua)?.[1];
+  return m && m !== 'K' ? m.slice(0, 40) : undefined; // "K": a browser that hides the model
+}
+
 const defaultBackoff = (attempt: number) => Math.min(1000 * 2 ** attempt, 10000);
 
 export class Connection {
@@ -128,7 +134,7 @@ export class Connection {
     if (!p) return;
     const ws = this.socketFactory(p.url);
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token, can: ['xfer', 'link', 'sent'] }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token, name: phoneModel(navigator.userAgent), can: ['xfer', 'link', 'sent'] }));
     ws.onmessage = (e) => {
       let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines']; name?: string; version?: string; features?: unknown; account?: YtAccount; timedOut?: boolean } & Partial<Stats>;
       this.lastMsg = Date.now();

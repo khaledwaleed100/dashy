@@ -6,7 +6,7 @@ import { EXTRAS_PLUGIN, fakeExtras } from './native/extras';
 import { FILES_PLUGIN, fakeFiles, type PhoneOffer } from './native/files';
 import { OfferSheet } from './offer-sheet';
 import { SentCard } from './sent-card';
-import { webLink } from './send-link';
+import { openOnLaptop, webLink } from './send-link';
 import { CONNECTION, Session } from './session';
 import { CONNECT_WAIT, ShareSheet } from './share-sheet';
 import { Transfers } from './transfers';
@@ -26,7 +26,7 @@ function setup(paired = true) {
   const session = { conn, say, paired: signal(paired), pairingId: signal('p1'), laptopName: () => 'LAPTOP', run: async (c: string, a?: unknown) => {
     try { return { ok: true, data: await conn.send(c, a) }; } catch (e) { say((e as Error).message, true); return { ok: false }; }
   } };
-  TestBed.configureTestingModule({ providers: [provideRouter([{ path: 'files', children: [] }]),
+  TestBed.configureTestingModule({ providers: [provideRouter([{ path: 'files', children: [] }, { path: 'clipboard', children: [] }]),
     { provide: Session, useValue: session }, { provide: FILES_PLUGIN, useValue: files }, { provide: EXTRAS_PLUGIN, useValue: extras }, { provide: WATCH_PLUGIN, useValue: fakePlugin() },
   ] });
   return { files, extras, conn, say, session };
@@ -95,6 +95,23 @@ describe('share sheet', () => {
     }
     expect(t.files.of('send')).toEqual([{ refs: ['r1'] }, { refs: ['r2'] }]);
     expect(TestBed.inject(Router).url).toBe('/files');
+  });
+
+  it('a tapped "Text from" notification shows the Copy page, and sends nothing', async () => {
+    const t = setup();
+    const v = await render(ShareSheet);
+    t.extras.share({ kind: 'sent' });
+    await v.paint();
+    expect(TestBed.inject(Router).url).toBe('/clipboard');
+    expect(v.el.querySelector('[role=dialog]')).toBeNull();
+    expect(t.conn.send).not.toHaveBeenCalled();
+    expect(t.files.of('send')).toEqual([]);
+  });
+
+  it('waits for the laptop longer than it takes to open a link', async () => {
+    const run = vi.fn(async () => ({ ok: true }));
+    await openOnLaptop({ conn: { features: () => null }, run, say() {}, laptopName: () => 'L' } as unknown as Session, 'https://a.com');
+    expect(run).toHaveBeenCalledWith('link.open', { url: 'https://a.com/' }, 15_000);
   });
 
   it('text goes to the clipboard once', async () => {
@@ -186,6 +203,20 @@ describe('pairing and the file service', () => {
     expect(files.calls.map((c: [string, unknown?]) => c[0])).toEqual(['setPairing', 'pushed', 'clearPairing', 'setPairing', 'clearPairing']);
     expect(files.of('pushed')).toEqual([{ message: raw }]);
     conn.disconnect();
+  });
+
+  it('a notification stays while the app is out of view, and goes once the page is seen', async () => {
+    const t = setup();
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const v = await render(SentCard);
+    t.conn.sent.set([{ id: 'l', kind: 'link', url: 'https://a.com/' }]);
+    await v.paint();
+    expect(t.extras.of('sentSeen')).toEqual([]);
+    seen.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await v.paint();
+    expect(t.extras.of('sentSeen')).toEqual([{ id: 'l' }]);
+    seen.mockRestore();
   });
 
   it('keeps sent items once, and only web links', () => {

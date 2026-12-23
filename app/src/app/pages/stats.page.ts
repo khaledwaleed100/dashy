@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { CpuGuidePrefs, CpuTempGuide } from '../cpu-temp-guide';
 import { PageHead } from '../page-head';
 import { bytes, pct, rate } from '../format';
@@ -12,9 +13,10 @@ import { Trace } from '../trace';
 
 @Component({
   selector: 'app-stats-page',
-  imports: [PageHead, Rings, Trace, ScrollFade, Skeleton, CpuTempGuide],
+  imports: [PageHead, Rings, Trace, ScrollFade, Skeleton, CpuTempGuide, RouterLink],
   template: `
     <app-page-head section="stats" />
+    <a class="btn ghost day" routerLink="/history">Last 24 hours</a>
     @if (conn.stats(); as s) {
       <section class="glass hero">
         @if (status(); as st) { <app-rings [cpu]="s.cpu.load" [gpu]="s.gpu?.load ?? null" [word]="st.word" [note]="st.note" /> }
@@ -71,6 +73,7 @@ import { Trace } from '../trace';
     .list h2 { margin-bottom: 0; }
     .wait { padding: var(--card-pad); }
     .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
+    .day { min-height: var(--tap); margin-bottom: var(--gap); text-decoration: none; }
     .boost { margin-top: var(--s3); }
     .setup { width: 100%; padding: 0; text-align: left; color: var(--mint-text); text-decoration: underline; }`,
 })

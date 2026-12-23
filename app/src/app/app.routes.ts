@@ -24,6 +24,7 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'home' },
       { path: 'home', component: HomeSpot },
       { path: 'stats', loadComponent: () => import('./pages/stats.page').then((m) => m.StatsPage) },
+      { path: 'history', loadComponent: () => import('./pages/history.page').then((m) => m.HistoryPage) },
       { path: 'media', loadComponent: () => import('./pages/media.page').then((m) => m.MediaPage) },
       { path: 'youtube', loadComponent: () => import('./pages/youtube.page').then((m) => m.YoutubePage) },
       { path: 'clipboard', loadComponent: () => import('./pages/clipboard.page').then((m) => m.ClipboardPage) },

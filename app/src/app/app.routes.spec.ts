@@ -55,6 +55,15 @@ describe('routes', () => {
     expect(HOME_GRID).toEqual(['stats', 'media', 'youtube', 'clipboard', 'files', 'tasks', 'apps', 'remote', 'touchpad', 'screen', 'controls', 'settings']);
   });
 
+  it('opens History at /history, which is not a Home card', async () => {
+    const h = await open(true);
+    await h.navigateByUrl('/history');
+    expect(h.routeNativeElement?.querySelector('app-page-head h1')?.textContent).toContain('History');
+    expect(HOME_GRID).not.toContain('history');
+    await h.navigateByUrl('/stats');
+    expect(h.routeNativeElement?.querySelector('a[href="/history"]')?.textContent).toContain('Last 24 hours');
+  });
+
   for (const id of HOME_GRID) {
     it(`lazy-loads the ${id} page`, async () => {
       const h = await open(true);

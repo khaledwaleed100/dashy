@@ -1,7 +1,8 @@
-export type SectionId = 'stats' | 'media' | 'youtube' | 'clipboard' | 'files' | 'screen' | 'tasks' | 'apps' | 'remote' | 'touchpad' | 'controls' | 'settings';
+export type SectionId = 'stats' | 'media' | 'youtube' | 'clipboard' | 'files' | 'screen' | 'tasks' | 'apps' | 'remote' | 'touchpad' | 'controls' | 'settings' | 'history';
 
 export const SECTIONS: Record<SectionId, { label: string; icon: string; path: string }> = {
   stats: { label: 'Stats', icon: 'M4 13h6V4H4v9zm0 7h6v-5H4v5zm8 0h8v-9h-8v9zm0-16v5h8V4h-8z', path: '/stats' },
+  history: { label: 'History', icon: 'M4 13h6V4H4v9zm0 7h6v-5H4v5zm8 0h8v-9h-8v9zm0-16v5h8V4h-8z', path: '/history' }, // opened from Stats, not a Home card
   media: { label: 'Media', icon: 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z', path: '/media' },
   youtube: { label: 'YouTube', icon: 'M8 5v14l11-7L8 5z', path: '/youtube' },
   clipboard: { label: 'Clipboard', icon: 'M16 4h-1.18A3 3 0 0 0 12 2a3 3 0 0 0-2.82 2H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-4 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2z', path: '/clipboard' },

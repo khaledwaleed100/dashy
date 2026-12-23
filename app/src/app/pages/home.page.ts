@@ -73,9 +73,9 @@ const NOT_LISTED = "That program isn't in the list. Refresh and try again.";
     .song :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .song b { font: 600 17px/1.25 Barlow, sans-serif; }
     .song small { color: var(--dim); font-size: 14px; }
-    .qhead { display: flex; align-items: center; justify-content: space-between; }
+    .qhead { display: flex; align-items: center; justify-content: space-between; margin-top: var(--s1); h2 { margin: 0; } }
     .edit { width: auto; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--s4); }
-    .qas { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s2); }
+    .qas { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s2); margin-top: var(--s2); }
     .qa { position: relative; display: grid; justify-items: center; align-content: start; min-width: 0; color: var(--text); text-decoration: none; }
     .go, .addtile { display: grid; justify-items: center; align-content: start; gap: 6px; width: 100%; min-height: var(--tap); padding: var(--s2) 2px; border: 0; border-radius: 16px; background: none; color: inherit; font: 500 12px/1.2 Barlow, sans-serif; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
       &:active { background: var(--glass-strong); }

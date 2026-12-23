@@ -11,6 +11,12 @@ public class Plugin {
 
     protected void requestPermissionForAlias(String alias, PluginCall call, String callbackName) {}
 
+    public void startActivityForResult(PluginCall call, android.content.Intent intent, String callbackName) {}
+
+    protected void notifyListeners(String eventName, JSObject data) {}
+
+    public void load() {}
+
     protected void handleOnResume() {}
 
     protected void handleOnPause() {}

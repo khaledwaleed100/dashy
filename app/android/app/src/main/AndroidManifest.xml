@@ -49,6 +49,15 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Files to and from the laptop -->
+        <service
+            android:name=".files.TransferService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+        <receiver
+            android:name=".files.OfferReceiver"
+            android:exported="false" />
     </application>
 
     <!-- Permissions -->

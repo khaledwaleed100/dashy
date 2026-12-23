@@ -87,7 +87,7 @@ function pieces(name: string, ranges: [number, number][]): { t: string; hit: boo
     /* body's overflow-x: hidden makes it a scroll container that never scrolls, and a sticky child would stick to that. "clip" cuts the same without one. */
     ::ng-deep body:has(app-apps-page) { overflow-x: clip; }
     /* Messages go to the bottom here: at the top they would cover the search field. */
-    ::ng-deep body:has(app-apps-page) .toast { top: auto; bottom: calc(var(--dock-h, 80px) + var(--sab) + var(--s5)); }
+    ::ng-deep body:has(app-apps-page) .toast { top: auto; bottom: calc(var(--home-room) + var(--sab) + var(--s5)); }
     .addhead { margin-bottom: var(--s2); display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
     h1 { margin: 0; font: 600 24px/1.15 Barlow, sans-serif; letter-spacing: -.01em; }
     .done { pointer-events: auto; width: auto; min-height: var(--tap); flex: none; }

@@ -9,6 +9,10 @@ V="$(node -v)"
 rm -rf build && mkdir -p build/Dashy/agent
 cp agent/package.json agent/package-lock.json build/Dashy/agent/
 cp -r agent/src build/Dashy/agent/src
+# the release's version, so the laptop can say which one it is (the repository's package.json stays at 0.1.0)
+if [[ "${DASHY_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+  node -e 'const fs=require("fs"),f="build/Dashy/agent/package.json",p=JSON.parse(fs.readFileSync(f));p.version=process.argv[1];fs.writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$DASHY_VERSION"
+fi
 (cd build/Dashy/agent && npm ci --omit=dev --no-audit --no-fund)
 cp "agent/windows/Start Dashy.bat" "agent/windows/Diagnose.bat" build/Dashy/
 if [ -z "${SKIP_NODE:-}" ]; then

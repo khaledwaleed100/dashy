@@ -78,6 +78,7 @@ Fast path, no reply, accepted only after login (an `in` message before login is 
 | `{type:'in', k:'btn', b:'left'\|'right', down:boolean}` | press or release a mouse button | |
 
 - A message that fails validation is ignored: no error reply, no disconnect.
+- **Pacing.** The phone sends the first movement at once, then at most one `move` per screen frame; lifting the finger sends the rest before the button goes up.
 - **Size and rate.** After login an `in` message longer than 4096 characters is dropped (the other post-login messages may be up to 16 MB). Per socket, more than 300 `move`/`scroll` messages in one second are ignored (the excess only). `btn` messages are never dropped by the cap (a lost button-up would leave the button down). Typed text is a command, never an `in` message, so the cap never touches it.
 - **Ordering.** Only `move` and `scroll` may be coalesced (their deltas are summed) before they reach Windows. Button events, key presses and typed text are never dropped, merged or reordered. A button event waits for the movement before it.
 
@@ -175,7 +176,7 @@ Login: `{"type":"hello","token":"<token>","role":"watch","since":<id>,"device":"
 
 The laptop sends, in this order:
 1. `ready`.
-2. The missed alerts, oldest first (those still held: at most 20, from the last 30 minutes). Ones gone stale are left out: `sleep` once the laptop has woken, `shutdown` once the agent has started again, `low` once the laptop has been plugged in.
+2. The missed alerts, oldest first (those still held: at most 20, from the last 30 minutes). Ones gone stale are left out: `sleep` once the laptop has woken, `shutdown` once the agent has started again, `low` once the laptop has been plugged in. A kept `sleep` or `shutdown` is also dropped when readings still arrive more than 2 minutes after it (a cancelled shutdown, or a short sleep with no resume notice).
 3. One `status`.
 4. Then live: each new `alert` once, and a `status` every 2 minutes.
 
@@ -184,6 +185,14 @@ The laptop sends, in this order:
 
 A watcher gets nothing else (no stats, songs, clipboard or files), does not count as a connected phone, and causes no polling. Nothing it sends is acted on or answered; more than 20 messages in a minute closes it (1008 `too many messages`). The laptop pings watchers every 2 minutes and drops one after 6 minutes without a message, ping, pong or any bytes. At most 5 watchers: a further one is closed with 1013 `too many`.
 
+
+## History and alert settings
+| cmd | args | data |
+|---|---|---|
+| `history.get` | `hours`: 1, 6 or 24 | `{step, points}`. `step` is ms per point (1 minute for 1 h and 6 h, 4 minutes for 24 h). Each point is `[t, cpu, cpuTemp, gpu, gpuTemp, ram, battery, top]` (`null` = unknown; `top` = busiest program). Minutes with no point were not recorded. Error: "Pick 1, 6 or 24 hours." |
+| `alerts.get` | | `{settings, temps, cpuTemp, gpuTemp}`: the settings (shared by all phones) and whether temperatures can be read. Answered from memory; the phone also times it for **Reply time** in Settings → About (median of the last 10) |
+| `alerts.set` | `alerts`: part of `{hot:{on,limit}, low:{on,limit}, charged:{on,limit}, power:{on}}` | the settings now. Limits: hot 70 to 105, low 5 to 50, charged 60 to 100. Errors: "That limit isn't allowed.", "Couldn't save the alert settings." |
+| `alerts.test` | | sends a `test` alert to watching phones (at most one per 5 s) |
 
 ## Start with Windows
 | cmd | args | data |

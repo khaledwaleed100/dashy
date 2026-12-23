@@ -15,6 +15,7 @@ import { PAIR_MESSAGES } from './pair-probe';
 import { Session } from './session';
 import { ShareSheet } from './share-sheet';
 import { Sheets } from './sheet';
+import { installStatusBarHiding } from './status-bar-hide';
 
 @Component({
   selector: 'app-root',
@@ -51,7 +52,8 @@ export class App {
     this.go.layer = () => this.home()?.nativeElement;
     const keyboard = inject(PhoneKeyboard); // from the start: it learns the height of the screen without a keyboard
     if (Capacitor.isNativePlatform()) installBackButton(this.router, inject(Sheets), keyboard, this.go);
-    effect(() => { this.path(); window.scrollTo(0, 0); }); // every page opens at its top
+    const statusBar = Capacitor.isNativePlatform() ? installStatusBarHiding(document) : null;
+    effect(() => { this.path(); statusBar?.show(); window.scrollTo(0, 0); }); // every page opens at its top
     let newest = '';
     effect(() => {
       const item = this.conn.sent?.()[0];

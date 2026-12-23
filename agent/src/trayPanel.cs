@@ -101,7 +101,6 @@ public class Panel : Flyout {
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
 
   const int Wide = 390, Edge = 18, Inner = 354, Columns = 39, Rows = 6;
-  static readonly string[] House = { "....#....", "...###...", "..#####..", ".#######.", "#########", ".#######.", ".###.###.", ".###.###." };
 
   readonly Flat full, cancel, receive, decline, files, link, ring, add, quit;
   readonly Flat[] send = new Flat[2];
@@ -419,17 +418,38 @@ public class Panel : Flyout {
     Words(g, text, font, Box(x, y, w, h), colour, TextFormatFlags.Left, true);
   }
 
+  // Dashy's icon: the orange laptop screen seen through a glass phone. Grey while no phone is connected.
+  void Logo(Graphics g, int x, int y) {
+    float k = Px(27) / 65f;
+    Color screen = connected ? Color.FromArgb(217, 83, 30) : Colours.Dim, through = connected ? Color.FromArgb(243, 158, 115) : Palette.Mix(Colours.Dim, Color.White, 0.35f);
+    RectangleF pane = new RectangleF(x + 30.4f * k, y + 12.7f * k, 33.8f * k, 47.8f * k);
+    SmoothingMode was = g.SmoothingMode;
+    g.SmoothingMode = SmoothingMode.AntiAlias;
+    using (GraphicsPath back = Curved(new RectangleF(x, y, 53 * k, 39 * k), 9.5f * k))
+    using (Brush b = new SolidBrush(screen)) g.FillPath(b, back);
+    using (GraphicsPath front = Curved(pane, 8.8f * k))
+    using (LinearGradientBrush glass = new LinearGradientBrush(RectangleF.Inflate(pane, 1, 1), through, Color.FromArgb(98, 101, 112), 55f))
+    using (Pen rim = new Pen(Color.FromArgb(225, 230, 238), Math.Max(1f, 1.8f * k))) { g.FillPath(glass, front); g.DrawPath(rim, front); }
+    g.SmoothingMode = was;
+  }
+
+  static GraphicsPath Curved(RectangleF r, float q) {
+    GraphicsPath p = new GraphicsPath();
+    p.AddArc(r.X, r.Y, 2 * q, 2 * q, 180, 90);
+    p.AddArc(r.Right - 2 * q, r.Y, 2 * q, 2 * q, 270, 90);
+    p.AddArc(r.Right - 2 * q, r.Bottom - 2 * q, 2 * q, 2 * q, 0, 90);
+    p.AddArc(r.X, r.Bottom - 2 * q, 2 * q, 2 * q, 90, 90);
+    p.CloseFigure();
+    return p;
+  }
+
   protected override void OnPaint(PaintEventArgs e) {
     Graphics g = e.Graphics;
     Palette p = Colours;
     PaintBack(g);
     using (Pen pen = new Pen(p.Line)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
 
-    int pitch = Math.Max(2, Px(3)), dot = pitch - Math.Max(1, pitch / 4);
-    using (Brush b = new SolidBrush(connected ? p.Accent : p.Dim))
-      for (int j = 0; j < House.Length; j++)
-        for (int i = 0; i < House[j].Length; i++)
-          if (House[j][i] == '#') g.FillRectangle(b, Px(Edge) + i * pitch, Px(26) + j * pitch, dot, dot);
+    Logo(g, Px(Edge), Px(26));
     Write(g, head, bold, 54, Edge, 199, 40, p.Text);
 
     if (offer != null) {

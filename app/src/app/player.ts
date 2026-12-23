@@ -2,6 +2,7 @@ import { Component, DestroyRef, computed, effect, inject, input, output, signal,
 import { appName } from './appname';
 import { Backgrounds } from './backdrop';
 import { BLUR_PHOTO } from './blur-photo';
+import { Icon } from './icon';
 import { activeLine, fmtTime, positionAt, vivid } from './playback';
 import type { ArtState, LyricsState, TrackState } from './protocol';
 
@@ -32,6 +33,7 @@ const GLOW_PX = 40;
 
 @Component({
   selector: 'app-player',
+  imports: [Icon],
   host: { '[style.--accent]': 'accent()' },
   template: `
     @if (track(); as t) {
@@ -40,7 +42,7 @@ const GLOW_PX = 40;
         @for (k of [t.key]; track k) {
           <div class="art" [class.paused]="!t.playing">
             @if (artSrc(); as src) { <img [src]="src" [alt]="'Cover of ' + t.album" /> }
-            @else { <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z" /></svg> }
+            @else { <app-icon name="media" /> }
             @if (t.playing) { <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span> }
           </div>
         }
@@ -62,7 +64,7 @@ const GLOW_PX = 40;
       </div>
     } @else {
       <div class="idle">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z" /></svg>
+        <app-icon name="media" />
         <h2>Nothing is playing</h2>
         <p>Start a song on your laptop and it shows up here.</p>
       </div>
@@ -113,7 +115,7 @@ const GLOW_PX = 40;
       transition: transform .6s var(--ease); animation: artIn .7s var(--ease) both; display: grid; place-items: center; }
     .art.paused { transform: scale(.92); box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--acc) 35%, transparent), 0 0 0 1px #ffffff14; }
     .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .art > svg { width: 38%; fill: var(--dim); opacity: .6; }
+    .art > app-icon { width: 38%; height: 38%; }
     @keyframes artIn { from { opacity: 0; transform: scale(.88) translateY(8px); } }
     .eq { position: absolute; left: var(--s4); bottom: var(--s4); display: flex; align-items: flex-end; gap: 3px; height: 20px; padding: 6px 8px; border-radius: 10px; background: #000c; box-sizing: content-box; }
     .eq i { width: 3px; height: 100%; border-radius: 2px; background: var(--acc); transform-origin: bottom; animation: eq 900ms ease-in-out infinite alternate; }
@@ -135,7 +137,7 @@ const GLOW_PX = 40;
     .bar i { display: block; height: 100%; border-radius: 6px; background: var(--acc); transition: transform .26s linear; }
     .times { display: flex; justify-content: space-between; margin-top: var(--s2); font-size: 13px; color: var(--dim); }
     .idle { flex: 1; align-content: center; text-align: center; padding: var(--s5) 0; display: grid; justify-items: center; gap: var(--s2);
-      svg { width: 64px; fill: var(--dim); opacity: .5; } h2 { margin: var(--s2) 0 0; font: 700 28px 'Barlow Condensed', sans-serif; } p { margin: 0; color: var(--dim); } }
+      app-icon { width: 72px; height: 72px; } h2 { margin: var(--s2) 0 0; font: 700 28px 'Barlow Condensed', sans-serif; } p { margin: 0; color: var(--dim); } }
     .transport { display: flex; justify-content: center; align-items: center; gap: var(--s2); margin: var(--s3) auto; width: fit-content; max-width: 100%; padding: var(--s2) var(--s1); border-radius: 44px; }
     .side { width: var(--tap); min-height: var(--tap); height: var(--tap); flex: none; }
     .round.side svg { width: 22px; height: 22px; }

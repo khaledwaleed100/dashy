@@ -4,6 +4,7 @@ import { readClipSeen, unseenClips } from '../home-util';
 import { HOME_GRID, SECTIONS } from '../sections';
 import { Session } from '../session';
 import { Sheet } from '../sheet';
+import { Icon } from '../icon';
 import { iconQueue } from '../icon-queue';
 import { DISCORD, QUICK_MAX, QuickActions, discordButton } from '../quick-actions';
 import { dropIndex } from '../quick-reorder';
@@ -18,12 +19,12 @@ function setupDone(): boolean {
 
 @Component({
   selector: 'app-home-page',
-  imports: [RouterLink, Sheet],
+  imports: [RouterLink, Sheet, Icon],
   template: `
     @if (playing(); as t) {
       <a class="now glass" routerLink="/media">
         @if (cover(); as src) { <img class="art" [src]="src" alt="" /> }
-        @else { <span class="art" aria-hidden="true"><svg viewBox="0 0 24 24"><path [attr.d]="sections.media.icon" /></svg></span> }
+        @else { <span class="art" aria-hidden="true"><app-icon name="media" /></span> }
         <span class="song"><b dir="auto">{{ t.title || 'Unknown title' }}</b><small dir="auto">{{ t.artist || 'Playing on your laptop' }}</small></span>
       </a>
     }
@@ -31,7 +32,7 @@ function setupDone(): boolean {
     <nav class="grid" aria-label="All sections">
       @for (id of ids; track id) {
         <a class="tile rip" [routerLink]="sections[id].path">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sections[id].icon" /></svg>
+          <app-icon [name]="id" />
           <span class="lbl">{{ sections[id].label }}</span>
           @if (id === 'stats' && hottest() !== null) { <span class="heat"><span class="sr">hottest part </span>{{ hottest() }}°</span> }
           @if (id === 'clipboard' && unseen() > 0) { <span class="badge">{{ unseen() }}<span class="sr"> new</span></span> }
@@ -85,8 +86,7 @@ function setupDone(): boolean {
     :host { display: block; }
     h2 { margin: var(--s5) 0 var(--s3); }
     .now { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); margin-bottom: var(--gap); min-height: var(--tap); color: var(--text); text-decoration: none; }
-    .art { flex: none; width: 56px; height: 56px; border-radius: 16px; object-fit: cover; display: grid; place-items: center; background: var(--glass-strong);
-      svg { width: 28px; height: 28px; fill: var(--mint); } }
+    .art { flex: none; width: 56px; height: 56px; border-radius: 16px; object-fit: cover; display: grid; place-items: center; background: var(--glass-strong); }
     .song { min-width: 0; display: grid; gap: 2px; }
     .song :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .song b { font: 600 17px/1.25 Barlow, sans-serif; }
@@ -120,8 +120,6 @@ function setupDone(): boolean {
     .grid { display: flex; flex-wrap: wrap; gap: var(--grid-gap); } /* three columns; fewer when large text needs the room, so no word is broken */
     .tile { position: relative; overflow: hidden; flex: 1 1 calc((100% - 2 * var(--grid-gap)) / 3 - .1px); min-width: min-content; display: flex; flex-direction: column; justify-content: space-between; gap: var(--s2); min-height: 92px; padding: var(--s3) 10px; color: var(--text); text-decoration: none; font: 600 15px/1.25 Barlow, sans-serif;
       background: linear-gradient(160deg, var(--glass-strong), var(--glass) 60%); border: 1px solid var(--glass-border); border-radius: 20px; box-shadow: inset 0 1px 0 var(--glass-hi); }
-    .tile svg { flex: none; width: 24px; height: 24px; fill: var(--mint); }
-    :host-context(html.photo) :is(.tile, .art) svg { fill: color-mix(in srgb, var(--mint) 45%, var(--text)); } /* readable on any photo */
     .tile:active { background: var(--glass-strong); }
     .tile:focus-visible, .now:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
     .heat { position: absolute; top: 14px; right: 10px; font-size: 15px; line-height: 20px; }

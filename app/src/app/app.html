@@ -2,7 +2,7 @@
 
 <ng-template #head>
   <header class="top">
-    <div class="brand">Dashy</div>
+    <div class="brand"><app-logo />Dashy</div>
     <div class="meta">
       @if (conn.stats()?.battery; as b) { <span class="bat">{{ b.charging ? 'Charging' : 'Battery' }} {{ b.percent }}%</span> }
       <span class="pill" [class]="conn.state()"><i></i>{{ conn.state() === 'online' ? 'Online' : conn.state() === 'idle' ? 'Idle' : 'Connecting' }}</span>

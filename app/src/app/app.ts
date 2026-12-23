@@ -6,6 +6,7 @@ import { Capacitor } from '@capacitor/core';
 import { filter, map } from 'rxjs';
 import { Backdrop, Backgrounds } from './backdrop';
 import { installBackButton } from './back';
+import { Logo } from './icon';
 import { GoHome, HomeButton } from './home-button';
 import { OfferSheet } from './offer-sheet';
 import { HomePage } from './pages/home.page';
@@ -19,7 +20,7 @@ import { installStatusBarHiding } from './status-bar-hide';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, NgTemplateOutlet, HomeButton, HomePage, Backdrop, OfferSheet, ShareSheet],
+  imports: [RouterOutlet, NgTemplateOutlet, HomeButton, HomePage, Backdrop, OfferSheet, ShareSheet, Logo],
   styleUrl: './app.scss',
   templateUrl: './app.html',
 })

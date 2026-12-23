@@ -65,7 +65,17 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -2; background:
 #app { display: flex; flex-direction: column; height: 100vh; }
 header { display: flex; align-items: center; gap: 26px; width: 100%; max-width: 1240px; margin: 0 auto; padding: 16px 28px 6px; }
 header > b { display: flex; align-items: center; gap: 10px; font-size: 19px; }
-#house { width: 26px; height: 26px; fill: var(--accent); }
+#logo { width: 32px; height: 30px; }
+/* icons like Dashy's own: a solid piece, and a pane of glass in front (the phone app's icon.ts) */
+.ic, .defs { --far: #59606e; --rim: #dfe5ee; --sign: #fff; }
+:root[data-mode='light']:not([data-photo]) :is(.ic, .defs) { --far: #fff; --rim: var(--edge); --sign: var(--text); }
+.defs { position: absolute; }
+.ic { width: 22px; height: 22px; margin: -4px 7px -5px -3px; overflow: visible; }
+.ic .back { fill: var(--accent); }
+.defs .near { stop-color: color-mix(in srgb, var(--accent) 50%, #fff); }
+.defs .far { stop-color: var(--far); stop-opacity: .92; }
+.ic .pane { fill: url(#pane); stroke: var(--rim); stroke-linejoin: round; }
+.ic .mark { fill: none; stroke: var(--sign); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 nav { display: flex; gap: 4px; margin-left: auto; }
 main { flex: 1; min-height: 0; overflow: auto; padding: 6px clamp(28px, 4vw, 44px) 14px; display: flex; flex-direction: column; }
 section { flex: 1 0 auto; display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 1150px; margin: 0 auto; }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon in one colour, for phones that tint icons to match the wallpaper: laptop screen and phone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M38.5,33h23a6.5,6.5 0,0 1,6.5 6.5v0.5h-8.5a9,9 0,0 0,-9 9v11h-12a6.5,6.5 0,0 1,-6.5 -6.5v-14a6.5,6.5 0,0 1,6.5 -6.5z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M59.5,42.5h10.5a6.5,6.5 0,0 1,6.5 6.5v19.5a6.5,6.5 0,0 1,-6.5 6.5h-10.5a6.5,6.5 0,0 1,-6.5 -6.5v-19.5a6.5,6.5 0,0 1,6.5 -6.5z M60,45.5a4,4 0,0 0,-4 4v18.5a4,4 0,0 0,4 4h9.5a4,4 0,0 0,4 -4v-18.5a4,4 0,0 0,-4 -4z M62,67.5h5.5v2h-5.5z" />
+</vector>

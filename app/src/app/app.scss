@@ -1,5 +1,6 @@
 :host { display: block; min-height: 100dvh; }
 h1, .brand { margin: 0; font: 600 26px/1 Barlow, sans-serif; letter-spacing: -.01em; }
+.brand { display: flex; align-items: center; gap: 9px; app-logo { flex: none; width: 30px; height: 28px; padding: 1px; border-radius: 8px; } }
 
 /* One horizontal gutter for everything */
 .top, .page { padding-inline: var(--page-x); max-width: 560px; margin-inline: auto; }

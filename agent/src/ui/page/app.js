@@ -901,13 +901,6 @@ addEventListener('hashchange', () => {
   else { autoPair = false; arrive(to); }
 });
 
-// the pixel house of the phone app (cubes.ts)
-['....#....', '...###...', '..#####..', '.#######.', '#########', '.#######.', '.###.###.', '.###.###.'].forEach((row, y) => [...row].forEach((c, x) => {
-  if (c !== '#') return;
-  const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-  for (const [name, value] of [['x', x + 0.07], ['y', y + 0.5], ['width', 0.84], ['height', 0.84]]) r.setAttribute(name, value);
-  $('house').append(r);
-}));
 addEventListener('pagehide', () => {
   if (key) fetch('/api/bye', { method: 'POST', keepalive: true, headers: { 'X-Dashy-Key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: me }) }).catch(() => {});
 });

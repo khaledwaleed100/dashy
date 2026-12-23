@@ -1,4 +1,5 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { CpuGuidePrefs, CpuTempGuide } from '../cpu-temp-guide';
 import { PageHead } from '../page-head';
 import { bytes, pct, rate } from '../format';
 import { PowerState } from '../power-state';
@@ -11,7 +12,7 @@ import { Trace } from '../trace';
 
 @Component({
   selector: 'app-stats-page',
-  imports: [PageHead, Rings, Trace, ScrollFade, Skeleton],
+  imports: [PageHead, Rings, Trace, ScrollFade, Skeleton, CpuTempGuide],
   template: `
     <app-page-head section="stats" />
     @if (conn.stats(); as s) {
@@ -26,7 +27,9 @@ import { Trace } from '../trace';
 
       <section class="glass list">
         <ul class="rows">
-          <li><span>CPU temperature</span><b>{{ s.cpu.temp === null ? '—' : s.cpu.temp + '°C' }}</b></li>
+          <li><span>CPU temperature</span><b>{{ s.cpu.temp === null ? '—' : s.cpu.temp + '°C' }}</b>
+            @if (s.cpu.temp === null && canSetUp()) { <button class="link setup" (click)="guide.set(true)">Set up CPU temperature</button> }
+          </li>
           @if (s.gpu; as g) {
             <li><span>GPU temperature</span><b>{{ g.temp }}°C</b></li>
             <li class="bar"><span>VRAM</span><b>{{ bytes(g.vramUsed) }} of {{ bytes(g.vramTotal) }}</b><u [style.--w]="pct(g.vramUsed, g.vramTotal)"></u></li>
@@ -56,7 +59,8 @@ import { Trace } from '../trace';
       <p class="sr" role="status">Connecting to your laptop…</p>
       <section class="glass wait" aria-hidden="true"><app-skeleton [rows]="4" /></section>
       <section class="glass wait" aria-hidden="true"><app-skeleton [rows]="3" /></section>
-    }`,
+    }
+    <app-cpu-temp-guide [(open)]="guide" />`,
   styles: `
     :host { display: block; }
     .hero { padding: var(--s5) var(--s4) var(--s4); }
@@ -67,7 +71,8 @@ import { Trace } from '../trace';
     .list h2 { margin-bottom: 0; }
     .wait { padding: var(--card-pad); }
     .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
-    .boost { margin-top: var(--s3); }`,
+    .boost { margin-top: var(--s3); }
+    .setup { width: 100%; padding: 0; text-align: left; color: var(--mint-text); text-decoration: underline; }`,
 })
 export class StatsPage {
   private readonly session = inject(Session);
@@ -77,6 +82,10 @@ export class StatsPage {
   protected readonly pct = pct;
   private readonly power = inject(PowerState);
   protected readonly boosting = this.power.boosting;
+  protected readonly guide = signal(false);
+  private readonly guidePrefs = inject(CpuGuidePrefs);
+  // an old laptop program (no alerts either) can't say what is missing
+  protected readonly canSetUp = computed(() => !this.guidePrefs.hidden() && !!this.conn.features()?.includes('alerts'));
   protected readonly status = computed(() => { const s = this.conn.stats(); return s ? statusOf(s) : null; });
   protected readonly cpuHist = computed(() => this.conn.history().map((s) => s.cpu.load));
   protected readonly gpuHist = computed(() => (this.conn.stats()?.gpu ? this.conn.history().map((s) => s.gpu?.load ?? 0) : null));

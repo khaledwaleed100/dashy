@@ -2,6 +2,7 @@
 import { signal } from '@angular/core';
 import { vi } from 'vitest';
 import type { ConnState } from './connection';
+import type { Stats } from './protocol';
 import type { WatchPlugin, WatchStatus } from './watch';
 
 export function fakePlugin() {
@@ -24,6 +25,6 @@ export function fakePlugin() {
 export function fakeConn(send: (cmd: string, args?: Record<string, unknown>, timeoutMs?: number) => Promise<unknown> = async () => ({})) {
   return {
     state: signal<ConnState>('online'), features: signal<string[] | null>(['watch', 'history', 'alerts']),
-    laptopName: signal(''), badCode: signal(false), send, connect: () => {}, disconnect: () => {},
+    stats: signal<Stats | null>(null), laptopName: signal(''), badCode: signal(false), send, connect: () => {}, disconnect: () => {},
   };
 }

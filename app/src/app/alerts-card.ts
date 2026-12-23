@@ -1,4 +1,5 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { CpuTempGuide } from './cpu-temp-guide';
 import type { AlertSettings } from './protocol';
 import { Session } from './session';
 import { Watch, onResume } from './watch';
@@ -17,6 +18,7 @@ const ROWS: Row[] = [
 
 @Component({
   selector: 'app-alerts-card',
+  imports: [CpuTempGuide],
   template: `
     <section class="glass group">
       <h2>Alerts</h2>
@@ -68,6 +70,9 @@ const ROWS: Row[] = [
               @if (row.kind === 'hot') {
                 <div class="temps">
                   <p class="hint">{{ watched(l) }}</p>
+                  @if (!l.cpuTemp && conn.stats()?.cpu?.temp == null) {
+                    <button class="btn ghost small rip" (click)="guide.set(true)">Set up CPU temperature</button>
+                  }
                 </div>
               }
             </div>
@@ -85,7 +90,8 @@ const ROWS: Row[] = [
           <button class="btn ghost small rip" (click)="read()">Try again</button>
         }
       }
-    </section>`,
+    </section>
+    <app-cpu-temp-guide [(open)]="guide" (openChange)="$event || read()" />`,
   styles: `
     :host { display: block; }
     .hint, .warn { margin: 0; }
@@ -98,7 +104,8 @@ const ROWS: Row[] = [
 export class AlertsCard {
   protected readonly session = inject(Session);
   protected readonly watch = inject(Watch);
-  private readonly conn = this.session.conn;
+  protected readonly conn = this.session.conn;
+  protected readonly guide = signal(false);
   protected readonly rows = ROWS;
   protected readonly laptop = signal<Laptop | null>(null);
   protected readonly failed = signal(false);

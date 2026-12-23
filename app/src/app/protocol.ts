@@ -47,6 +47,8 @@ export type PowerInfo = { keepAwake: boolean; screen: boolean; until: number | n
 /** One entry of `file.list`: a file in the laptop's "To phone" folder (`at` = modified time, epoch ms). */
 export type OutFile = { name: string; size: number; at: number };
 
+/** Reply of `sensors.get`: why there is or isn't a processor temperature. off: nothing answers, or it is something else. */
+export type LhmState = 'ok' | 'off' | 'locked' | 'no-temp';
 /** Reply of `startup.get` / `startup.set`. other: a Dashy in another folder is the one that starts with Windows. */
 export type StartupInfo = { supported: boolean; on: boolean; other?: boolean };
 /** The laptop's alert choices, shared by every paired phone. */

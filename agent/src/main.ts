@@ -13,7 +13,9 @@ import { createStartup, fakeStartup } from './startup.ts';
 import { startServer } from './server.ts';
 import { statusOf } from './watchers.ts';
 import type { Reading } from './collect.ts';
-import { openBrowser, startPairingPage } from './pairingPage.ts';
+import { createUiApi, type UiApi } from './ui/api.ts';
+import { createReceived } from './ui/files.ts';
+import { askToShow, openBrowser, startUiServer, type UiServer } from './ui/server.ts';
 import { createCollector } from './collect.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
 import { createFakeClipboard } from './clipboard.ts';
@@ -59,6 +61,10 @@ try { version = JSON.parse(readFileSync(dirname(fileURLToPath(import.meta.url)) 
 const info = { name: hostname(), version };
 
 let push: (m: ServerMsg) => void = () => {};
+let quit: () => void = () => process.exit(0);
+let ui: UiServer | null = null;
+let uiApi: UiApi;
+const showWindow = () => { if (ui && !process.env.NO_BROWSER) openBrowser(ui.url); };
 let server: Awaited<ReturnType<typeof startServer>>;
 let saveHistory: () => Promise<void> = async () => {}; // a second launch that never gets the port must not write
 let saveAlerts: () => Promise<void> = async () => {};
@@ -89,7 +95,7 @@ const files = createFiles({ store: fileStore });
 setInterval(() => { files.expire().catch(() => {}); fileStore.cleanStale().catch(() => {}); }, 60_000).unref(); // cleanStale skips live transfers and parts younger than 10 min
 process.on('exit', () => power.close());
 // Ctrl+C / closing the window: let go of any held button or key, save the history and the alert state, and let a queued alert out
-installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent]);
+quit = installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent]);
 // Windows' own sleep, shutdown and battery notices. Started once the port is ours.
 const powerWatch = real ? createPowerWatch({
   onEvent: (e) => {
@@ -114,6 +120,9 @@ const alerts = createAlerts({
 });
 let latest: Reading | null = null; // what watching phones are told
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
+// One of each, shared by the phones and the window.
+const youtube = win ? createYouTube((launch) => choice.connect(launch), { choice, onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }) : fakeYouTube({ onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) });
+const startup = win ? createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }) : process.env.FAKE ? fakeStartup() : undefined;
 server = await startServer({
   port, token, info, input,
   watch: { missed: (since) => alerts.missed(since), status: () => statusOf(latest, Date.now()) },
@@ -121,7 +130,7 @@ server = await startServer({
   clipboard: win ? win.clipboard : fakeClip.source,
   clipFiles: win ? nodeClipFiles(CLIP_DIR) : fakeClip.files, // the server empties it at start
   dispatchFor: (clipboard) => createDispatcher(win ? win.controls : fakeControls(fake.control, fake.pick), {
-    youtube: win ? createYouTube((launch) => choice.connect(launch), { choice, onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }) : fakeYouTube({ onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }),
+    youtube,
     clipboard,
     tasks,
     apps,
@@ -133,7 +142,7 @@ server = await startServer({
     history,
     alerts,
     sensors: process.env.FAKE ? async () => ({ lhm: lhmAsIf }) : collector.sensors,
-    startup: win ? createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }) : process.env.FAKE ? fakeStartup() : undefined,
+    startup,
   }),
   media: win ? win.media : fake.source,
   lyrics: win ? undefined : async (t) => fakeLyrics(t),
@@ -141,6 +150,13 @@ server = await startServer({
 push = (m) => server.broadcast(m);
 alerts.onAlert((a) => { alertSent = server.alert(a); });
 console.log(`Received files go to: ${filesDir}`);
+uiApi = createUiApi({
+  ...info, ip, config, save: (c) => saveConfig(agentDir, c), rekey: (t) => server.rekey(t),
+  phones: () => server.phones(), reading: () => latest, history, alerts, youtube, startup,
+  media: win ? win.media : fake.source,
+  files: createReceived({ dir: filesDir, run: real ? runPowerShell : async () => '{"ok":true}' }),
+  logFile: join(agentDir, 'dashy.log'), show: showWindow, quit: () => quit(),
+});
 // Record only as the agent that owns the port.
 const recorder = createRecorder({
   light: process.env.FAKE ? async () => {
@@ -164,8 +180,11 @@ setInterval(() => void history.flush(), 600_000).unref();
 // Only now that this agent owns the port: a second launch must not delete the first agent's in-flight parts.
 fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] could not clean old partial files: ${(e as Error).message}`)); // never fatal
 } catch (e) {
-  // Started by Windows while Dashy is already open: nothing to say.
-  if (atStartup && (e as Error).message === 'PORT_IN_USE' && await isDashyRunning(port, token)) process.exit(0);
+  // Dashy is already open: bring its window up. Started by Windows, there is nothing to say or show.
+  if ((e as Error).message === 'PORT_IN_USE' && await isDashyRunning(port, token)) {
+    if (!atStartup && !await askToShow(agentDir)) console.log('Dashy is already running.');
+    process.exit(0);
+  }
   console.error((e as Error).message === 'PORT_IN_USE'
     ? `Port ${port} is already in use — is the agent already running?`
     : (e as Error).message);
@@ -174,8 +193,5 @@ fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeStri
 const payload = pairingPayload(ip, port, token);
 console.log(await QRCode.toString(payload, { type: 'terminal', small: true }));
 console.log('Pairing code (scan the QR or paste this in the app):\n' + payload);
-const page = await startPairingPage(payload, 8788, () => ({ phones: server.phones() }));
-if (page) {
-  console.log(`\nA bigger QR code is at ${page.url}`);
-  if (!process.env.NO_BROWSER && !atStartup) openBrowser(page.url);
-}
+ui = await startUiServer({ agentDir, api: uiApi });
+if (!atStartup) showWindow();

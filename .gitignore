@@ -2,6 +2,7 @@ node_modules
 dist
 agent/config.json
 agent/config.json.tmp
+agent/ui.json
 agent/config.bad.json
 agent/alerts-state.json
 agent/alerts-state.json.tmp

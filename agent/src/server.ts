@@ -19,8 +19,9 @@ const STARTUP_TIMEOUTS_MS: Partial<Record<Cmd, number>> = { 'startup.get': 12_00
 const MAX_AUTHED_MESSAGE = 16_000_000; // clipboard pictures; before login only 4 KB is accepted
 const FEATURES = ['watch', 'history', 'alerts'];
 
-export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; broadcast(m: ServerMsg): void; alert(a: Alert): Promise<void> }> {
-  const { token, intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
+export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; broadcast(m: ServerMsg): void; alert(a: Alert): Promise<void>; rekey(token: string): void }> {
+  let { token } = o; // rekey() replaces it
+  const { intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
   const { normalMs = 5000, slowMs = 35_000, perCommandMs = COMMAND_TIMEOUTS_MS } = o.timeouts ?? {};
   const { pingMs = 2000, deadMs = 5000 } = o.heartbeat ?? {}; // a phone whose Wi-Fi died is noticed within deadMs (a browser answers pings by itself)
   const limitFor = (cmd: Cmd) => perCommandMs[cmd] ?? STARTUP_TIMEOUTS_MS[cmd] ?? (SLOW_COMMANDS.has(cmd) ? slowMs : normalMs);
@@ -166,6 +167,12 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         phones: () => authed.size,
         broadcast: (m: ServerMsg) => authed.forEach((ws) => send(ws, m)),
         alert: (a: Alert) => watchers.alert(a), // to watchers only
+        // A new pairing code: every phone and watcher is cut off at once, and only the new token gets in.
+        rekey: (next: string) => {
+          token = next;
+          for (const ws of wss.clients) { watchers.remove(ws); authed.delete(ws); ws.terminate(); }
+          if (o.input) releaseInput();
+        },
         close: () => new Promise<void>((r) => {
           clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat);
           watchers.close();

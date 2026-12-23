@@ -2,7 +2,7 @@
 // what `also` holds beside it (neither waits for the other), but never wait more than waitMs before exiting.
 export type ShutdownProcess = { on(ev: string, fn: () => void): unknown; exit(code?: number): unknown };
 
-export function installShutdownRelease(input: { release(): Promise<void> }, proc: ShutdownProcess, waitMs = 1000, also: (() => Promise<void>)[] = []): void {
+export function installShutdownRelease(input: { release(): Promise<void> }, proc: ShutdownProcess, waitMs = 1000, also: (() => Promise<void>)[] = []): () => void {
   let stopping = false;
   const stop = () => {
     if (stopping) return;
@@ -14,4 +14,5 @@ export function installShutdownRelease(input: { release(): Promise<void> }, proc
   };
   for (const sig of ['SIGINT', 'SIGHUP', 'SIGBREAK']) proc.on(sig, stop);
   proc.on('exit', () => { if (!stopping) void Promise.resolve().then(() => input.release()).catch(() => {}); }); // best effort: nothing can be awaited here
+  return stop; // Quit in the window ends the same way
 }

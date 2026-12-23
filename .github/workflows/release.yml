@@ -97,14 +97,13 @@ jobs:
           # fixed names only on a normal release: the README's "latest" links point at them
           if [ -z "$PRE" ]; then FILES+=(dashy.apk dashy-windows.zip); fi
           gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
-          **What's new in 0.12**
-          - Files of any size both ways; the other side is asked first (Receive or Decline).
-          - Share photos, files, text and links from any Android app to Dashy.
-          - Open a link on the laptop, or send a link or copied text to the phone.
-          - Scan a paper into a PDF on the phone.
-          - Ring my phone from the laptop, even on silent.
-          - Recent copies, colours and your own photo for the window, and a small widget.
-          - The phone's top bar hides while you scroll down.
+          **What's new in 0.13**
+          - A new laptop window: your laptop and phone side by side, with files crossing between them as pixels.
+          - Click the icon beside the clock for a small panel; double-click it for the full window. Quit is in the panel too.
+          - Discord mute and deafen buttons for Quick actions (the app shows you how to set them up once).
+          - Hidden apps: Tasks shows programs with no window, and your phone is told when one uses a lot for 5 minutes.
+          - The video Dashy plays on YouTube no longer shows in Media.
+          - Panels that slide up on the phone are no longer see-through.
 
           **Update the phone and the laptop, both.** Install the new `.apk` over the old app. On the laptop, quit Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired.
 
@@ -119,7 +118,8 @@ jobs:
           - Files over 4 GB don't fit on a FAT32 USB drive. Some cloud files must be saved on the phone before sharing.
           - Scanning needs internet the first time. Copied pictures still use Windows' temporary folder while a phone is connected.
           - On the phone, files now land in `Download/Dashy`.
-          - Voice-note transcription is not in this version.
+          - Discord doesn't tell Dashy whether you are muted. The hidden apps check isn't an antivirus, and learns for 3 days.
+          - A YouTube tab you open yourself in your own browser still shows in Media.
 
           See the README for troubleshooting.
           NOTES

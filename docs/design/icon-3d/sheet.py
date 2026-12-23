@@ -1,0 +1,15 @@
+import base64,sys
+sys.path.insert(0,'..'); g={}; import os; os.chdir('..'); exec(open('gen.py').read().split("A={")[0],g); os.chdir('m')
+b=lambda p:base64.b64encode(open(p,'rb').read()).decode()
+V=[('night','Night','Your last choice of colours: dark blue, white and mint.','radial-gradient(circle at 35% 20%,#2b3a5e,#0e1524)','#14505a'),('teal','Teal','Dashy green, with a warm cream laptop.','radial-gradient(circle at 35% 20%,#15857a,#08443f)','#0a3a3a'),('mint','Mint','Bright and fresh. Easy to spot on a dark screen.','radial-gradient(circle at 35% 20%,#a5f7e8,#43d3bd)','#0b5d55'),('sand','Sand','Warm, like the Sand theme.','radial-gradient(circle at 35% 20%,#ffdcbc,#f7a872)','#7c3413')]
+def tiny(bg,scr,c): # beside the clock: only the face
+  return f'<svg viewBox="0 0 16 16" style="width:100%;height:100%;display:block"><rect width="16" height="11.500" rx="3" fill="{c}"/><rect x="1.500" y="1.500" width="13" height="8.500" rx="1.800" fill="{scr}"/><rect x="4" y="3" width="2" height="3.200" rx="1" fill="#f6fffd"/><rect x="10" y="3" width="2" height="3.200" rx="1" fill="#f6fffd"/><path d="M5.800 6.900q2.200 2.300 4.400 0" stroke="#f6fffd" stroke-width="1.300" fill="none" stroke-linecap="round"/><rect y="12.800" width="16" height="2.700" rx="1.350" fill="#ffa468"/></svg>'
+out=''
+for n,(k,t,d,bg,scr) in enumerate(V,1):
+  im=f'<img src="data:image/png;base64,{b(k+".png")}">'
+  ti=lambda c:tiny(bg,scr,c)
+  bar=lambda c,l:f'<div class="bar {c}"><i class=t32 style="background:{bg}">{im}</i><span></span><i class=t16>{ti(l)}</i><b>18:42</b></div>'
+  out+=f'<section><i class=hero style="background:{bg}">{im}</i><div><h2>{n}. {t}</h2><p>{d}</p><div class=u><i class=big style="background:{bg}"><img src="data:image/png;base64,{b(k+"-round.png")}"></i><div>{bar("dk","#e9f0f6")}{bar("lt","#0e4f49")}</div></div></div></section>'
+open('sheet.html','w').write(f"""<meta charset=utf8><style>{g['fonts']}*{{box-sizing:border-box}}body{{margin:0;font:400 18px/1.4 B;color:#16211f;background:#e9eeed;width:1280px;padding:40px}}h1{{font:600 34px/1.15 B;margin:0 0 6px}}h2{{font:600 24px B;margin:0}}p{{margin:0;color:#46534f}}
+main{{display:grid;grid-template-columns:1fr 1fr;column-gap:44px;margin-top:20px}}section{{display:grid;grid-template-columns:260px 1fr;gap:24px;align-items:center;padding:24px 0;border-top:1px solid #c5cfcc}}i{{display:block;overflow:hidden}}img{{display:block;width:100%;height:100%}}.hero{{width:260px;height:260px;border-radius:60px}}
+.u{{margin-top:14px;display:grid;gap:10px}}.big{{width:92px;height:92px;border-radius:50%}}.bar{{display:flex;align-items:center;gap:10px;height:46px;padding:0 12px;border-radius:8px;margin:6px 0;font-size:14px}}.bar span{{flex:1}}.bar b{{font-weight:400}}.dk{{background:#1f2227;color:#fff}}.lt{{background:#f6f8fa;color:#222}}.t32{{width:34px;height:34px;border-radius:7px}}.t16{{width:16px;height:16px}}</style><h1>Laptop and phone, Dashy's own version</h1><p>Large, then as a round phone icon, on the taskbar, and only the face beside the clock.</p><main>{out}</main>""")

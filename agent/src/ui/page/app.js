@@ -209,7 +209,7 @@ function render(next) {
   state = next;
   const { phones, reading: r, playing: p } = next;
   if (page === null) {
-    autoPair = phones === 0;
+    autoPair = phones === 0 && wanted !== 'files';
     const first = wanted || (autoPair ? 'phones' : 'overview');
     wanted = null;
     go(first);

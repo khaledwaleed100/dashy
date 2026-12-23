@@ -1,23 +1,41 @@
 import { App } from '@capacitor/app';
 import type { Router } from '@angular/router';
+import type { GoHome } from './home-button';
+import type { PhoneKeyboard } from './phone-keyboard';
 import type { Sheets } from './sheet';
-import { setNav } from './motion';
 
-export type BackAction = 'close-sheet' | 'exit' | 'back';
+export type BackAction = 'close-sheet' | 'close-keyboard' | 'leave-full-screen' | 'leave-add' | 'settings' | 'home' | 'exit';
+/** What is open on top of the page. */
+export type OpenNow = { sheet?: boolean; keyboard?: boolean; fullScreen?: boolean };
 
-/** What Android Back should do: close a sheet first, exit from Home or the first-time pair screen, else go back a page. */
-export function backAction(url: string, sheetOpen: boolean): BackAction {
-  if (sheetOpen) return 'close-sheet';
+/** What Android Back should do: first finish what is open, then go Home; on Home and the first pairing it leaves the app. */
+export function backAction(url: string, open: OpenNow = {}): BackAction {
+  if (open.sheet) return 'close-sheet';
+  if (open.keyboard) return 'close-keyboard';
+  if (open.fullScreen) return 'leave-full-screen';
   const [path, query = ''] = url.split('#')[0].split('?');
-  if (path === '/pair' && new URLSearchParams(query).get('again') === '1') return 'back'; // re-pairing was opened from Settings: Back returns there
-  return path === '/home' || path === '/pair' || path === '/' || path === '' ? 'exit' : 'back';
+  const has = (key: string) => new URLSearchParams(query).get(key) === '1';
+  if (path === '/apps' && has('add')) return 'leave-add';
+  if (path === '/pair' && has('again')) return 'settings'; // re-pairing was opened from Settings
+  return path === '/home' || path === '/pair' || path === '/' || path === '' ? 'exit' : 'home';
 }
 
-export function installBackButton(router: Router, sheets: Sheets, app: Pick<typeof App, 'addListener' | 'exitApp'> = App): void {
+export function installBackButton(router: Router, sheets: Sheets, keyboard: PhoneKeyboard, go: GoHome, app: Pick<typeof App, 'addListener' | 'exitApp'> = App): void {
   void app.addListener('backButton', () => {
-    const action = backAction(router.url, sheets.openCount() > 0);
-    if (action === 'close-sheet') sheets.closeTop();
-    else if (action === 'exit') void app.exitApp();
-    else { setNav('back'); history.back(); }
+    if (go.leaving()) return; // already on the way Home
+    switch (backAction(router.url, { sheet: sheets.openCount() > 0, keyboard: keyboard.open(), fullScreen: !!document.fullscreenElement })) {
+      case 'close-sheet': sheets.closeTop(); break;
+      case 'close-keyboard': keyboard.close(); break;
+      case 'leave-full-screen': void document.exitFullscreen().catch(() => {}); break;
+      case 'leave-add': {
+        const url = router.parseUrl(router.url);
+        delete url.queryParams['add'];
+        void router.navigateByUrl(url, { replaceUrl: true });
+        break;
+      }
+      case 'settings': void router.navigateByUrl('/settings'); break;
+      case 'exit': void app.exitApp(); break;
+      case 'home': void go.start();
+    }
   });
 }

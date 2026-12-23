@@ -1,17 +1,17 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { GoHome } from './home-button';
 import { SECTIONS, type SectionId } from './sections';
-import { Zoom, setNav, zoomName } from './motion';
 
 @Component({
   selector: 'app-page-head',
-  host: { '[style.view-transition-name]': 'name()' },
   imports: [RouterLink],
   template: `
-    <a class="back" routerLink="/home" aria-label="Back to Home" (click)="back()">
+    <a class="back" routerLink="/home" aria-label="Back to Home" (click)="back($event)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z" /></svg>
     </a>
-    <h1>{{ label() }}</h1>`,
+    <h1>{{ label() }}</h1>
+    <ng-content />`,
   styles: `
     :host { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s3); }
     .back { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 16px; color: var(--text); margin-left: calc(var(--s3) * -1);
@@ -23,8 +23,6 @@ import { Zoom, setNav, zoomName } from './motion';
 export class PageHead {
   readonly section = input.required<SectionId>();
   protected readonly label = computed(() => SECTIONS[this.section()].label);
-  private readonly zoom = inject(Zoom).from;
-  /** Shares the zoom with the Home card that opened this page. */
-  protected readonly name = computed(() => zoomName(this.section(), this.zoom()));
-  protected back(): void { setNav('back'); }
+  private readonly go = inject(GoHome);
+  protected back(e: Event): void { e.preventDefault(); void this.go.start(); }
 }

@@ -75,7 +75,7 @@ export function applyPhotoTheme(accents: { mint: string; sky: string } | null, b
   const root = document.documentElement;
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
   root.dataset['theme'] = 'photo';
-  root.classList.add('photo'); // styles.scss: text shadow, dock highlight and list fades over a photo
+  root.classList.add('photo'); // styles.scss: text shadow and list fades over a photo
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#000000');
   void setBarStyle(false).catch(() => {});
 }

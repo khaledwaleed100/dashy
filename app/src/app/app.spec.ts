@@ -20,7 +20,7 @@ describe('App', () => {
     const f = await open();
     expect(TestBed.inject(Router).url).toBe('/pair');
     expect(f.nativeElement.querySelector('h1')?.textContent).toContain('Dashy');
-    expect(f.nativeElement.querySelector('app-dock')).toBeNull();
+    expect(f.nativeElement.querySelector('app-home-button')).toBeNull();
   });
 
   it('rejects an invalid pairing code', async () => {
@@ -47,7 +47,7 @@ describe('App', () => {
     await f.whenStable();
     expect(TestBed.inject(Router).url).toBe('/pair');
     expect(f.nativeElement.textContent).toContain(PAIR_MESSAGES.badCode);
-    expect(f.nativeElement.querySelector('app-dock')).toBeNull();
+    expect(f.nativeElement.querySelector('app-home-button')).toBeNull();
   });
 
   describe('paired, with the laptop unreachable', () => {
@@ -80,13 +80,13 @@ describe('App', () => {
       expect(localStorage.getItem('pairing')).toBe(PAIRING);
     });
 
-    it('re-pairing is a screen of its own: no header, offline notice or dock around it', async () => {
+    it('re-pairing is a screen of its own: no header, offline notice or house around it', async () => {
       const f = await openPaired('/pair?again=1');
       const el = f.nativeElement as HTMLElement;
       expect(el.querySelector('app-pair-page .back')).not.toBeNull();
       expect(el.querySelector('header.top')).toBeNull();
       expect(el.querySelector('.notice')).toBeNull();
-      expect(el.querySelector('app-dock')).toBeNull();
+      expect(el.querySelector('app-home-button')).toBeNull();
       expect(el.querySelector('main')?.classList.contains('page')).toBe(false);
     });
 
@@ -96,7 +96,7 @@ describe('App', () => {
       f.detectChanges(); await f.whenStable();
       const el = f.nativeElement as HTMLElement;
       expect(el.querySelector('header.top')).not.toBeNull();
-      expect(el.querySelector('app-dock')).not.toBeNull();
+      expect(el.querySelector('app-home-button')).not.toBeNull();
     });
   });
 });

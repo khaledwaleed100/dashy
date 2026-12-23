@@ -19,6 +19,8 @@
   --mint-text: color-mix(in srgb, var(--mint) 55%, var(--text)); --sky-text: color-mix(in srgb, var(--sky) 55%, var(--text)); /* accent colours darkened enough to read as small text */
   --panel: var(--glass); --track: rgba(255, 255, 255, .10); --line: rgba(255, 255, 255, .09);
   --page-x: 16px; --card-pad: 16px; --gap: 12px; --grid-gap: 10px; --tap: 48px;
+  --home-room: 104px; /* kept free at the end of a page for the house (home-button.ts), above the bottom inset */
+  --house-fade: var(--ink); /* under the house, so that a list behind it stays quiet */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --ease: cubic-bezier(.22, 1, .36, 1);
   --spring: cubic-bezier(.34, 1.56, .64, 1); /* release overshoot after a press */
@@ -35,20 +37,21 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 body { margin: 0; min-height: 100dvh; color: var(--text); font: 400 16px/1.45 Barlow, system-ui, sans-serif; font-variant-numeric: tabular-nums;
   touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 /* the colour wash the glass floats over */
-body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+body::before { content: ''; }
+body::before, .wash { position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
     radial-gradient(70% 45% at 10% -5%, var(--wash1), transparent 70%),
     radial-gradient(60% 40% at 105% 25%, var(--wash2), transparent 70%),
     radial-gradient(70% 40% at 40% 108%, var(--wash3), transparent 70%),
     var(--ink); }
 /* over a custom photo (backdrop.ts, html.photo): a soft shadow keeps light text readable on bright spots,
-   the dock's active slot is a plain white tint, and list fades darken softly instead of painting black strips */
+   and list fades darken softly instead of painting black strips */
 html.photo {
+  --house-fade: #000000b8; /* the photo still shows through */
   /* the photo's own colours can be anything: mix them well into the light text */
   --mint-text: color-mix(in srgb, var(--mint) 8%, var(--text)); --sky-text: color-mix(in srgb, var(--sky) 8%, var(--text));
-  body::before { background: var(--ink); } /* no wash under the photo */
-  .glass, .tile, .dock, .top { text-shadow: 0 1px 2px #0005; }
-  .dock .hl { background: rgba(255, 255, 255, .16); }
+  body::before, .wash { background: var(--ink); } /* no wash under the photo */
+  .glass, .tile, .top { text-shadow: 0 1px 2px #0005; }
   .scroll-area.fade-top::before { background: linear-gradient(to bottom, rgba(0, 0, 0, .35), transparent); }
   .scroll-area.fade-bottom::after { background: linear-gradient(to top, rgba(0, 0, 0, .35), transparent); } }
 
@@ -90,13 +93,12 @@ html.photo {
 @media (hover: hover) {
   .btn:hover { transform: translateY(-2px); }
   .btn.ghost:hover, .ghostlike .btn:hover { background: var(--glass-strong); }
-  .dock a:hover { color: var(--text); }
 }
 
 /* Press ripple (see ripple.ts) */
-.rip, .dock a { position: relative; overflow: hidden; }
+.rip { position: relative; overflow: hidden; }
 .ripple { position: absolute; border-radius: 50%; background: #ffffff55; transform: scale(0); opacity: .6; pointer-events: none; animation: ripple .6s var(--ease) forwards; }
-.btn.ghost .ripple, .ghostlike .ripple, .dock .ripple, .chip .ripple, .tile .ripple { background: color-mix(in srgb, var(--mint) 35%, transparent); }
+.btn.ghost .ripple, .ghostlike .ripple, .chip .ripple, .tile .ripple { background: color-mix(in srgb, var(--mint) 35%, transparent); }
 @keyframes ripple { to { transform: scale(1); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ripple { display: none; } .btn:hover { transform: none; } }
 
@@ -120,20 +122,8 @@ h2 { margin: 0 0 var(--s3); font: 600 14px/1 Barlow, sans-serif; color: var(--di
 .pair3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--grid-gap); }
 .pair3 .btn { padding: 0 var(--s2); font-size: 15px; white-space: nowrap; }
 
-/* Dock: Home + four chosen sections, sliding highlight pill (see dock.ts) */
-.dock { position: fixed; z-index: 3; left: var(--gap); right: var(--gap); bottom: calc(var(--s3) + var(--sab)); max-width: 536px; margin-inline: auto;
-  display: grid; grid-template-columns: repeat(5, 1fr); padding: 7px; border-radius: 26px;
-  background: var(--tabbar); border: 1px solid var(--glass-border);
-  box-shadow: 0 12px 30px var(--shadow), inset 0 1px 0 var(--glass-hi);
-  .hl { position: absolute; top: 7px; bottom: 7px; left: 7px; width: calc((100% - 14px) / 5); border-radius: 20px; background: var(--glass-strong); box-shadow: inset 0 1px 0 var(--glass-hi); pointer-events: none;
-    transform: translateX(calc(var(--i, 0) * 100%)); transition: transform .4s var(--ease), opacity .2s var(--ease); &.none { opacity: 0; } }
-  a { position: relative; display: grid; align-content: center; justify-items: center; gap: 3px; min-width: var(--tap); min-height: var(--tap); padding: 7px 0 5px; text-decoration: none; border-radius: 20px; color: var(--dim); font: 600 11.5px/1 Barlow, sans-serif; cursor: pointer;
-    transition: color .2s var(--ease);
-    svg { width: 23px; height: 23px; fill: currentColor; transition: transform .25s var(--ease); }
-    &.on { color: var(--text); svg { fill: var(--mint); transform: translateY(-1px); } }
-    &:active svg { transform: scale(.85); }
-    &:focus-visible { outline: 2px solid var(--mint); outline-offset: -2px; } } }
-@media (prefers-reduced-motion: reduce) { .dock .hl, .dock a, .dock a svg { transition: none; } }
+/* The cubes on the way Home (home-button.ts), over everything. */
+.cubes { position: fixed; inset: 0; z-index: 41; width: 100%; height: 100%; pointer-events: none; }
 
 /* numbers from a laptop that can no longer be reached are dimmed, not trusted */
 .stale .hero, .stale .list { opacity: .45; transition: opacity .4s var(--ease); }
@@ -177,28 +167,14 @@ app-home-page .tile { transition: transform 180ms var(--spring);
 @keyframes item-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes item-out { to { opacity: 0; transform: scale(.97); } }
 
-/* page change: cross-fade with an 8 px slide; dock order sets the direction (html[data-nav]) */
-.dock { view-transition-name: dock; }
-.top { view-transition-name: top; }
-::view-transition-old(root), ::view-transition-new(root) { animation: 200ms var(--ease) both vt-fade-out; }
-::view-transition-new(root) { animation-name: vt-fade-in; }
-html[data-nav="fwd"]::view-transition-old(root) { animation-name: vt-out-left; }
-html[data-nav="fwd"]::view-transition-new(root) { animation-name: vt-in-right; }
-html[data-nav="back"]::view-transition-old(root) { animation-name: vt-out-right; }
-html[data-nav="back"]::view-transition-new(root) { animation-name: vt-in-left; }
-::view-transition-group(zoom), ::view-transition-old(zoom), ::view-transition-new(zoom) { animation-duration: 260ms; animation-timing-function: var(--ease); }
-@keyframes vt-fade-out { to { opacity: 0; } }
-@keyframes vt-fade-in { from { opacity: 0; } }
-@keyframes vt-out-left { to { opacity: 0; transform: translateX(-8px); } }
-@keyframes vt-in-right { from { opacity: 0; transform: translateX(8px); } }
-@keyframes vt-out-right { to { opacity: 0; transform: translateX(8px); } }
-@keyframes vt-in-left { from { opacity: 0; transform: translateX(-8px); } }
+/* a page opens with a short rise */
+.page > router-outlet + * { animation: page-in 200ms var(--ease); }
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
 
 @media (prefers-reduced-motion: reduce) {
   app-home-page .tile, app-home-page .tile svg, .btn[aria-pressed], .btn[aria-pressed] svg, .btn.side, .btn.side svg { transition: none; }
   app-home-page .tile:active, app-home-page .tile:active svg, .btn:active { transform: none; }
-  .item-in, .item-out { animation: none; }
-  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .item-in, .item-out, .page > router-outlet + * { animation: none; }
 }
 
 /* sign-in step card (YouTube tab) */

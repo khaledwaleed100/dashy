@@ -1,4 +1,4 @@
-import { inject } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { Router, type CanMatchFn, type Routes } from '@angular/router';
 import { Session } from './session';
 
@@ -11,6 +11,10 @@ export const pairGuard: CanMatchFn = () => {
   return !inject(Session).paired() || again || router.createUrlTree(['/home']);
 };
 
+/** Home itself is drawn by the app shell (app.html), so that it can already be there behind a page that is leaving. */
+@Component({ selector: 'app-home-spot', template: '' })
+export class HomeSpot {}
+
 export const routes: Routes = [
   { path: 'pair', canMatch: [pairGuard], loadComponent: () => import('./pages/pair.page').then((m) => m.PairPage) },
   {
@@ -18,7 +22,7 @@ export const routes: Routes = [
     canMatch: [pairedGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'home' },
-      { path: 'home', loadComponent: () => import('./pages/home.page').then((m) => m.HomePage) },
+      { path: 'home', component: HomeSpot },
       { path: 'stats', loadComponent: () => import('./pages/stats.page').then((m) => m.StatsPage) },
       { path: 'media', loadComponent: () => import('./pages/media.page').then((m) => m.MediaPage) },
       { path: 'youtube', loadComponent: () => import('./pages/youtube.page').then((m) => m.YoutubePage) },

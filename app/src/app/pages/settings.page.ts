@@ -2,11 +2,9 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Backgrounds } from '../backdrop';
 import { BLUR_RANGE, DARKEN_RANGE } from '../bg-prefs';
-import { DockSlots } from '../dock-prefs';
 import { PageHead } from '../page-head';
 import { AlertsCard } from '../alerts-card';
 import { StartupCard } from '../startup-card';
-import { SECTIONS, type SectionId } from '../sections';
 import { Session } from '../session';
 import { Sheet } from '../sheet';
 import { THEMES, type ThemeId } from '../themes';
@@ -21,18 +19,6 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
     <section class="glass group">
       <h2>Appearance</h2>
       <button class="btn ghost rip bgbtn" (click)="bgOpen.set(true)"><span>Background</span><small>{{ current() }}</small></button>
-    </section>
-
-    <section class="glass group">
-      <h2>Dock</h2>
-      <p class="hint lead">Choose 4 sections for the dock</p>
-      @for (id of dockIds; track id) {
-        <button class="switch" role="switch" [attr.aria-checked]="picked().includes(id)" (click)="toggleDock(id)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sections[id].icon" /></svg>
-          <span>{{ sections[id].label }}</span><i class="knob"></i>
-        </button>
-      }
-      @if (picked().includes(null)) { <p class="hint lead" role="status">Turn on one more to update the dock.</p> }
     </section>
 
     <app-alerts-card />
@@ -86,13 +72,11 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
       div { display: flex; justify-content: space-between; gap: var(--s3); } dt { color: var(--dim); } dd { margin: 0; min-width: 0; overflow-wrap: anywhere; text-align: end; }
       .addr { font: 400 14px ui-monospace, monospace; user-select: text; -webkit-user-select: text; } }
     .pair-acts { display: grid; gap: var(--s2); }
-    .lead { margin: 0; }
     app-alerts-card, app-startup-card { display: block; margin-top: var(--gap); }
     app-startup-card:not(:has(section)) { margin: 0; }
     app-startup-card + section { margin-top: var(--gap); }
     .bgbtn { display: flex; justify-content: space-between; align-items: center; padding: 0 var(--s4);
       small { color: var(--dim); font-weight: 400; font-size: 14px; } }
-    .switch svg { width: 22px; height: 22px; fill: currentColor; opacity: .8; flex: none; }
     .bgs { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s2); margin-bottom: var(--s2);
       button { aspect-ratio: 9 / 14; min-height: var(--tap); border-radius: 12px; border: 2px solid transparent; padding: 0; overflow: hidden; cursor: pointer; color: var(--text);
         transition: transform .18s var(--ease), border-color .2s var(--ease);
@@ -109,20 +93,15 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
 export class SettingsPage {
   protected readonly session = inject(Session);
   private readonly router = inject(Router);
-  private readonly dock = inject(DockSlots);
   protected readonly bg = inject(Backgrounds);
   protected readonly themeIds = Object.keys(THEMES) as ThemeId[];
   protected readonly themes = THEMES;
-  protected readonly sections = SECTIONS;
-  protected readonly dockIds = (Object.keys(SECTIONS) as SectionId[]).filter((id) => id !== 'settings');
   protected readonly blur = BLUR_RANGE;
   protected readonly darken = DARKEN_RANGE;
   protected readonly bgOpen = signal(false);
   protected readonly busy = signal(false);
   protected readonly photoOn = computed(() => this.bg.prefs().photo && !!this.bg.photoUrl());
   protected readonly current = computed(() => (this.photoOn() ? 'Your photo' : THEMES[this.bg.theme()].name));
-  // the dock's four slots; a slot turned off stays empty (null) until another section fills it, then the dock updates
-  protected readonly picked = signal<(SectionId | null)[]>([...this.dock.slots()]);
 
   protected tile(id: ThemeId): string {
     const v = THEMES[id].vars;
@@ -145,20 +124,6 @@ export class SettingsPage {
     } finally {
       this.busy.set(false);
     }
-  }
-
-  protected toggleDock(id: SectionId): void {
-    const slots = [...this.picked()];
-    const at = slots.indexOf(id);
-    if (at >= 0) {
-      slots[at] = null;
-    } else {
-      const hole = slots.indexOf(null);
-      if (hole < 0) { this.session.say('The dock holds 4. Turn one off first.'); return; }
-      slots[hole] = id;
-    }
-    this.picked.set(slots);
-    if (!slots.includes(null)) this.dock.set(slots as SectionId[]);
   }
 
   protected readonly address = computed(() => {

@@ -1,36 +1,36 @@
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { readClipSeen, unseenClips } from '../home-util';
 import { HOME_GRID, SECTIONS } from '../sections';
 import { Session } from '../session';
-import { Zoom, setNav, zoomName } from '../motion';
-import type { SectionId } from '../sections';
-import { Skeleton } from '../skeleton';
 import { iconQueue } from '../icon-queue';
 import { QUICK_MAX, QuickActions } from '../quick-actions';
 import { dropIndex } from '../quick-reorder';
 
 const NOT_LISTED = "That program isn't in the list. Refresh and try again.";
 
-const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
-
 @Component({
   selector: 'app-home-page',
-  imports: [RouterLink, Skeleton],
+  imports: [RouterLink],
   template: `
-    <a class="stats glass" routerLink="/stats" [attr.aria-label]="label()" (click)="open(null)">
-      @if (cols(); as c) {
-        @for (x of c; track x.label) {
-          <div class="col">
-            <b>{{ x.value }}</b>
-            <small>{{ x.label }}</small>
-            <span class="meter"><u [style.width.%]="x.fill"></u></span>
-          </div>
-        }
-      } @else {
-        <app-skeleton class="sk" [rows]="3" />
+    @if (playing(); as t) {
+      <a class="now glass" routerLink="/media">
+        @if (cover(); as src) { <img class="art" [src]="src" alt="" /> }
+        @else { <span class="art" aria-hidden="true"><svg viewBox="0 0 24 24"><path [attr.d]="sections.media.icon" /></svg></span> }
+        <span class="song"><b dir="auto">{{ t.title || 'Unknown title' }}</b><small dir="auto">{{ t.artist || 'Playing on your laptop' }}</small></span>
+      </a>
+    }
+
+    <nav class="grid" aria-label="All sections">
+      @for (id of ids; track id) {
+        <a class="tile rip" [routerLink]="sections[id].path">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sections[id].icon" /></svg>
+          <span class="lbl">{{ sections[id].label }}</span>
+          @if (id === 'stats' && hottest() !== null) { <span class="heat"><span class="sr">hottest part </span>{{ hottest() }}°</span> }
+          @if (id === 'clipboard' && unseen() > 0) { <span class="badge">{{ unseen() }}<span class="sr"> new</span></span> }
+        </a>
       }
-    </a>
+    </nav>
 
     <div class="qhead">
       <h2>Quick actions</h2>
@@ -62,31 +62,19 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
           <span class="nm">{{ items().length ? 'Add' : 'Add your favourite programs' }}</span>
         </a>
       }
-    </div>
-
-    <h2>Everything</h2>
-    <nav class="grid g4" aria-label="All sections">
-      @for (id of ids; track id) {
-        <a class="tile rip" [routerLink]="sections[id].path" [style.view-transition-name]="zoomName(id, zoom.from())" (click)="open(id)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sections[id].icon" /></svg>
-          <span class="lbl">{{ sections[id].label }}</span>
-          @if (id === 'clipboard' && unseen() > 0) { <span class="badge">{{ unseen() }}</span> }
-        </a>
-      }
-    </nav>`,
+    </div>`,
   styles: `
     :host { display: block; }
     h2 { margin: var(--s5) 0 var(--s3); }
-    .stats { display: grid; grid-template-columns: repeat(3, 1fr); padding: var(--s3) var(--s2); min-height: var(--tap); color: var(--text); text-decoration: none; }
-    .stats:has(.sk) { display: block; padding: var(--card-pad); }
-    .col { display: grid; justify-items: center; gap: 2px; }
-    .col + .col { border-left: 1px solid var(--track); }
-    .col b { font: 700 22px/1 Barlow, sans-serif; }
-    .col small { color: var(--dim); font-size: 12px; }
-    .meter { width: 54px; height: 4px; border-radius: 4px; background: var(--track); overflow: hidden; margin-top: 4px; }
-    .meter u { display: block; height: 100%; background: linear-gradient(90deg, var(--mint), var(--sky)); border-radius: 4px; }
+    .now { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); margin-bottom: var(--gap); min-height: var(--tap); color: var(--text); text-decoration: none; }
+    .art { flex: none; width: 56px; height: 56px; border-radius: 16px; object-fit: cover; display: grid; place-items: center; background: var(--glass-strong);
+      svg { width: 28px; height: 28px; fill: var(--mint); } }
+    .song { min-width: 0; display: grid; gap: 2px; }
+    .song :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .song b { font: 600 17px/1.25 Barlow, sans-serif; }
+    .song small { color: var(--dim); font-size: 14px; }
     .qhead { display: flex; align-items: center; justify-content: space-between; }
-    .edit { min-height: var(--tap); min-width: var(--tap); padding: 0 var(--s4); }
+    .edit { width: auto; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--s4); }
     .qas { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s2); }
     .qa { position: relative; display: grid; justify-items: center; align-content: start; min-width: 0; color: var(--text); text-decoration: none; }
     .go, .addtile { display: grid; justify-items: center; align-content: start; gap: 6px; width: 100%; min-height: var(--tap); padding: var(--s2) 2px; border: 0; border-radius: 16px; background: none; color: inherit; font: 500 12px/1.2 Barlow, sans-serif; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
@@ -108,16 +96,20 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
     .rm { position: absolute; top: -24px; right: 0; width: var(--tap); height: var(--tap); display: grid; place-items: center; border: 0; background: none; color: var(--text); cursor: pointer;
       span { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--glass-strong); border: 1px solid var(--glass-border); font-size: 12px; }
       &:focus-visible { outline: 2px solid var(--mint); outline-offset: -4px; } }
-    .grid { display: grid; gap: var(--grid-gap); grid-template-columns: repeat(4, 1fr); }
-    .tile { position: relative; overflow: hidden; display: grid; justify-items: center; align-content: center; gap: 6px; aspect-ratio: 1; min-width: var(--tap); min-height: var(--tap); padding: 6px; color: var(--text); text-decoration: none; font: 600 12px Barlow, sans-serif;
+    .grid { display: flex; flex-wrap: wrap; gap: var(--grid-gap); } /* three columns; fewer when large text needs the room, so no word is broken */
+    .tile { position: relative; overflow: hidden; flex: 1 1 calc((100% - 2 * var(--grid-gap)) / 3 - .1px); min-width: min-content; display: flex; flex-direction: column; justify-content: space-between; gap: var(--s2); min-height: 92px; padding: var(--s3) 10px; color: var(--text); text-decoration: none; font: 600 15px/1.25 Barlow, sans-serif;
       background: linear-gradient(160deg, var(--glass-strong), var(--glass) 60%); border: 1px solid var(--glass-border); border-radius: 20px; box-shadow: inset 0 1px 0 var(--glass-hi); }
-    .tile svg { width: 26px; height: 26px; fill: var(--mint); }
-    :host-context(html.photo) .tile svg { fill: color-mix(in srgb, var(--mint) 45%, var(--text)); } /* readable on any photo */
+    .tile svg { flex: none; width: 24px; height: 24px; fill: var(--mint); }
+    :host-context(html.photo) :is(.tile, .art) svg { fill: color-mix(in srgb, var(--mint) 45%, var(--text)); } /* readable on any photo */
     .tile:active { background: var(--glass-strong); }
-    .tile:focus-visible, .stats:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+    .tile:focus-visible, .now:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+    .heat { position: absolute; top: 14px; right: 10px; font-size: 15px; line-height: 20px; }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .badge { position: absolute; top: 8px; right: 8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--mint); color: var(--ink); font: 700 11px/18px Barlow, sans-serif; text-align: center; }`,
 })
 export class HomePage {
+  /** False while Home is only seen behind a page that leaves: it asks the laptop for nothing then. */
+  readonly live = input(true);
   private readonly session = inject(Session);
   private readonly conn = this.session.conn;
   protected readonly quick = inject(QuickActions);
@@ -139,15 +131,21 @@ export class HomePage {
   });
   protected readonly ids = HOME_GRID;
   protected readonly sections = SECTIONS;
-  protected readonly zoom = inject(Zoom);
-  protected readonly zoomName = zoomName;
-  private readonly seen = readClipSeen(this.conn.clips());
-  protected readonly unseen = computed(() => unseenClips(this.conn.clips(), this.seen));
+  private readonly seen = computed(() => { this.live(); return readClipSeen(untracked(this.conn.clips)); });
+  protected readonly unseen = computed(() => unseenClips(this.conn.clips(), this.seen()));
+  protected readonly playing = computed(() => { const t = this.conn.track(); return t?.playing ? t : null; });
+  protected readonly cover = computed(() => { const a = this.conn.art(); return a && a.key === this.playing()?.key ? a.data : null; });
+  /** The hottest temperature the laptop reports, or null when it reports none or can't be reached. */
+  protected readonly hottest = computed(() => {
+    const s = this.conn.stats();
+    const all = [s?.cpu.temp, s?.gpu?.temp].filter((t): t is number => typeof t === 'number');
+    return all.length && this.conn.state() === 'online' ? Math.round(Math.max(...all)) : null;
+  });
 
   constructor() {
     // When online, ask once for the icons of saved programs that have none yet.
     effect(() => {
-      if (this.conn.state() !== 'online') return;
+      if (!this.live() || this.conn.state() !== 'online') return;
       const icons = this.quick.icons();
       const need = this.items().map((a) => a.id).filter((id) => icons[id] === undefined);
       if (need.length) untracked(() => this.iconQ.want(need));
@@ -212,27 +210,4 @@ export class HomePage {
     this.dragFrom.set(-1); this.dragTo.set(-1);
     this.dragDx.set(0); this.dragDy.set(0);
   }
-
-  /** A card opens its page with a zoom from the card; the stats strip just slides forward. */
-  protected open(id: SectionId | null): void {
-    this.zoom.from.set(id);
-    setNav('fwd');
-  }
-
-  protected readonly label = computed(() => {
-    const c = this.cols();
-    return c ? 'Stats: ' + c.map((x) => `${x.label === 'Temp' ? 'temperature' : x.label === 'GPU temp' ? 'GPU temperature' : x.label} ${x.value}`).join(', ') : 'Stats, loading';
-  });
-
-  protected readonly cols = computed(() => {
-    const s = this.conn.stats();
-    if (!s) return null;
-    const cpuTemp = s.cpu.temp;
-    const temp = cpuTemp ?? s.gpu?.temp ?? null;
-    return [
-      { label: 'CPU', value: `${pct(s.cpu.load)}%`, fill: pct(s.cpu.load) },
-      { label: 'GPU', value: s.gpu ? `${pct(s.gpu.load)}%` : '—', fill: s.gpu ? pct(s.gpu.load) : 0 },
-      { label: cpuTemp === null && temp !== null ? 'GPU temp' : 'Temp', value: temp === null ? '—' : `${Math.round(temp)}°`, fill: temp === null ? 0 : pct(temp) },
-    ];
-  });
 }

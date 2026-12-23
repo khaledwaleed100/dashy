@@ -74,7 +74,7 @@ const POLL_MS = 5000;
     </div>`,
   styles: `
     :host { display: block; }
-    .body { display: grid; gap: var(--s3); } /* the page itself scrolls: an inner list ran under the dock and a swipe on it could not move the page */
+    .body { display: grid; gap: var(--s3); } /* the page itself scrolls: an inner list ran under the bottom bar and a swipe on it could not move the page */
     .card { padding: var(--s3); display: grid; gap: var(--s2); }
     h2 { margin: 0; font: 600 18px Barlow, sans-serif; }
     .hint, small { color: var(--dim); font: 500 13px Barlow, sans-serif; margin: 0; }

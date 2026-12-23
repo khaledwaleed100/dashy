@@ -1,6 +1,6 @@
 <app-backdrop />
 
-@if (paired() && !onPair()) {
+<ng-template #head>
   <header class="top">
     <div class="brand">Dashy</div>
     <div class="meta">
@@ -8,22 +8,36 @@
       <span class="pill" [class]="conn.state()"><i></i>{{ conn.state() === 'online' ? 'Online' : conn.state() === 'idle' ? 'Idle' : 'Connecting' }}</span>
     </div>
   </header>
+</ng-template>
+
+<ng-template #news>
+  @if (notice(); as n) { <div class="toast" [class.bad]="n.bad" role="status">{{ n.text }}</div> }
+  @if (offline() && shell()) {
+    <section class="notice glass" role="alert">
+      <b>Laptop not reachable</b>
+      <span>{{ messages.unreachable }}</span>
+      <div class="acts"><button class="btn small" (click)="conn.retryNow()">Try now</button><button class="btn ghost small" (click)="scanAgain()">Scan QR again</button></div>
+    </section>
+  }
+</ng-template>
+
+<!-- Home: the page, or already there while another page leaves (home-button.ts). The same one stays, so nothing flashes or loads twice. -->
+@if (shell() && (onHome() || go.shown())) {
+  <div #home [class.behind]="!onHome()" [attr.inert]="onHome() ? null : ''">
+    @if (!onHome()) { <div class="wash"></div><app-backdrop /> }
+    <ng-container [ngTemplateOutlet]="head" />
+    <main class="page free" tabindex="-1" aria-label="Home" [class.stale]="offline()">
+      <ng-container [ngTemplateOutlet]="news" />
+      <app-home-page [live]="onHome()" />
+    </main>
+  </div>
 }
 
-<main [class.page]="paired() && !onPair()" [class.stale]="paired() && !onPair() && offline()">
-  @if (paired()) {
-    @if (notice(); as n) { <div class="toast" [class.bad]="n.bad" role="status">{{ n.text }}</div> }
-    @if (offline() && !onPair()) {
-      <section class="notice glass" role="alert">
-        <b>Laptop not reachable</b>
-        <span>{{ messages.unreachable }}</span>
-        <div class="acts"><button class="btn small" (click)="conn.retryNow()">Try now</button><button class="btn ghost small" (click)="scanAgain()">Scan QR again</button></div>
-      </section>
-    }
-  }
+@if (shell() && !onHome()) { <ng-container [ngTemplateOutlet]="head" /> }
+<main [hidden]="shell() && onHome()" [class.page]="shell()" [class.free]="onPad()" [class.stale]="shell() && offline()">
+  @if (paired() && !onHome()) { <ng-container [ngTemplateOutlet]="news" /> }
   <router-outlet />
 </main>
 
-@if (paired() && !onPair()) {
-  <app-dock />
-}
+@if (shell() && !onHome() && !onPad()) { <app-home-button /> }
+@if (go.leaving()) { <div class="shield"></div> }

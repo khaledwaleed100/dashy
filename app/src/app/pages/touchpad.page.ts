@@ -3,7 +3,9 @@ import { FastLink } from '../fast-link';
 import { createGestures, type PadAction } from '../gestures';
 import { chunkText, createSticky, type Sticky } from '../keyboard-keys';
 import { createBatcher } from '../move-batcher';
+import { HomeButton } from '../home-button';
 import { PageHead } from '../page-head';
+import { PhoneKeyboard } from '../phone-keyboard';
 import { Session } from '../session';
 
 const SPEEDS = [{ id: 'slow', label: 'Slow', k: 0.8 }, { id: 'normal', label: 'Normal', k: 1.4 }, { id: 'fast', label: 'Fast', k: 2.2 }] as const;
@@ -33,10 +35,10 @@ function loadSpeed(): SpeedId {
 
 @Component({
   selector: 'app-touchpad-page',
-  imports: [PageHead],
+  imports: [PageHead, HomeButton],
   host: { '[class.kbopen]': 'kbOpen()', '[style.--kb-bottom]': 'kbBottom()', '[style.--kbh]': 'kbh() + "px"', '[style.--padh]': 'padh()' },
   template: `
-    <app-page-head section="touchpad" />
+    <app-page-head section="touchpad"><app-home-button head /></app-page-head>
     <div #padEl class="pad glass" role="group" aria-label="Touchpad. Drag to move the pointer."
       (pointerdown)="padDown($event)" (pointermove)="padMove($event)" (pointerup)="padUp($event)" (pointercancel)="padCancel($event)"
       (contextmenu)="$event.preventDefault()"></div>
@@ -162,6 +164,12 @@ export class TouchpadPage {
       vv?.removeEventListener('scroll', onVv);
       if (this.showT !== null) clearTimeout(this.showT);
       this.release();
+    });
+    const keyboard = inject(PhoneKeyboard); // Android Back puts the strip away
+    effect((onCleanup) => {
+      if (!this.kbOpen()) return;
+      keyboard.strip.set(() => this.toggleKb());
+      onCleanup(() => keyboard.strip.set(null));
     });
     // the link going down must never leave a button or a drag held on the laptop's side; and when it is up again (also after a drop the
     // laptop has not noticed yet) the laptop is told to let go of everything, so a button held by the dead connection cannot stay down

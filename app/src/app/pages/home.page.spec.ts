@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { HOME_GRID, SECTIONS } from '../sections';
 import { Session } from '../session';
-import type { ClipItem, Stats } from '../protocol';
+import type { ArtState, ClipItem, Stats, TrackState } from '../protocol';
 import { QuickActions } from '../quick-actions';
 import { HomePage } from './home.page';
 
@@ -17,6 +17,8 @@ describe('HomePage', () => {
   const st = signal<Stats | null>(null);
   const clips = signal<ClipItem[]>([]);
   const state = signal('online');
+  const track = signal<TrackState | null>(null);
+  const art = signal<ArtState | null>(null);
   let send: ReturnType<typeof vi.fn>;
   let session: { conn: unknown; say: ReturnType<typeof vi.fn> };
 
@@ -25,9 +27,11 @@ describe('HomePage', () => {
     st.set(null);
     clips.set([]);
     state.set('online');
+    track.set(null);
+    art.set(null);
     send = vi.fn(async (cmd: string, args?: Record<string, unknown>) =>
       cmd === 'apps.icons' ? Object.fromEntries((args!['appIds'] as string[]).map((id) => [id, id === 'a' ? 'data:image/png;base64,AAA' : null])) : {});
-    session = { conn: { stats: st, clips, state, send }, say: vi.fn() };
+    session = { conn: { stats: st, clips, state, track, art, send }, say: vi.fn() };
     TestBed.configureTestingModule({
       providers: [provideRouter([]), { provide: Session, useValue: session }],
     });
@@ -45,31 +49,71 @@ describe('HomePage', () => {
     expect(labels).toEqual(HOME_GRID.map((id) => SECTIONS[id].label));
   });
 
-  it('shows a skeleton until stats arrive, then the numbers', () => {
+  const heat = (el: HTMLElement) => el.querySelector('.tile[href="/stats"] .heat')?.textContent ?? null;
+
+  it('the Stats card shows the hottest temperature, whichever part it is', () => {
     const { f, el } = render();
-    expect(el.querySelector('app-skeleton')).toBeTruthy();
+    expect(heat(el)).toBeNull(); // nothing known yet: the card is there without a number
     st.set(stats());
     f.detectChanges();
-    expect(el.querySelector('app-skeleton')).toBeNull();
-    const text = el.querySelector('.stats')!.textContent!;
-    expect(text).toContain('34%');
-    expect(text).toContain('52%');
-    expect(text).toContain('55°');
-  });
-
-  it('uses the GPU temperature, labelled, when the CPU has none', () => {
-    st.set(stats({ cpu: { load: 10, temp: null, power: null } }));
-    const { el } = render();
-    const text = el.querySelector('.stats')!.textContent!;
-    expect(text).toContain('61°');
-    expect(text).toContain('GPU temp');
-  });
-
-  it('shows — for GPU when there is none', () => {
+    expect(heat(el)).toBe('hottest part 61°');
+    st.set(stats({ cpu: { load: 10, temp: 88.6, power: null } }));
+    f.detectChanges();
+    expect(heat(el)).toBe('hottest part 89°');
     st.set(stats({ gpu: null }));
+    f.detectChanges();
+    expect(heat(el)).toBe('hottest part 55°');
+    st.set(stats({ cpu: { load: 10, temp: null, power: null }, gpu: null }));
+    f.detectChanges();
+    expect(heat(el)).toBeNull();
+  });
+
+  it('shows no temperature from a laptop that can no longer be reached', () => {
+    st.set(stats());
+    state.set('reconnecting');
+    expect(heat(render().el)).toBeNull();
+  });
+
+  const song: TrackState = { key: 'k', title: 'Golden Hour', artist: 'JVKE', album: '', playing: true, position: 0, duration: 200, at: 0 };
+
+  it('shows what is playing first, with a way to Media, and hides it when nothing plays', () => {
+    const { f, el } = render();
+    expect(el.querySelector('.now')).toBeNull();
+    track.set(song);
+    f.detectChanges();
+    const now = el.querySelector('.now')!;
+    expect(el.firstElementChild).toBe(now);
+    expect(now.getAttribute('href')).toBe('/media');
+    expect(now.textContent).toContain('Golden Hour');
+    expect(now.textContent).toContain('JVKE');
+    expect(now.querySelector('img')).toBeNull();
+    art.set({ key: 'k', data: 'data:image/png;base64,AAA' });
+    f.detectChanges();
+    expect(now.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,AAA');
+    art.set({ key: 'other', data: 'data:image/png;base64,AAA' });
+    f.detectChanges();
+    expect(now.querySelector('img')).toBeNull();
+    track.set({ ...song, playing: false });
+    f.detectChanges();
+    expect(el.querySelector('.now')).toBeNull();
+  });
+
+  it('the sections come before Quick actions', () => {
     const { el } = render();
-    const cols = el.querySelectorAll('.stats .col');
-    expect(cols[1].textContent).toContain('—');
+    expect(el.querySelector('.grid')!.compareDocumentPosition(el.querySelector('.qas')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('asks the laptop for nothing while it is only seen behind a leaving page', async () => {
+    save(2);
+    const f = TestBed.createComponent(HomePage);
+    f.componentRef.setInput('live', false);
+    f.detectChanges();
+    await settle(f);
+    expect(send).not.toHaveBeenCalled();
+    f.componentRef.setInput('live', true);
+    f.detectChanges();
+    await settle(f);
+    expect(calls('apps.icons').length).toBe(1);
   });
 
   it('shows the clipboard badge only when there is something new', () => {
@@ -78,7 +122,7 @@ describe('HomePage', () => {
     expect(el.querySelector('.badge')).toBeNull();
     clips.set([{ id: 1, at: 2000, from: 'laptop', kind: 'text', text: 'a' }, { id: 2, at: 1500, from: 'phone', kind: 'text', text: 'b' }]);
     f.detectChanges();
-    expect(el.querySelector('.badge')!.textContent!.trim()).toBe('1');
+    expect(el.querySelector('.badge')!.textContent!.trim()).toBe('1 new');
     localStorage.setItem('clip-seen-at-v1', '2000');
     const g = render();
     expect(g.el.querySelector('.badge')).toBeNull();
@@ -95,13 +139,7 @@ describe('HomePage', () => {
     localStorage.setItem('clip-seen-at-v1', '1000');
     clips.set([{ id: 1, at: 1001, from: 'laptop', kind: 'text', text: 'a' }]);
     const { el } = render();
-    expect(el.querySelector('.badge')!.textContent!.trim()).toBe('1');
-  });
-
-  it('labels the strip with its values', () => {
-    st.set(stats());
-    const { el } = render();
-    expect(el.querySelector('.stats')!.getAttribute('aria-label')).toBe('Stats: CPU 34%, GPU 52%, temperature 55°');
+    expect(el.querySelector('.badge')!.textContent!.trim()).toBe('1 new');
   });
 
   const save = (n: number) => localStorage.setItem('quick-actions-v1', JSON.stringify(Array.from({ length: n }, (_, i) => ({ id: String.fromCharCode(97 + i), name: `App ${String.fromCharCode(97 + i)}` }))));
@@ -271,7 +309,7 @@ describe('HomePage', () => {
     expect(el.querySelector('.addtile')).toBeNull();
   });
 
-  it('the letter tile does not carry the Everything grid\'s tile class', () => {
+  it('the letter tile does not carry the section grid\'s tile class', () => {
     save(1);
     const { el } = render();
     const l = el.querySelector('.qa[data-index="0"] [aria-hidden="true"]')!;

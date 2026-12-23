@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { PHOTO_STORE } from '../backdrop';
-import { DockSlots } from '../dock-prefs';
 import { memoryPhotoStore } from '../photo-store';
 import { Session } from '../session';
 import { fakeConn } from '../watch.fake';
@@ -25,26 +24,12 @@ describe('Settings', () => {
     await f.whenStable();
     return f;
   }
-  const sw = (el: HTMLElement, label: string) =>
-    [...el.querySelectorAll<HTMLButtonElement>('.switch')].find((b) => b.textContent?.includes(label))!;
 
-  it('refuses a fifth dock section', async () => {
+  it('has no Dock choice any more, and a saved one does no harm', async () => {
+    localStorage.setItem('dock-v1', '["stats","media","tasks","apps"]');
     const f = await open();
-    sw(f.nativeElement, 'Stats').click();
-    await f.whenStable();
-    expect(say).toHaveBeenCalledWith('The dock holds 4. Turn one off first.');
-    expect(sw(f.nativeElement, 'Stats').getAttribute('aria-checked')).toBe('false');
-  });
-
-  it('swaps a dock section in place and updates the dock at once', async () => {
-    const f = await open();
-    sw(f.nativeElement, 'YouTube').click();
-    await f.whenStable();
-    expect(f.nativeElement.textContent).toContain('Turn on one more');
-    expect(TestBed.inject(DockSlots).slots()).toEqual(['media', 'youtube', 'clipboard', 'controls']); // not yet
-    sw(f.nativeElement, 'Stats').click();
-    await f.whenStable();
-    expect(TestBed.inject(DockSlots).slots()).toEqual(['media', 'stats', 'clipboard', 'controls']);
+    expect(f.nativeElement.textContent).not.toContain('Dock');
+    expect(f.nativeElement.textContent).toContain('Appearance');
   });
 
   it("toasts a picture it can't read and keeps the background", async () => {

@@ -100,10 +100,10 @@ const GLOW_PX = 40;
     }`,
   styles: `
     :host { display: flex; flex-direction: column; position: relative; min-width: 0; max-width: 100%; overflow-x: clip; --acc: var(--accent, var(--mint));
-      /* fill the screen between the page head and the dock, from the real chrome: header (24 + 32 pill + 16, plus the top inset),
-         page head (48 + 12 gap), the dock, and the page's 24 px above it. Cover, chips, progress and transport always fit
-         above the dock on a 360 x 780 phone; lyrics take what is left and scroll in their own panel (96 px at least). */
-      min-height: calc(100dvh - var(--sat) - var(--sab) - (var(--s5) + 32px + var(--s4)) - (var(--tap) + var(--s3)) - var(--dock-h, 80px) - var(--s5)); }
+      /* fill the screen between the page head and the house, from the real chrome: header (24 + 32 pill + 16, plus the top inset),
+         page head (48 + 12 gap), and the room kept for the house. Cover, chips, progress and transport always fit
+         above the house on a 360 x 780 phone; lyrics take what is left and scroll in their own panel (96 px at least). */
+      min-height: calc(100dvh - var(--sat) - var(--sab) - (var(--s5) + 32px + var(--s4)) - (var(--tap) + var(--s3)) - var(--home-room)); }
     .ambient { position: fixed; inset: -10% -20% auto; height: 70vh; width: 140%; object-fit: cover; opacity: .2; z-index: -1; pointer-events: none;
       mask-image: linear-gradient(#000 40%, transparent); animation: ambient 1s var(--ease) both; }
     @keyframes ambient { from { opacity: 0; } }
@@ -121,7 +121,7 @@ const GLOW_PX = 40;
     @keyframes eq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
     .meta { text-align: center; width: 100%; min-width: 0; animation: metaIn .6s var(--ease) both; }
     .meta h2 { margin: 0; font: 700 28px/1.15 'Barlow Condensed', sans-serif; color: var(--text); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-    /* phones up to 820 px tall: one line with an ellipsis so the transport stays above the dock (full title in the title attribute) */
+    /* phones up to 820 px tall: one line with an ellipsis so the transport stays above the house (full title in the title attribute) */
     @media (max-height: 820px) { .meta h2 { -webkit-line-clamp: 1; } }
     .meta p { margin: var(--s1) 0 0; color: var(--dim); }
     @keyframes metaIn { from { opacity: 0; transform: translateY(10px); } }

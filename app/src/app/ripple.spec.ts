@@ -29,11 +29,4 @@ describe('installRipple', () => {
     document.querySelector('span')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 5, clientY: 5 }));
     expect(document.querySelectorAll('.btn .ripple').length).toBe(1);
   });
-
-  it('ripples on the dock links too', () => {
-    document.body.innerHTML = '<nav class="dock"><a href="#/home"><span>Home</span></a></nav>';
-    installRipple(document);
-    document.querySelector('span')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 5, clientY: 5 }));
-    expect(document.querySelectorAll('.dock a .ripple').length).toBe(1);
-  });
 });

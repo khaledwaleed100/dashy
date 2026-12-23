@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><title>Dashy widget options</title>
+<!-- Four home screen widget designs, each on a light and a dark wallpaper. Only things an Android widget can draw: no blur behind, no moving parts. -->
+<style>
+@font-face{font-family:B;font-weight:500;src:url(../../app/node_modules/@fontsource/barlow/files/barlow-latin-500-normal.woff2)}
+@font-face{font-family:B;font-weight:600;src:url(../../app/node_modules/@fontsource/barlow/files/barlow-latin-600-normal.woff2)}
+*{box-sizing:border-box}body{margin:0;width:860px;padding:34px 30px 10px;background:#f4f5f7;color:#1b1f27;font:500 17px/1.35 B}
+section{margin-bottom:34px}h2{font:600 27px/1.2 B;margin:0 0 3px}p{margin:0 0 12px;color:#4a515e;max-width:760px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.wall{height:250px;border-radius:26px;position:relative;display:grid;place-items:center;overflow:hidden}
+.day{background:radial-gradient(90% 70% at 20% 10%,#ffd9ac,transparent),radial-gradient(80% 90% at 90% 90%,#c98f78,transparent),linear-gradient(160deg,#eab489,#a9b6bd);
+ --card:#fbf5eef2;--text:#2a211a;--dim:#5e5147;--ac:#d4501b;--off:#2a211a1c;--btn:#ffffff;--glass:#fffaf5e0;--back:#8d7d70}
+.night{background:radial-gradient(80% 80% at 80% 0,#2f5a78,transparent),radial-gradient(80% 90% at 10% 100%,#4b2f63,transparent),#10192a;
+ --card:#0e1420f0;--text:#eef6ff;--dim:#a3b4c9;--ac:#5eead4;--off:#ffffff1c;--btn:#ffffff17;--glass:#3b404fe6;--back:#b1b8ca}
+.w{color:var(--text)}.dim{color:var(--dim)}.card{background:var(--card);border-radius:26px;padding:16px 18px}
+.row{display:flex;align-items:center}.big{font:600 44px/1 B;letter-spacing:-.01em}.s{font-size:14px;line-height:1.25}
+svg{display:block;overflow:visible}
+</style><body><script>
+const D='M24.8 12.6h3a10.55 10.55 0 0 1 0 21.1h-3a1.5 1.5 0 0 1-1.5-1.5V14.100a1.500 1.500 0 0 1 1.500-1.500z';
+const logo=n=>`<svg width="${n}" height="${n}" viewBox="0 0 48.7 49.5"><rect x="1.1" y="9.7" width="40.1" height="26.9" rx="4" fill="#272a35" stroke="#b1b8ca" stroke-width="2.4"/><rect y="39.3" width="24" height="3" rx="1.5" fill="#b1b8ca"/><rect x="20.3" y="1" width="27.4" height="47.5" rx="6.500" fill="#3b404f" stroke="#eef5ff" stroke-width="2.4"/><path d="${D}" fill="#f0712f"/></svg>`;
+// the app's own icon style
+const ic=(b,p,f,l,n=34)=>`<svg width="${n}" height="${n}" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="${b}" fill="var(--off)" stroke="var(--back)" stroke-width="1.4"/><path d="${p}" fill="var(--glass)" stroke="var(--text)" stroke-width="1.5"/>${f?`<path d="${f}" fill="var(--ac)"/>`:''}${l?`<path d="${l}" fill="none" stroke="var(--ac)" stroke-width="2"/>`:''}</svg>`;
+const circ='M8.500 14.700a7 7 0 1 0 14 0a7 7 0 1 0-14 0z',lap='M4.100 3h11.800a2.600 2.600 0 0 1 2.600 2.600v6.300a2.600 2.600 0 0 1-2.600 2.600H4.100a2.600 2.600 0 0 1-2.600-2.600V5.600A2.600 2.600 0 0 1 4.100 3zM1.500 18h7.500',pane='M12.800 8.500h6.900a2.800 2.800 0 0 1 2.800 2.800v8.400a2.800 2.800 0 0 1-2.800 2.800h-6.900a2.800 2.800 0 0 1-2.800-2.800v-8.400a2.800 2.800 0 0 1 2.800-2.800z';
+const I={send:ic('M1.500 6.400A2.400 2.400 0 0 1 3.900 4h3.800l2.300 2.500h6.100a2.400 2.400 0 0 1 2.400 2.400v7.200a2.400 2.400 0 0 1-2.400 2.400H3.900a2.400 2.400 0 0 1-2.400-2.400z',pane,'','M16.250 19v-6.500M13.450 14.900l2.800-2.800 2.800 2.800'),
+lock:ic(lap,circ,'M12.300 14.200h6.400v4.300h-6.400z','M13.700 13.700v-1.200a1.800 1.800 0 0 1 3.600 0v1.200'),
+mute:ic(lap,circ,'M11.300 13.200h1.700l2.400-2v7l-2.400-2h-1.700z','M17.600 13.300l2.400 2.800M20 13.300l-2.400 2.800'),
+scan:ic('M3 2.500h9l3.500 3.500v12H3z',pane,'','M13 14v-2h2M19.500 14v-2h-2M13 17.500v2h2M19.500 17.500v2h-2')};
+const bat=(y,h,pct,id)=>{const t=y+h*(1-pct);return t};
+const designs=[
+['1','Two screens','Dashy’s own icon, made useful. The laptop screen shows how hard the laptop works and how hot it is. The D on the phone is the laptop’s battery, and empties as it drains.',()=>`
+<svg class="w" width="340" height="190" viewBox="0 0 340 190" font-family="B" font-weight="600">
+<rect x="6" y="24" width="282" height="128" rx="22" fill="var(--card)" stroke="var(--back)" stroke-width="6"/><rect x="3" y="163" width="200" height="11" rx="5.500" fill="var(--back)"/>
+<text x="28" y="58" font-size="15" font-weight="500" fill="var(--dim)">My laptop</text><text x="28" y="104" font-size="42" fill="var(--text)">54°</text><text x="108" y="104" font-size="42" fill="var(--text)">23%</text>
+<text x="28" y="129" font-size="14" font-weight="500" fill="var(--dim)">heat</text><text x="108" y="129" font-size="14" font-weight="500" fill="var(--dim)">working</text>
+<rect x="212" y="8" width="122" height="174" rx="28" fill="var(--glass)"/><path d="M215 24h51a22 22 0 0 1 22 22v84a22 22 0 0 1-22 22h-51" fill="none" stroke="var(--back)" stroke-width="6" opacity=".35"/>
+<clipPath id="K"><path d="M238 47h18a41 41 0 0 1 0 82h-18a6 6 0 0 1-6-6V53a6 6 0 0 1 6-6z"/></clipPath><g clip-path="url(#K)"><rect x="230" y="40" width="80" height="90" fill="var(--off)"/><rect x="230" y="62" width="80" height="80" fill="#f0712f"/></g>
+<rect x="212" y="8" width="122" height="174" rx="28" fill="none" stroke="var(--text)" stroke-width="6"/><rect x="256" y="21" width="34" height="5" rx="2.500" fill="var(--text)"/>
+<text x="273" y="173" text-anchor="middle" font-size="18" fill="var(--text)">82%</text></svg>`],
+['2','The last two hours','The little squares from the app, as a picture of what your laptop has been doing. Tall columns are when it worked hard, so you can see at a glance if a download, a render or a game is still running.',()=>{let g='';const h=[1,1,2,1,1,2,3,5,6,6,5,6,6,5,6,4,3,2,2,1,1,2,1,2];h.forEach((v,x)=>{for(let y=0;y<6;y++)g+=`<rect x="${x*12.700}" y="${(5-y)*12.700}" width="10" height="10" rx="1.500" fill="${y<v?'var(--ac)':'var(--off)'}" ${y<v&&y===v-1?'opacity=".6"':''}/>`});
+return `<div class="w card" style="width:340px;height:190px"><div class="row" style="gap:10px;margin-bottom:14px">${logo(30)}<b style="font-weight:600;flex:1">Working 23%</b><span>54°</span><span style="margin-left:10px">82% battery</span></div><svg width="304" height="75">${g}</svg><div class="row s dim" style="justify-content:space-between;margin-top:10px"><span>2 hours ago</span><span>now</span></div></div>`}],
+['3','Buttons','You choose the four. Mute, Lock and your Quick action programs work straight from the home screen. Send and Scan open Dashy on the right page.',()=>`<div class="w card" style="width:340px;height:176px"><div class="row s" style="gap:9px;margin-bottom:14px">${logo(28)}<b style="font:600 17px B;flex:1">My laptop</b><span class="dim" style="font-size:15px">82% battery, 54°</span></div>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:9px">${[['send','Send'],['scan','Scan'],['mute','Mute'],['lock','Lock']].map(([k,l])=>`<div style="background:var(--btn);border-radius:18px;height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:15px">${I[k]}${l}</div>`).join('')}</div></div>`],
+['4','Small D','Takes the space of four app icons. The D is the battery, with the heat below it.',()=>`<div class="w card" style="width:164px;height:164px;padding:0;position:relative"><svg width="164" height="164" viewBox="0 0 164 164" font-family="B" font-weight="600"><clipPath id="K"><path d="M31 22h25a45 45 0 0 1 0 90H31a8 8 0 0 1-8-8V30a8 8 0 0 1 8-8z"/></clipPath><g clip-path="url(#K)"><rect width="164" height="164" fill="var(--off)"/><rect y="38" width="164" height="90" fill="#f0712f"/></g><text x="112" y="48" font-size="27" fill="var(--text)">82</text><text x="112" y="66" font-size="14" font-weight="500" fill="var(--dim)">%</text><text x="23" y="142" font-size="18" fill="var(--text)">54°</text><text x="58" y="142" font-size="16" font-weight="500" fill="var(--dim)">Connected</text></svg></div>`]];
+let n=0;document.body.insertAdjacentHTML('beforeend',designs.map(([k,t,d,f])=>`<section><h2>${k}. ${t}</h2><p>${d}</p><div class="two">${['day','night'].map(m=>`<div class="wall ${m}">${f().replaceAll('"K"',`"k${++n}"`).replaceAll('#K',`#k${n}`)}</div>`).join('')}</div></section>`).join(''));
+</script></body>

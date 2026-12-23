@@ -1,10 +1,13 @@
 package dev.laptopdashboard.app.watch;
 
+import dev.laptopdashboard.app.files.Links;
+import dev.laptopdashboard.app.files.Offer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -17,15 +20,23 @@ final class Protocol {
     private static final double MAX_ID = 9007199254740991d; // the largest whole number JavaScript can count to
     private static final List<String> KINDS = Arrays.asList("hot", "low", "charged", "sleep", "shutdown", "test");
 
+    private static final Pattern ID = Pattern.compile("[0-9a-f]{24}");
+    private static final int RING_AT_MOST = 60; // seconds
+
     private Protocol() {}
 
     static final class Hello {
 
-        private final String token, device;
+        private final String token, device, name; // name: the phone's model
         private final Long since;
 
         /** since: the last alert number seen, or null on the first connection. */
         Hello(String token, String device, Long since) {
+            this(token, device, since, "");
+        }
+
+        Hello(String token, String device, Long since, String name) {
+            this.name = clean(name, 40);
             this.token = token;
             this.device = device;
             this.since = since;
@@ -35,6 +46,7 @@ final class Protocol {
             try {
                 JSONObject o = new JSONObject();
                 o.put("type", "hello").put("token", token).put("role", "watch").put("device", device);
+                o.put("name", name).put("can", new JSONArray().put("xfer").put("link").put("sent").put("ring"));
                 if (since != null) o.put("since", since.longValue());
                 return o.toString();
             } catch (JSONException e) {
@@ -86,6 +98,82 @@ final class Protocol {
         }
     }
 
+    /** What the laptop pushes besides alerts: passed on once the connection is accepted. */
+    interface Push extends Message {}
+
+    static final class Offered implements Push {
+
+        final JSONObject json; // Offers reads it
+
+        Offered(JSONObject json) {
+            this.json = json;
+        }
+    }
+
+    static final class OfferEnd implements Push {
+
+        final String offerId;
+
+        OfferEnd(String offerId) {
+            this.offerId = offerId;
+        }
+    }
+
+    static final class Sent implements Push {
+
+        final String id, url; // url: null for a text, which is fetched by the app
+
+        Sent(String id, String url) {
+            this.id = id;
+            this.url = url;
+        }
+    }
+
+    static final class Ring implements Push {
+
+        final String id;
+        final int seconds;
+
+        Ring(String id, int seconds) {
+            this.id = id;
+            this.seconds = seconds;
+        }
+    }
+
+    static final class RingStop implements Push {
+
+        final String id;
+
+        RingStop(String id) {
+            this.id = id;
+        }
+    }
+
+    private static String id(JSONObject o, String key) {
+        Object v = o.opt(key);
+        return v instanceof String && ID.matcher((String) v).matches() ? (String) v : null;
+    }
+
+    private static Push push(Object type, JSONObject o) {
+        if ("offer".equals(type)) return Offer.valid(o) ? new Offered(o) : null;
+        if ("offerEnd".equals(type)) {
+            String offer = id(o, "offerId");
+            return offer == null ? null : new OfferEnd(offer);
+        }
+        String id = id(o, "id");
+        if (id == null) return null;
+        if ("ringStop".equals(type)) return new RingStop(id);
+        if ("ring".equals(type)) {
+            Long seconds = whole(o, "seconds");
+            return seconds == null || seconds < 1 ? null : new Ring(id, (int) Math.min(seconds, RING_AT_MOST));
+        }
+        if (!"sent".equals(type)) return null;
+        if ("text".equals(o.opt("kind"))) return new Sent(id, null);
+        Object url = o.opt("url");
+        String link = "link".equals(o.opt("kind")) && url instanceof String ? Links.parse((String) url) : null;
+        return link == null ? null : new Sent(id, link);
+    }
+
     /** null for anything that isn't a message we know. */
     static Message parse(String raw) {
         if (raw == null || raw.length() > MAX_MESSAGE) return null;
@@ -101,7 +189,7 @@ final class Protocol {
             Object plugged = o.opt("plugged");
             return new Status(number(o, "cpu"), number(o, "temp"), number(o, "battery"), plugged instanceof Boolean ? (Boolean) plugged : null);
         }
-        if (!"alert".equals(type)) return null;
+        if (!"alert".equals(type)) return push(type, o);
         Long id = whole(o, "id"), at = whole(o, "at");
         String title = clean(o.opt("title"), MAX_TITLE);
         if (id == null || title.isEmpty()) return null;

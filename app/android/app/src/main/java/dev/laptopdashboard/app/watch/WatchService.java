@@ -23,6 +23,9 @@ import android.os.SystemClock;
 import android.util.Log;
 import dev.laptopdashboard.app.MainActivity;
 import dev.laptopdashboard.app.R;
+import dev.laptopdashboard.app.extras.Ringer;
+import dev.laptopdashboard.app.extras.SentNotes;
+import dev.laptopdashboard.app.files.Offers;
 import java.io.File;
 import java.io.IOException;
 import java.net.Proxy;
@@ -157,6 +160,7 @@ public class WatchService extends Service {
         wakeLock = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Dashy:alert");
         wakeLock.setReferenceCounted(false);
         channels(notifications);
+        Ringer.recover(this); // the app may have been ended while ringing
         thread = new HandlerThread("dashy-watch");
         thread.start();
         handler = new Handler(thread.getLooper());
@@ -199,6 +203,7 @@ public class WatchService extends Service {
             alarms.cancel(alarmIntent());
         }
         connectivity.unregisterNetworkCallback(networkCallback);
+        Ringer.stopAll(this); // ringStop can no longer arrive
         handler.post(this::halt);
         thread.quitSafely(); // after halt, and after what was already waiting: an alarm or a wake lock may hang on it
         super.onDestroy();
@@ -330,7 +335,7 @@ public class WatchService extends Service {
                     .build();
             }
             WatchConfig saved = WatchConfig.load(file(this));
-            String hello = new Protocol.Hello(token, saved.device, saved.last).json();
+            String hello = new Protocol.Hello(token, saved.device, saved.last, Build.MODEL).json();
             socket = c.newWebSocket(new Request.Builder().url(url).build(), new Listener(owner, conn, hello));
         } catch (RuntimeException e) { // an address OkHttp can't use
             Log.w(TAG, "could not connect: " + e.getClass().getSimpleName());
@@ -376,13 +381,16 @@ public class WatchService extends Service {
         @Override
         public void onMessage(WebSocket ws, String raw) {
             Protocol.Message m = Protocol.parse(raw);
-            if (m instanceof Protocol.Alert) {
-                // the phone may be asleep but for this network packet: keep it awake until the alert is shown
+            if (m instanceof Protocol.Alert || m instanceof Protocol.Push) {
+                // the phone may be asleep but for this network packet: keep it awake until it has been dealt with
                 alertsWaiting.incrementAndGet();
                 wakeLock.acquire(WAKE_LIMIT);
                 boolean queued = handler.post(() -> {
                     try {
-                        if (watcher == owner) owner.alert(conn, (Protocol.Alert) m, now());
+                        if (watcher == owner) {
+                            if (m instanceof Protocol.Alert) owner.alert(conn, (Protocol.Alert) m, now());
+                            else if (owner.accepts(conn, now())) act((Protocol.Push) m);
+                        }
                         settle();
                     } finally {
                         alertShown();
@@ -408,6 +416,14 @@ public class WatchService extends Service {
                 owner.failed(conn, now());
             });
         }
+    }
+
+    private void act(Protocol.Push m) {
+        if (m instanceof Protocol.Offered) Offers.received(this, ((Protocol.Offered) m).json);
+        else if (m instanceof Protocol.OfferEnd) Offers.ended(this, ((Protocol.OfferEnd) m).offerId);
+        else if (m instanceof Protocol.Sent) SentNotes.post(this, ((Protocol.Sent) m).id, ((Protocol.Sent) m).url, name);
+        else if (m instanceof Protocol.Ring) Ringer.ring(this, ((Protocol.Ring) m).id, ((Protocol.Ring) m).seconds);
+        else if (m instanceof Protocol.RingStop) Ringer.stop(this, ((Protocol.RingStop) m).id);
     }
 
     private void alertShown() {

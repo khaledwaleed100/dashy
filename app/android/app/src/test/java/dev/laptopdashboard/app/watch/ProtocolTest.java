@@ -134,4 +134,55 @@ public class ProtocolTest {
         assertFalse(seen.add(100));
         assertTrue(seen.add(5));
     }
+
+    private static final String ID = "0123456789abcdef01234567";
+
+    private static Protocol.Message pushed(String type, String rest) {
+        return Protocol.parse("{\"type\":\"" + type + "\"," + rest + "}");
+    }
+
+    @Test
+    public void helloSaysWhatThisPhoneIsAndCanDo() throws Exception {
+        JSONObject o = new JSONObject(new Protocol.Hello("t", "d", null, repeat("m", 50) + "\n").json());
+        assertEquals(40, o.getString("name").length());
+        assertEquals("[\"xfer\",\"link\",\"sent\",\"ring\"]", o.getJSONArray("can").toString());
+    }
+
+    @Test
+    public void readsAnOfferAndItsEnd() {
+        String offer = "\"offerId\":\"" + ID + "\",\"count\":1,\"total\":5,\"files\":[{\"name\":\"a.pdf\",\"size\":5}],\"secondsLeft\":100";
+        assertEquals(ID, ((Protocol.Offered) pushed("offer", offer)).json.optString("offerId"));
+        assertEquals(ID, ((Protocol.OfferEnd) pushed("offerEnd", "\"offerId\":\"" + ID + "\"")).offerId);
+        assertNull(pushed("offer", offer.replace("\"count\":1", "\"count\":-1")));
+        assertNull(pushed("offer", offer.replace("\"total\":5", "\"total\":1e300")));
+        assertNull(pushed("offer", offer.replace(ID, "../x")));
+        assertNull(pushed("offer", offer + ",\"x\":\"" + repeat("y", 9000) + "\""));
+        assertNull(pushed("offerEnd", "\"offerId\":7"));
+    }
+
+    @Test
+    public void readsWhatTheLaptopSends() {
+        Protocol.Sent link = (Protocol.Sent) pushed("sent", "\"id\":\"" + ID + "\",\"kind\":\"link\",\"url\":\"HTTPS://example.com/a?b=1\"");
+        assertEquals("https://example.com/a?b=1", link.url);
+        Protocol.Sent text = (Protocol.Sent) pushed("sent", "\"id\":\"" + ID + "\",\"kind\":\"text\",\"text\":\"secret\"");
+        assertNull(text.url);
+        String[] bad = { "\"kind\":\"link\",\"url\":\"file:///etc/passwd\"", "\"kind\":\"link\",\"url\":\"intent://x#Intent;end\"",
+            "\"kind\":\"link\",\"url\":\"https://me:pw@example.com\"", "\"kind\":\"link\",\"url\":7", "\"kind\":\"link\"", "\"kind\":\"picture\"" };
+        for (String b : bad) assertNull(b, pushed("sent", "\"id\":\"" + ID + "\"," + b));
+        assertNull(pushed("sent", "\"id\":\"ABC\",\"kind\":\"text\""));
+        assertNull(pushed("sent", "\"kind\":\"text\""));
+    }
+
+    @Test
+    public void readsRingAndStop() {
+        Protocol.Ring r = (Protocol.Ring) pushed("ring", "\"id\":\"" + ID + "\",\"seconds\":60");
+        assertEquals(ID, r.id);
+        assertEquals(60, r.seconds);
+        assertEquals("never longer than a minute", 60, ((Protocol.Ring) pushed("ring", "\"id\":\"" + ID + "\",\"seconds\":100000")).seconds);
+        assertNull(pushed("ring", "\"id\":\"" + ID + "\",\"seconds\":0"));
+        assertNull(pushed("ring", "\"id\":\"" + ID + "\",\"seconds\":\"60\""));
+        assertNull(pushed("ring", "\"id\":1,\"seconds\":60"));
+        assertEquals(ID, ((Protocol.RingStop) pushed("ringStop", "\"id\":\"" + ID + "\"")).id);
+        assertNull(pushed("ringStop", "\"id\":\"\""));
+    }
 }

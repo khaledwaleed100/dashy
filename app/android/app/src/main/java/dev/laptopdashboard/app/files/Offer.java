@@ -10,7 +10,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Files the laptop wants to send, checked; and the rules for file names. */
-final class Offer {
+public final class Offer {
 
     static final int MAX_FILES = 100, SHOWN = 8;
     private static final Pattern ID = Pattern.compile("[0-9a-f]{24}");
@@ -44,6 +44,11 @@ final class Offer {
 
     static boolean validId(Object id) {
         return id instanceof String && ID.matcher((String) id).matches();
+    }
+
+    /** Whether Offers.received would understand it. */
+    public static boolean valid(JSONObject o) {
+        return parse(o) != null;
     }
 
     /** null when anything about it is off. */

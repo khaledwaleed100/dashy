@@ -51,6 +51,7 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0'
     testImplementation "junit:junit:$junitVersion"
     testImplementation 'org.json:json:20240303' // Android's own is only a stub in unit tests
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

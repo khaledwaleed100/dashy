@@ -105,6 +105,13 @@ final class Watcher {
         if (c == conn && link == Link.READY) giveUpAt = now + SILENCE;
     }
 
+    /** Whether something pushed on connection c is to be acted on. */
+    boolean accepts(int c, long now) {
+        if (c != conn || link != Link.READY) return false;
+        heard(c, now);
+        return true;
+    }
+
     void alert(int c, Protocol.Alert a, long now) {
         if (c != conn || link != Link.READY) return;
         heard(c, now);

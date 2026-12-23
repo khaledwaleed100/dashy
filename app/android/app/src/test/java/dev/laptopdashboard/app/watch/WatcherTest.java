@@ -408,4 +408,14 @@ public class WatcherTest {
         w.tick(now);
         expect("close", "open 7");
     }
+
+    @Test
+    public void otherMessagesCountOnlyFromTheReadyConnection() {
+        startOnWifi();
+        assertFalse(w.accepts(conn, now));
+        w.ready(conn, true, now);
+        log.clear();
+        assertTrue(w.accepts(conn, now));
+        assertFalse(w.accepts(conn - 1, now));
+    }
 }

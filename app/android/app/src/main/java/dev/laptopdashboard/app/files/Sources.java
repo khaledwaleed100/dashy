@@ -7,6 +7,7 @@ import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.LinkedHashMap;
@@ -49,6 +50,7 @@ public final class Sources {
     }
 
     private static final LinkedHashMap<String, Picked> picked = new LinkedHashMap<>();
+    private static final java.util.HashMap<String, File> temporary = new java.util.HashMap<>(); // ref: a file we made
     private static Context app;
 
     private Sources() {}
@@ -93,8 +95,15 @@ public final class Sources {
         return picked.get(ref);
     }
 
+    /** A file the app made for sending (a scan): removed, with its folder, when its transfer is over. */
+    public static synchronized void deleteWhenDone(String ref, File file) {
+        temporary.put(ref, file);
+    }
+
     /** The transfer is over: forget it, and give back the lasting permission the picker gave. */
     static synchronized void release(String ref) {
+        File made = temporary.remove(ref);
+        if (made != null && made.delete()) made.getParentFile().delete();
         Picked p = picked.remove(ref);
         if (p == null) return;
         for (Picked other : picked.values()) if (other.uri.equals(p.uri)) return;

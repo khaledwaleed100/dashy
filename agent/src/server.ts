@@ -19,7 +19,7 @@ export const COMMAND_TIMEOUTS_MS: Partial<Record<Cmd, number>> = { 'yt.setBrowse
 // Start with Windows runs a PowerShell that compiles a little C#: slow on a busy laptop.
 const STARTUP_TIMEOUTS_MS: Partial<Record<Cmd, number>> = { 'startup.get': 12_000, 'startup.set': 12_000 };
 const MAX_AUTHED_MESSAGE = 16_000_000; // clipboard pictures; before login only 4 KB is accepted
-const FEATURES = ['watch', 'history', 'alerts', 'xfer', 'link', 'sent', 'ring', 'discord'];
+const FEATURES = ['watch', 'history', 'alerts', 'xfer', 'link', 'sent', 'ring', 'discord', 'hidden'];
 // A phone's "files" connections: its background service moving file bytes. They hear no stats and are not phones.
 const MAX_FILE_SOCKETS = 4, MAX_FILE_MESSAGE = 400_000;
 const fileLimit = (cmd: Cmd) => (cmd === 'xfer.end' ? 60_000 : 30_000);

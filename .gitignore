@@ -11,6 +11,8 @@ agent/dashy.old.log
 agent/last-error.txt
 agent/alerts-state.json
 agent/alerts-state.json.tmp
+agent/usage.json
+agent/usage.json.tmp
 agent/history.json
 agent/history.json.tmp
 app/android/app/build

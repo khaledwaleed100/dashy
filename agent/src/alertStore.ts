@@ -6,7 +6,7 @@ import { open, rename } from 'node:fs/promises';
 const MAX_BYTES = 64 * 1024; // 20 short alerts are a few KB
 const RETRY = [5_000, 30_000, 300_000]; // after a failed write; the last one repeats
 
-export function fileAlertStore(path: string, setTimer: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms).unref()) {
+export function fileAlertStore(path: string, setTimer: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms).unref(), maxBytes = MAX_BYTES) {
   const tmp = `${path}.tmp`;
   let next: string | null = null, chain = Promise.resolve(), complained = false;
   let failed = 0, waiting = false; // waiting: a retry is already set
@@ -38,7 +38,7 @@ export function fileAlertStore(path: string, setTimer: (fn: () => void, ms: numb
   return {
     load(): unknown {
       try {
-        if (statSync(path).size > MAX_BYTES) return undefined;
+        if (statSync(path).size > maxBytes) return undefined;
         return JSON.parse(readFileSync(path, 'utf8'));
       } catch { return undefined; }
     },

@@ -2,6 +2,7 @@ import type { Cmd, CmdArgs, ControlsState, LhmState, StartupInfo } from './proto
 import type { ClipboardHub } from './clipboard.ts';
 import type { AppsHub } from './apps.ts';
 import type { TasksHub } from './tasks.ts';
+import type { HiddenHub } from './hidden.ts';
 import type { MixerHub } from './mixer.ts';
 import type { PowerHub } from './power.ts';
 import type { InputHub } from './input.ts';
@@ -55,8 +56,9 @@ const level = (a?: CmdArgs) => {
 };
 
 // Disruptive commands (GPU reset, shutdown) can't be repeated within cooldownMs (a double tap must not reset twice).
-export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: ToPhone; openLink?: (url: string) => Promise<void>; room?: () => Promise<Room>; sent?: Pick<PhoneLink, 'get' | 'found'>; screen?: ScreenHub; history?: Pick<History, 'get'>; alerts?: Pick<Alerts, 'get' | 'set' | 'test' | 'ownPowerAction' | 'cancelOwnPowerAction'>; startup?: Startup; sensors?: () => Promise<{ lhm: LhmState }> } = {}) {
-  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history, alerts, startup, sensors, openLink, room, sent } = opts;
+export function createDispatcher(c: Controls, opts: { now?: () => number; cooldownMs?: number; youtube?: YouTube; clipboard?: ClipboardHub; tasks?: TasksHub; hidden?: HiddenHub; apps?: AppsHub; mixer?: MixerHub; power?: PowerHub; input?: InputHub; files?: ToPhone; openLink?: (url: string) => Promise<void>; room?: () => Promise<Room>; sent?: Pick<PhoneLink, 'get' | 'found'>; screen?: ScreenHub; history?: Pick<History, 'get'>; alerts?: Pick<Alerts, 'get' | 'set' | 'test' | 'ownPowerAction' | 'cancelOwnPowerAction'>; startup?: Startup; sensors?: () => Promise<{ lhm: LhmState }> } = {}) {
+  const { now = Date.now, cooldownMs = 5000, youtube, clipboard, tasks, apps, mixer, power, input, files, screen, history, alerts, startup, sensors, openLink, room, sent, hidden } = opts;
+  const hiddenHub = () => { if (!hidden) throw new Error('This laptop cannot look at programs with no window.'); return hidden; };
   const opened: number[] = []; // when the last links were opened
   const alertHub = () => { if (!alerts) throw new Error('Alerts are not available on this laptop.'); return alerts; };
   const historyHub = () => { if (!history) throw new Error('History is not available on this laptop.'); return history; };
@@ -131,7 +133,14 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'clip.use': { const id = Number.isInteger(args?.id) ? args!.id as number : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().use(id); }
       case 'clip.delete': { const id = Number.isInteger(args?.id) ? args!.id as number : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().remove(id); }
       case 'clip.get': { const id = Number.isInteger(args?.id) ? args!.id as number : NaN; if (Number.isNaN(id)) throw new Error('Which item?'); return clip().get(id); }
-      case 'tasks.list': return taskHub().list();
+      case 'tasks.list': return taskHub().list().then((l) => (hidden ? l.map((g) => ({ ...g, ...hidden.flags(g.name) })) : l));
+      case 'tasks.info': { const h = hiddenHub(); return h.info(progName(args)); }
+      case 'tasks.scan': { const h = hiddenHub(); return h.scan(progName(args)); }
+      case 'tasks.normal': {
+        const h = hiddenHub(), n = progName(args), on = args?.on;
+        if (typeof on !== 'boolean') throw new Error('Is it normal or not?');
+        return h.normal(n, on);
+      }
       case 'tasks.focus': { const h = taskHub(); return h.focus(progName(args)); }
       case 'tasks.end': { const h = taskHub(), n = progName(args); return guarded(`end:${n.toLowerCase()}`, () => h.end(n)); }
       case 'apps.list': return appHub().list(args?.refresh === true);
@@ -180,7 +189,7 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
         if (n !== 1 && n !== 6 && n !== 24) throw new Error('Pick 1, 6 or 24 hours.');
         return h.get(n);
       }
-      case 'alerts.get': return alertHub().get();
+      case 'alerts.get': return { ...alertHub().get(), ...(hidden ? { normal: hidden.normals() } : {}) };
       case 'alerts.set': return alertHub().set(args?.alerts);
       case 'alerts.test': return alertHub().test();
       case 'startup.get': return startup ? startupInfo(await startup.get()) : { supported: false, on: false };

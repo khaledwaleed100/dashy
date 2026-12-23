@@ -13,7 +13,7 @@ export const CMDS = [
   'media.playPause', 'media.next', 'media.prev', 'media.shuffle', 'media.repeat', 'media.pick', 'discord.press', 'gpu.reset', 'pc.lock', 'pc.sleep', 'pc.shutdown', 'pc.cancelShutdown', 'pc.boost',
   'yt.open', 'yt.search', 'yt.state', 'yt.playPause', 'yt.seek', 'yt.volume', 'yt.fullscreen', 'yt.next', 'yt.prev', 'yt.signin', 'yt.account', 'yt.jump', 'yt.queue', 'yt.queueAdd', 'yt.queueRemove', 'yt.queueClear', 'yt.browsers', 'yt.setBrowser',
   'clip.send', 'clip.use', 'clip.delete', 'clip.get',
-  'tasks.list', 'tasks.focus', 'tasks.end',
+  'tasks.list', 'tasks.focus', 'tasks.end', 'tasks.info', 'tasks.scan', 'tasks.normal',
   'apps.list', 'apps.icons', 'apps.open',
   'mixer.list', 'mixer.set', 'mixer.mute',
   'history.get',
@@ -33,9 +33,9 @@ export type CmdArgs = { level?: number; url?: string; query?: string; delta?: nu
 export type StartupInfo = { supported: boolean; on: boolean; other?: boolean };
 // Why there is or isn't a processor temperature from LibreHardwareMonitor. off: nothing answers, or it is something else.
 export type LhmState = 'ok' | 'off' | 'locked' | 'no-temp';
-export type AlertKind = 'hot' | 'low' | 'charged' | 'sleep' | 'shutdown' | 'test';
-export type AlertSettings = { hot: { on: boolean; limit: number }; low: { on: boolean; limit: number }; charged: { on: boolean; limit: number }; power: { on: boolean } };
-export type Alert = { id: number; at: number; kind: AlertKind; title: string; text: string };
+export type AlertKind = 'hot' | 'low' | 'charged' | 'sleep' | 'shutdown' | 'test' | 'hidden';
+export type AlertSettings = { hot: { on: boolean; limit: number }; low: { on: boolean; limit: number }; charged: { on: boolean; limit: number }; power: { on: boolean }; hidden: { on: boolean } };
+export type Alert = { id: number; at: number; kind: AlertKind; title: string; text: string; name?: string }; // name: the program, for 'hidden'
 export const KEYS = [
   'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
   '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',

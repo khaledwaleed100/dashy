@@ -190,6 +190,76 @@ public static class Pwr {
   public static Guid GetOverlay() { Guid g; if (PowerGetEffectiveOverlayScheme(out g) != 0) throw new Exception("overlay unavailable"); return g; }
   public static void SetOverlay(Guid g) { if (PowerSetActiveOverlayScheme(g) != 0) throw new Exception("overlay refused"); }
 }
+// Running programs for the no-window check: pid, parent, name, processor time, memory and file, and which of them own a
+// window. Reads only; a process Windows won't open keeps nulls.
+public static class Procs {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct Entry {
+    public uint size, usage, pid; public IntPtr heap; public uint module, threads, parent; public int priority; public uint flags;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string exe;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  struct Mem { public uint cb, faults; public UIntPtr peakWs, ws, a, b, c, d, pagefile, peakPagefile; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct Rect { public int left, top, right, bottom; }
+  [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW")] static extern bool First(IntPtr snap, ref Entry e);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32NextW")] static extern bool Next(IntPtr snap, ref Entry e);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+  [DllImport("kernel32.dll", EntryPoint = "K32GetProcessMemoryInfo")] static extern bool MemoryInfo(IntPtr h, out Mem m, uint cb);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")] static extern bool ImageName(IntPtr h, uint flags, System.Text.StringBuilder name, ref uint size);
+  delegate bool EnumProc(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc f, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder name, int max);
+
+  public static object[] List() {
+    var rows = new System.Collections.Generic.List<object>();
+    IntPtr snap = CreateToolhelp32Snapshot(2, 0);
+    if (snap == new IntPtr(-1)) return rows.ToArray();
+    try {
+      var e = new Entry(); e.size = (uint)Marshal.SizeOf(typeof(Entry));
+      for (bool ok = First(snap, ref e); ok; ok = Next(snap, ref e)) {
+        if (e.pid == 0) continue;
+        object cpu = null, mem = null, path = null;
+        IntPtr h = OpenProcess(0x1000, false, e.pid); // PROCESS_QUERY_LIMITED_INFORMATION
+        if (h != IntPtr.Zero) {
+          try {
+            long created, exited, kernel, user;
+            if (GetProcessTimes(h, out created, out exited, out kernel, out user)) cpu = (kernel + user) / 10000;
+            Mem m; if (MemoryInfo(h, out m, (uint)Marshal.SizeOf(typeof(Mem)))) mem = (long)m.ws.ToUInt64();
+            var s = new System.Text.StringBuilder(1024); uint n = 1024;
+            if (ImageName(h, 0, s, ref n)) path = s.ToString();
+          } finally { CloseHandle(h); }
+        }
+        rows.Add(new object[] { (long)e.pid, (long)e.parent, e.exe, cpu, mem, path });
+      }
+    } finally { CloseHandle(snap); }
+    return rows.ToArray();
+  }
+  // Pids that own a window on screen or minimised. A Store app's window belongs to ApplicationFrameHost, with the app's own inside it.
+  public static long[] Windows() {
+    var pids = new System.Collections.Generic.Dictionary<long, bool>();
+    EnumProc child = delegate(IntPtr h, IntPtr p) { uint id; GetWindowThreadProcessId(h, out id); pids[id] = true; return true; };
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      if (!IsWindowVisible(h)) return true;
+      Rect r;
+      if (!IsIconic(h) && (!GetWindowRect(h, out r) || r.right <= r.left || r.bottom <= r.top)) return true;
+      uint id; GetWindowThreadProcessId(h, out id); pids[id] = true;
+      var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
+      if (c.ToString() == "ApplicationFrameWindow") EnumChildWindows(h, child, IntPtr.Zero);
+      return true;
+    }, IntPtr.Zero);
+    var res = new long[pids.Count]; pids.Keys.CopyTo(res, 0);
+    return res;
+  }
+}
 "@
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -202,6 +272,17 @@ function Get-PowerMode {
 }
 # One answer carries everything the laptop's power state needs, so the agent makes a single helper call (mode is $null when it cannot be read).
 function Get-PowerInfo { return @{ holding = $script:awakeOn; screen = $script:awakeScreen; mode = (Get-PowerMode) } }
+# Graphics engine time per process, counted up since it started; $null where Windows doesn't count it.
+$script:gpuCat = $null
+function Get-GpuTime {
+  try {
+    if (-not $script:gpuCat) { $script:gpuCat = New-Object System.Diagnostics.PerformanceCounterCategory('GPU Engine') }
+    $col = $script:gpuCat.ReadCategory()['Utilization Percentage']
+    $rows = New-Object System.Collections.ArrayList
+    foreach ($k in $col.Keys) { $v = $col[$k].RawValue; if ($v -gt 0) { [void]$rows.Add(@([string]$k, $v)) } }
+    return ,$rows.ToArray()
+  } catch { return $null }
+}
 function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
 $mgr = $null
 try {
@@ -357,6 +438,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         if (-not (Await ($s.TryChangeAutoRepeatModeAsync([Windows.Media.MediaPlaybackAutoRepeatMode]$next)) ([bool]))) { throw "This player doesn't support repeat." }
       }
       'pick'       { $script:pickApp = [string]$r.app }
+      'procs'      { $data = @{ procs = [Procs]::List(); windows = [Procs]::Windows(); gpu = (Get-GpuTime) } }
       'focus'      {
         # first of the given pids that owns a window: restore if minimised, tap Alt (gets past Windows' foreground rule), raise.
         # Never throws: no window, a closed process or Windows saying no all end as $false.

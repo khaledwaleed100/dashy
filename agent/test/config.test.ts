@@ -55,7 +55,7 @@ test('config: saving alerts keeps everything else, and a failed write leaves the
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ token: 'c'.repeat(32), port: 9000, browser: 'edge', future: 1 }));
   const c = loadOrCreateConfig(dir);
   assert.equal(c.alerts, undefined);
-  const alerts = { hot: { on: false, limit: 80 }, low: { on: true, limit: 30 }, charged: { on: true, limit: 80 }, power: { on: true } };
+  const alerts = { hot: { on: false, limit: 80 }, low: { on: true, limit: 30 }, charged: { on: true, limit: 80 }, power: { on: true }, hidden: { on: true } };
   saveConfig(dir, { ...c, alerts });
   assert.deepEqual(loadOrCreateConfig(dir), { token: 'c'.repeat(32), port: 9000, browser: 'edge', future: 1, alerts });
   assert.equal(existsSync(join(dir, 'config.json.tmp')), false);
@@ -193,7 +193,7 @@ test('config: a good token with a bad or missing port keeps the token and uses 8
 test('config: a 0.11 file keeps pairing, alerts and browser; new fields fall back when damaged', async () => {
   const { writeFileSync } = await import('node:fs');
   const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
-  const old = { token: 'd'.repeat(32), port: 9000, browser: 'edge', alerts: { hot: { on: false, limit: 80 }, low: { on: true, limit: 30 }, charged: { on: true, limit: 80 }, power: { on: true } }, windowHintShown: true };
+  const old = { token: 'd'.repeat(32), port: 9000, browser: 'edge', alerts: { hot: { on: false, limit: 80 }, low: { on: true, limit: 30 }, charged: { on: true, limit: 80 }, power: { on: true }, hidden: { on: true } }, windowHintShown: true };
   writeFileSync(join(dir, 'config.json'), JSON.stringify(old));
   assert.deepEqual(loadOrCreateConfig(dir), old);
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...old, receivedDir: 'relative', look: { theme: 'x', mode: 'dark' }, widget: { on: 'yes' }, recentCopies: 1 }));

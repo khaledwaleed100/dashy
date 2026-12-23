@@ -10,26 +10,27 @@ const MAX_GROUPS = 200;
 const stripExe = (n: string) => n.replace(/\.exe$/i, '');
 const keyOf = (n: string) => stripExe(n).toLowerCase();
 
+// The agent's pid, its parent when that is the command shell the .bat started, and every process whose parent chain reaches them
+// (that covers the shell's console host, so ending "Console Window Host" can't take Dashy down). Any other parent stays endable.
+const SHELLS = new Set(['cmd', 'powershell', 'pwsh']);
+export function dashyPids(procs: { pid: number; ppid: number; name: string }[], selfPid: number): Set<number> {
+  const self = new Set([selfPid]);
+  const me = procs.find((x) => x.pid === selfPid);
+  const parent = me && me.ppid > 0 ? procs.find((x) => x.pid === me.ppid) : undefined;
+  if (parent && SHELLS.has(keyOf(parent.name))) self.add(parent.pid);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const x of procs) if (!self.has(x.pid) && self.has(x.ppid)) { self.add(x.pid); grew = true; }
+  }
+  return self;
+}
+
 export function createTasks(o: { source: TaskSource; selfPid?: number; now?: () => number; ttlMs?: number }): TasksHub {
   const { source, selfPid = process.pid, now = Date.now, ttlMs = 1500 } = o;
   let cache: { at: number; groups: TaskGroup[] } | null = null;
 
   let gen = 0; // bumped by every end: a list that began before it must not refill the cache
 
-  // The agent's pid, its parent when that is the command shell the .bat started, and every process whose parent chain reaches them
-  // (that covers the shell's console host, so ending "Console Window Host" can't take Dashy down). Any other parent stays endable.
-  const SHELLS = new Set(['cmd', 'powershell', 'pwsh']);
-  const dashyPids = (procs: ProcInfo[]) => {
-    const self = new Set([selfPid]);
-    const me = procs.find((x) => x.pid === selfPid);
-    const parent = me && me.ppid > 0 ? procs.find((x) => x.pid === me.ppid) : undefined;
-    if (parent && SHELLS.has(keyOf(parent.name))) self.add(parent.pid);
-    for (let grew = true; grew;) {
-      grew = false;
-      for (const x of procs) if (!self.has(x.pid) && self.has(x.ppid)) { self.add(x.pid); grew = true; }
-    }
-    return self;
-  };
   const real = (procs: ProcInfo[]) => procs.filter((x) => x.pid !== 0); // pid 0 is System Idle Process
 
   const members = (procs: ProcInfo[], name: string) => {
@@ -38,7 +39,7 @@ export function createTasks(o: { source: TaskSource; selfPid?: number; now?: () 
   };
 
   const build = (procs: ProcInfo[]): TaskGroup[] => {
-    const self = dashyPids(procs);
+    const self = dashyPids(procs, selfPid);
     const by = new Map<string, TaskGroup>();
     for (const x of real(procs)) {
       const k = keyOf(x.name);
@@ -73,7 +74,7 @@ export function createTasks(o: { source: TaskSource; selfPid?: number; now?: () 
       const procs = await source.list(); // fresh: the program may have closed since the list was drawn
       const all = members(procs, name);
       if (!all.length) throw closed();
-      const self = dashyPids(procs);
+      const self = dashyPids(procs, selfPid);
       const pids = all.filter((x) => !self.has(x.pid)).map((x) => x.pid);
       if (!pids.length) throw new Error("Dashy can't close itself from here.");
       gen++; cache = null;

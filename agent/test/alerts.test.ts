@@ -7,7 +7,7 @@ import type { Reading } from '../src/collect.ts';
 
 const S = 1000, MIN = 60_000, HOUR = 3_600_000;
 const START = Date.UTC(2026, 11, 22);
-const DEFAULTS: AlertSettings = { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: true, limit: 100 }, power: { on: true } };
+const DEFAULTS: AlertSettings = { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: true, limit: 100 }, power: { on: true }, hidden: { on: true } };
 
 type R = { cpuT?: number | null; gpuT?: number | null; bat?: number | null; plugged?: boolean | null; top?: string | null };
 
@@ -456,7 +456,7 @@ test('get: settings and which temperatures were readable in the last 2 minutes',
 test('settings: a good patch is saved and returned', () => {
   const h = rig();
   const next = h.alerts.set({ hot: { limit: 105 }, low: { on: false, limit: 5 }, charged: { limit: 60 }, power: { on: false }, extra: 1 });
-  const want = { hot: { on: true, limit: 105 }, low: { on: false, limit: 5 }, charged: { on: true, limit: 60 }, power: { on: false } };
+  const want = { hot: { on: true, limit: 105 }, low: { on: false, limit: 5 }, charged: { on: true, limit: 60 }, power: { on: false }, hidden: { on: true } };
   assert.deepEqual(next, want);
   assert.deepEqual(h.saved, [want]);
   assert.deepEqual(h.alerts.get().settings, want);

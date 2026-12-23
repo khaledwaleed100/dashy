@@ -15,9 +15,9 @@ const GOING = 2 * 60_000; // how long "going to sleep" or "shutting down" may st
 const FORGET = 12 * 3_600_000; // a saved state this old silences nothing
 const RESAVE = 10 * 60_000; // saved again this often, so a long quiet run doesn't look old
 const RANGE = { hot: [70, 105], low: [5, 50], charged: [60, 100] } as const;
-const KINDS = ['hot', 'low', 'charged', 'power'] as const;
+const KINDS = ['hot', 'low', 'charged', 'power', 'hidden'] as const;
 
-const defaults = (): AlertSettings => ({ hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: true, limit: 100 }, power: { on: true } });
+const defaults = (): AlertSettings => ({ hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: true, limit: 100 }, power: { on: true }, hidden: { on: true } });
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const own = (o: Record<string, unknown>, k: string) => (Object.hasOwn(o, k) ? o[k] : undefined);
@@ -36,7 +36,7 @@ function merge(onto: AlertSettings, v: unknown, strict: boolean): AlertSettings 
     const on = own(part, 'on');
     if (typeof on === 'boolean') out[kind].on = on;
     else if (on !== undefined) refuse();
-    if (kind === 'power') continue;
+    if (kind === 'power' || kind === 'hidden') continue;
     const limit = own(part, 'limit');
     if (allowed(kind, limit)) out[kind].limit = limit;
     else if (limit !== undefined) refuse();
@@ -71,9 +71,9 @@ export type AlertState = {
   sent: Partial<Record<AlertKind, number>>; fired: Record<Part, boolean>; lowArmed: boolean; kept: Alert[];
 };
 
-const SENT: Record<(typeof KINDS)[number], AlertKind[]> = { hot: ['hot'], low: ['low'], charged: ['charged'], power: ['sleep', 'shutdown'] };
+const SENT: Record<(typeof KINDS)[number], AlertKind[]> = { hot: ['hot'], low: ['low'], charged: ['charged'], power: ['sleep', 'shutdown'], hidden: ['hidden'] };
 const isAlert = (a: unknown): a is Alert => isObject(a) && Number.isSafeInteger(a.id) && Number.isFinite(a.at)
-  && ['hot', 'low', 'charged', 'sleep', 'shutdown', 'test'].includes(a.kind as string)
+  && ['hot', 'low', 'charged', 'sleep', 'shutdown', 'test', 'hidden'].includes(a.kind as string)
   && typeof a.title === 'string' && a.title.length <= 500 && typeof a.text === 'string' && a.text.length <= 500;
 
 export function createAlerts(deps: AlertDeps) {
@@ -151,8 +151,8 @@ export function createAlerts(deps: AlertDeps) {
     } catch (e) { console.warn(`[${new Date().toLocaleTimeString()}] could not save what the alerts remember: ${(e as Error)?.message ?? e}`); }
   };
 
-  const emit = (kind: AlertKind, title: string, text: string) => {
-    const a: Alert = { id: ++id, at: now(), kind, title, text };
+  const emit = (kind: AlertKind, title: string, text: string, name?: string) => {
+    const a: Alert = { id: ++id, at: now(), kind, title, text, ...(name === undefined ? {} : { name }) };
     kept.push({ a, seen: mono() });
     if (kept.length > KEEP) kept.shift();
     for (const fn of listeners) {
@@ -275,6 +275,7 @@ export function createAlerts(deps: AlertDeps) {
       hotRun++;
     }
     else if (kind === 'low') lowArmed = true;
+    else if (kind === 'hidden') return;
     else { chargedArmed = true; chargedFresh = true; }
   };
 
@@ -309,6 +310,13 @@ export function createAlerts(deps: AlertDeps) {
       return () => { if (ownAction === mine) ownAction = before; };
     },
     cancelOwnPowerAction(): void { ownAction = undefined; },
+
+    // A program with no window that has been busy: hidden.ts decides when, this only says it.
+    hidden(program: string, text: string): boolean {
+      if (!settings.hidden.on) return false;
+      emit('hidden', 'Worth a look', text, program.slice(0, 200));
+      return true;
+    },
 
     test(): void {
       if (within(sentAt.test, TEST_EVERY)) return;

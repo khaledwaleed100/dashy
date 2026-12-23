@@ -85,7 +85,7 @@ export function composePowerState(r: { holding?: unknown; screen?: unknown; mode
 }
 
 // ownVideo: the titles Media leaves out (see ownVideo.ts).
-export function windowsBackend(ownVideo: () => Promise<string[]> = async () => []): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource; input: InputSink; copies: CopySource } {
+export function windowsBackend(ownVideo: () => Promise<string[]> = async () => []): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource; input: InputSink; copies: CopySource; sample: () => Promise<unknown> } {
   const w = createWindowsWorker();
   return {
     input: windowsInputSink({ spawn: createInputWorker, owesRelease: true }), // starts only when the first input arrives
@@ -127,6 +127,8 @@ export function windowsBackend(ownVideo: () => Promise<string[]> = async () => [
             try { resolve(parseBoost(out)); } catch (e) { reject(e); }
           })),
     },
+    // Running programs for the no-window check: the same helper, one call a minute.
+    sample: () => w.call('procs', undefined, undefined, 15_000),
     // Recent copies: looked at in memory, a picture crosses the pipe as base64.
     copies: {
       seq: async () => Number(await w.call('clipSeq')),

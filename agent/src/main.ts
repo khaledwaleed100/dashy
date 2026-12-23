@@ -33,6 +33,8 @@ import { fakeYouTube } from './fakeYouTube.ts';
 import { createYouTube, type YouTube } from './youtube.ts';
 import { createOwnVideo } from './ownVideo.ts';
 import { createTasks, fakeTaskSource } from './tasks.ts';
+import { createHidden, fakeHiddenDeps } from './hidden.ts';
+import { windowsHiddenDeps } from './windowsHidden.ts';
 import { createApps, fakeAppSource } from './apps.ts';
 import { createMixer, fakeMixerSource } from './mixer.ts';
 import { createInput, fakeInputSink, loggingSink } from './input.ts';
@@ -192,6 +194,9 @@ const alerts = createAlerts({
   settings: config.alerts, name: info.name, startId: Date.now(), topProgram,
   saveSettings: (s) => { const was = config.alerts; config.alerts = s; try { saveConfig(agentDir, config); } catch (e) { config.alerts = was; throw e; } },
 });
+// Programs with no window. FAKE keeps nothing, like the alerts.
+const usageStore = process.env.FAKE ? undefined : fileAlertStore(join(agentDir, 'usage.json'), undefined, 512 * 1024);
+const hidden = createHidden({ ...(win ? windowsHiddenDeps(win.sample) : fakeHiddenDeps()), store: usageStore, alert: (name, text) => alerts.hidden(name, text) });
 let latest: Reading | null = null; // what watching phones are told
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
 // One of each, shared by the phones and the window.
@@ -207,6 +212,7 @@ server = await startServer({
     youtube,
     clipboard,
     tasks,
+    hidden,
     apps,
     mixer,
     power,
@@ -265,6 +271,7 @@ if (powerWatch) {
   powerWatch.start();
 }
 recorder.start();
+hidden.start(); // only as the agent that owns the port
 // The icon beside the clock. Only now that this agent owns the port.
 const exe = join(resolve(agentDir, '..'), 'Dashy.exe');
 tray = real ? createTray({
@@ -283,7 +290,7 @@ tray = real ? createTray({
 tray.start();
 showWidget();
 saveHistory = () => history.flush();
-saveAlerts = async () => alertStore?.flush();
+saveAlerts = async () => { await alertStore?.flush(); await usageStore?.flush(); };
 setInterval(() => void history.flush(), 600_000).unref();
 // Only now that this agent owns the port: a second launch must not delete the first agent's in-flight parts.
 outbox.clear().catch(() => {}); // copies left by an earlier run

@@ -31,7 +31,7 @@ type Hours = 1 | 6 | 24;
             @for (p of moments(); track p[0]) { <li><span>{{ when(p[0], v.end) }} · {{ p[7] ?? 'Program not noted' }}</span><b>{{ p[1] }}%</b></li> }
           </ul>
         } @else {
-          <p class="hint">The processor stayed under 50%.</p>
+          <p class="hint">No long busy stretches.</p>
         }
       </section>
       <p class="hint">A break in a line means the laptop was asleep or off.</p>
@@ -101,6 +101,7 @@ export class HistoryPage {
   }
 
   private async load(hours: Hours): Promise<void> {
+    if (!this.day()) this.error.set(''); // or an old "Connection lost." hides "Reading your laptop…"
     const mine = ++this.asked;
     let day: Day | null = null, error = "Couldn't read the history.";
     try { day = parseHistory(await this.conn.send('history.get', { hours })); }

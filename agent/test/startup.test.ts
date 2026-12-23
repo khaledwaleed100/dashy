@@ -224,3 +224,17 @@ test('startup: the time limit handed on is a whole number', async () => {
   await s.get();
   assert.ok(Number.isInteger(limits[0]) && limits[0] > 0, String(limits[0]));
 });
+
+test('startup script: the shortcut starts Dashy.exe; an old one to the .bat still counts and is rewritten', () => {
+  assert.match(STARTUP_PS1, /\$exe = \[System\.IO\.Path\]::Combine\(\$folder, 'Dashy\.exe'\)/);
+  assert.match(STARTUP_PS1, /\$want = if \(\[System\.IO\.File\]::Exists\(\$exe\)\) \{ \$exe \} else \{ \$bat \}/, 'the .bat when antivirus removed the exe');
+  assert.match(STARTUP_PS1, /IsOurs\(\$lnk, \$exe\) -or \[DashyShortcut\]::IsOurs\(\$lnk, \$bat\)/);
+  assert.match(STARTUP_PS1, /\$req\.op -eq 'refresh'\) \{\s*if \(\(Test-Ours\) -and -not \[DashyShortcut\]::IsOurs\(\$lnk, \$want\)\) \{ \[DashyShortcut\]::Create\(\$lnk, \$want, \$folder\) \}/);
+  assert.match(STARTUP_PS1, /\[DashyShortcut\]::Create\(\$lnk, \$want, \$folder\)\n/);
+});
+
+test('startup: refresh asks for the rewrite and nothing else', async () => {
+  const r = rig();
+  await r.startup.refresh();
+  assert.deepEqual(r.calls.map((c) => c.req.op), ['refresh']);
+});

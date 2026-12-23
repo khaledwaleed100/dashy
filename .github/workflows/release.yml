@@ -32,6 +32,8 @@ jobs:
         with: { node-version: 22 }   # must be >= 22.18: the Windows zip runs the TypeScript directly
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }   # builds Dashy.exe
       - name: Agent tests
         timeout-minutes: 3
         working-directory: agent
@@ -80,7 +82,9 @@ jobs:
           grep -q "SHA-256 digest" signer.txt
           { echo "### APK signing certificate"; echo '```'; grep "SHA-256 digest" signer.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Build the Windows download
-        run: DASHY_VERSION="${TAG#v}" ./scripts/make-windows-zip.sh dashy-windows.zip
+        run: |
+          DASHY_VERSION="${TAG#v}" ./scripts/make-windows-zip.sh dashy-windows.zip
+          unzip -Z1 dashy-windows.zip | grep -qx 'Dashy/Dashy.exe'
       - name: Publish the release
         if: github.event_name != 'workflow_dispatch' || inputs.publish
         run: |

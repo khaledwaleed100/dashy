@@ -1,4 +1,9 @@
 @echo off
+rem Dashy.exe starts it with no black window. If antivirus removed it, the console below does the same job.
+if not exist "%~dp0Dashy.exe" goto console
+start "" "%~dp0Dashy.exe" %*
+exit /b
+:console
 title Dashy
 cd /d "%~dp0agent"
 echo Starting Dashy...

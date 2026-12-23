@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { existsSync } from 'node:fs';
 import { loadOrCreateConfig, saveConfig } from './config.ts';
+import { installLog } from './log.ts';
 import { createBrowserChoice, findBrowsers } from './browsers.ts';
 import { pairingPayload, pickLanAddress, waitForAddress } from './network.ts';
 import { isDashyRunning } from './running.ts';
@@ -51,10 +52,14 @@ const agentDir = dirname(fileURLToPath(import.meta.url)) + '/..';
 // --startup: started by Windows at sign-in (see startup.ts), so files and the network may not be there yet, and nothing pops up.
 const atStartup = process.argv.includes('--startup');
 let config: ReturnType<typeof loadOrCreateConfig>;
-try { config = loadOrCreateConfig(agentDir, { patient: atStartup }); } catch (e) { console.error((e as Error).message); process.exit(1); }
+// --quiet: started by Dashy.exe, with no console: nobody would see the QR code or the pairing code.
+const quiet = process.argv.includes('--quiet');
+let ui: UiServer | null = null;
+const log = installLog(agentDir, { secrets: () => [config?.token, ui?.key].filter((v): v is string => !!v) });
+try { config = loadOrCreateConfig(agentDir, { patient: atStartup }); } catch (e) { log.fatal((e as Error).message); process.exit(1); }
 const { token, port } = config;
 const ip = atStartup ? await waitForAddress({ interfaces: networkInterfaces }) : pickLanAddress(networkInterfaces());
-if (!ip) { console.error('No network connection found'); process.exit(1); }
+if (!ip) { log.fatal('No network connection found. Connect to Wi-Fi and start Dashy again.'); process.exit(1); }
 
 let version = '0.0.0';
 try { version = JSON.parse(readFileSync(dirname(fileURLToPath(import.meta.url)) + '/../package.json', 'utf8')).version || version; } catch { /* keep 0.0.0 */ }
@@ -62,7 +67,6 @@ const info = { name: hostname(), version };
 
 let push: (m: ServerMsg) => void = () => {};
 let quit: () => void = () => process.exit(0);
-let ui: UiServer | null = null;
 let uiApi: UiApi;
 const showWindow = () => { if (ui && !process.env.NO_BROWSER) openBrowser(ui.url); };
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -178,6 +182,8 @@ saveHistory = () => history.flush();
 saveAlerts = async () => alertStore?.flush();
 setInterval(() => void history.flush(), 600_000).unref();
 // Only now that this agent owns the port: a second launch must not delete the first agent's in-flight parts.
+// A Start-with-Windows shortcut from an older version starts the .bat: point it at Dashy.exe.
+if (real) void createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }).refresh().catch(() => {});
 fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] could not clean old partial files: ${(e as Error).message}`)); // never fatal
 } catch (e) {
   // Dashy is already open: bring its window up. Started by Windows, there is nothing to say or show.
@@ -185,13 +191,16 @@ fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeStri
     if (!atStartup && !await askToShow(agentDir)) console.log('Dashy is already running.');
     process.exit(0);
   }
-  console.error((e as Error).message === 'PORT_IN_USE'
+  log.fatal((e as Error).message === 'PORT_IN_USE'
     ? `Port ${port} is already in use — is the agent already running?`
     : (e as Error).message);
   process.exit(1);
 }
 const payload = pairingPayload(ip, port, token);
-console.log(await QRCode.toString(payload, { type: 'terminal', small: true }));
-console.log('Pairing code (scan the QR or paste this in the app):\n' + payload);
+if (!quiet) {
+  console.log(await QRCode.toString(payload, { type: 'terminal', small: true }));
+  console.log('Pairing code (scan the QR or paste this in the app):\n' + payload);
+}
 ui = await startUiServer({ agentDir, api: uiApi });
+if (!ui) console.error("Dashy's window could not be started.");
 if (!atStartup) showWindow();

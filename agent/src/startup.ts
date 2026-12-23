@@ -55,20 +55,20 @@ interface IShellLinkW {
 }
 
 public static class DashyShortcut {
-  // The launcher itself, except where the folder's name has & or ^: Windows cannot start a .bat there without help.
-  static void Command(string bat, out string target, out string arguments) {
-    if (bat.IndexOfAny(new char[] { '&', '^' }) < 0) {
-      target = bat;
+  // The launcher itself, except for a .bat where the folder's name has & or ^: Windows cannot start it there without help.
+  static void Command(string launcher, out string target, out string arguments) {
+    if (!launcher.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) || launcher.IndexOfAny(new char[] { '&', '^' }) < 0) {
+      target = launcher;
       arguments = "--startup";
       return;
     }
     target = Path.Combine(Environment.SystemDirectory, "cmd.exe");
-    arguments = "/d /s /c \"\"" + bat + "\" --startup\"";
+    arguments = "/d /s /c \"\"" + launcher + "\" --startup\"";
   }
 
-  public static void Create(string file, string bat, string folder) {
+  public static void Create(string file, string launcher, string folder) {
     string target, arguments;
-    Command(bat, out target, out arguments);
+    Command(launcher, out target, out arguments);
     IShellLinkW link = (IShellLinkW)new ShellLinkObject();
     link.SetPath(target);
     link.SetArguments(arguments);
@@ -79,9 +79,9 @@ public static class DashyShortcut {
   }
 
   // Does it start the launcher in THIS folder?
-  public static bool IsOurs(string file, string bat) {
+  public static bool IsOurs(string file, string launcher) {
     string target, arguments;
-    Command(bat, out target, out arguments);
+    Command(launcher, out target, out arguments);
     try {
       IShellLinkW link = (IShellLinkW)new ShellLinkObject();
       ((IPersistFile)link).Load(file, 0);
@@ -102,10 +102,16 @@ public static class DashyShortcut {
   $lnk = [System.IO.Path]::Combine($dir, 'Dashy.lnk')
   $folder = [string]$req.folder
   $bat = [System.IO.Path]::Combine($folder, 'Start Dashy.bat')
-  function Test-Ours { return [System.IO.File]::Exists($lnk) -and [DashyShortcut]::IsOurs($lnk, $bat) }
+  $exe = [System.IO.Path]::Combine($folder, 'Dashy.exe')
+  # Dashy.exe, or the .bat where antivirus removed it
+  $want = if ([System.IO.File]::Exists($exe)) { $exe } else { $bat }
+  function Test-Ours { return [System.IO.File]::Exists($lnk) -and ([DashyShortcut]::IsOurs($lnk, $exe) -or [DashyShortcut]::IsOurs($lnk, $bat)) }
   if ($req.op -eq 'on') {
-    if (-not [System.IO.File]::Exists($bat)) { throw 'no launcher' }
-    [DashyShortcut]::Create($lnk, $bat, $folder)
+    if (-not [System.IO.File]::Exists($want)) { throw 'no launcher' }
+    [DashyShortcut]::Create($lnk, $want, $folder)
+  }
+  elseif ($req.op -eq 'refresh') {
+    if ((Test-Ours) -and -not [DashyShortcut]::IsOurs($lnk, $want)) { [DashyShortcut]::Create($lnk, $want, $folder) }
   }
   elseif ($req.op -eq 'off') {
     if ([System.IO.File]::Exists($lnk)) { Remove-Item -LiteralPath $lnk -Force }
@@ -130,12 +136,12 @@ const isInside = (folder: string, parent: string) => {
   return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 };
 
-export function createStartup(o: { run: RunPs; folder: string; temp?: string; now?: () => number }): Startup {
+export function createStartup(o: { run: RunPs; folder: string; temp?: string; now?: () => number }): Startup & { refresh(): Promise<StartupState> } {
   const now = o.now ?? (() => performance.now());
   let chain: Promise<unknown> = Promise.resolve();
   let reading: Promise<StartupState> | null = null; // shared by every get() until a change is asked for
   // One call at a time; a failed one must not block the next. Returns the setting as read back.
-  const call = (op: 'get' | 'on' | 'off'): Promise<StartupState> => {
+  const call = (op: 'get' | 'on' | 'off' | 'refresh'): Promise<StartupState> => {
     const due = now() + TIMEOUT;
     const next = chain.then(async () => {
       try {
@@ -151,6 +157,8 @@ export function createStartup(o: { run: RunPs; folder: string; temp?: string; no
     return next;
   };
   return {
+    // At each start: a shortcut of ours that starts the wrong launcher (a .bat from v0.11) is rewritten.
+    refresh: () => call('refresh'),
     get() {
       if (reading) return reading;
       const mine = (reading = call('get'));

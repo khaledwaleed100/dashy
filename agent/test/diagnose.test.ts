@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatDiagnostics, ARABIC_SAMPLE } from '../src/diagnose.ts';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { formatDiagnostics, logTail, ARABIC_SAMPLE } from '../src/diagnose.ts';
 import { createFakeMedia } from '../src/fakeMedia.ts';
 import { createDispatcher, fakeControls } from '../src/controls.ts';
 
@@ -39,4 +42,11 @@ test('dispatcher: media.pick passes the app name on and rejects anything that is
   await d('media.pick', { app: '' });
   assert.deepEqual(picked, ['chrome.exe', '']);
   for (const bad of [undefined, 5 as any, 'x'.repeat(201)]) await assert.rejects(d('media.pick', { app: bad }), /source/);
+});
+
+test('diagnostics: shows the end of dashy.log, or says there is none', () => {
+  const d = mkdtempSync(join(tmpdir(), 'dashy-diag-'));
+  assert.equal(logTail(d), 'No dashy.log yet.');
+  writeFileSync(join(d, 'dashy.log'), 'a\nb\nc\n');
+  assert.equal(logTail(d, 2), 'Last lines of dashy.log:\nb\nc');
 });

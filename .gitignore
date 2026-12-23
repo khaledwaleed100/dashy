@@ -4,6 +4,9 @@ agent/config.json
 agent/config.json.tmp
 agent/ui.json
 agent/config.bad.json
+agent/dashy.log
+agent/dashy.old.log
+agent/last-error.txt
 agent/alerts-state.json
 agent/alerts-state.json.tmp
 agent/history.json

@@ -1,7 +1,7 @@
 // Run by "Diagnose.bat". Prints what Windows tells Dashy about media players, whether Arabic text survives the
 // trip through the PowerShell helper, and how long Boost takes, and saves it as dashy-diagnostics.txt to send to support.
-import { writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const ARABIC_SAMPLE = 'مرحبا بالعالم ✓';
 
@@ -24,7 +24,15 @@ export function formatDiagnostics(d: Diag, boost: { boostMs: number; boostFreed:
   ].join('\n');
 }
 
+// What Dashy last printed (dashy.log never holds the pairing code or an address).
+export function logTail(agentDir: string, lines = 40): string {
+  try { return `Last lines of dashy.log:\n${readFileSync(`${agentDir}/dashy.log`, 'utf8').trimEnd().split('\n').slice(-lines).join('\n')}`; }
+  catch { return 'No dashy.log yet.'; }
+}
+
 async function main() {
+  const tail = logTail(fileURLToPath(new URL('..', import.meta.url)));
+  console.log(tail + '\n'); // first: it stays readable if a check below fails
   if (process.platform !== 'win32') { console.log('Diagnose only works on Windows.'); return; }
   const { createWindowsWorker, windowsBackend } = await import('./windows.ts');
   const w = createWindowsWorker();
@@ -39,7 +47,7 @@ async function main() {
   } catch (e) { console.log('Boost failed:', (e as Error).message); }
   const text = formatDiagnostics(d, boost);
   console.log('\n' + text);
-  writeFileSync('dashy-diagnostics.txt', '\uFEFF' + text, 'utf8');
+  writeFileSync('dashy-diagnostics.txt', `\uFEFF${text}\n\n${tail}`, 'utf8');
   console.log('\nSaved as dashy-diagnostics.txt in this folder. Copy its contents and send them over.');
   process.exit(0);
 }

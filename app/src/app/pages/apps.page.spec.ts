@@ -45,7 +45,9 @@ describe('AppsPage', () => {
     if (wait) await vi.advanceTimersByTimeAsync(600);
     return { f, el, session: TestBed.inject(Session) };
   }
-  const tiles = (el: HTMLElement) => [...el.querySelectorAll('.app')] as HTMLElement[];
+  /** Program rows only: the built-in Discord rows that lead the list when adding have their own test. */
+  const programs = (el: HTMLElement, what: string) => ([...el.querySelectorAll(what)] as HTMLElement[]).filter((b) => !b.getAttribute('aria-label')!.startsWith('Discord '));
+  const tiles = (el: HTMLElement) => programs(el, '.app');
   const names = (el: HTMLElement) => tiles(el).map((t) => t.querySelector('.nm')!.textContent!.trim());
   const calls = (cmd: string) => send.mock.calls.filter((c) => c[0] === cmd);
   const ptr = (t: HTMLElement, type: string, detail = 0) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: 1, clientY: 1, pointerId: 5, detail }));
@@ -63,7 +65,7 @@ describe('AppsPage', () => {
     f.detectChanges();
     return e;
   };
-  const pins = (el: HTMLElement) => [...el.querySelectorAll('.pin')] as HTMLElement[];
+  const pins = (el: HTMLElement) => programs(el, '.pin');
   const saved = () => (JSON.parse(localStorage.getItem('quick-actions-v1') ?? '[]') as { id: string }[]).map((a) => a.id);
   const settle = async (f: { detectChanges(): void }) => { await vi.advanceTimersByTimeAsync(0); f.detectChanges(); };
 
@@ -420,5 +422,19 @@ describe('AppsPage', () => {
     keyClick(tiles(el)[1]);
     await vi.advanceTimersByTimeAsync(0);
     expect(calls('apps.open').length).toBe(1);
+  });
+
+  it('adding offers the Discord buttons first, and never asks the laptop for their icons', async () => {
+    const { f, el } = await render('/apps?add=1');
+    const rows = [...el.querySelectorAll('.app')] as HTMLElement[];
+    expect(rows.slice(0, 2).map((r) => r.getAttribute('aria-label'))).toEqual(['Discord mute', 'Discord deafen']);
+    tap(rows[0]); await settle(f);
+    expect(saved()).toEqual(['discord:mute']);
+    expect(calls('apps.icons').flatMap((c) => (c[1] as { appIds: string[] }).appIds).filter((id) => id.startsWith('discord:'))).toEqual([]);
+  });
+
+  it('the plain Apps page has no Discord buttons', async () => {
+    const { el } = await render();
+    expect([...el.querySelectorAll('.app[aria-label^="Discord "]')]).toEqual([]);
   });
 });

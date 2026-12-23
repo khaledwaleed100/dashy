@@ -757,7 +757,7 @@ async function checkApps(browser, base, pairing, fail) {
     const opened = () => wire.sent.filter((m) => m.cmd === 'apps.open').map((m) => m.args.appId);
     const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('quick-actions-v1') ?? '[]').map((a) => a.name));
     const fingerTap = async (loc) => { const b = await loc.boundingBox(); await touch(cdp, 'touchStart', [{ id: 1, x: b.x + b.width / 2, y: b.y + b.height / 2 }]); await sleep(50); await touch(cdp, 'touchEnd', []); await sleep(400); };
-    const row = (name) => page.locator('.app').filter({ hasText: name });
+    const row = (name) => page.locator('.app').filter({ hasText: name, hasNotText: /Discord (mute|deafen)/ });
     const field = page.getByRole('searchbox', { name: 'Search your apps' });
 
     await page.locator('.addtile').scrollIntoViewIfNeeded();

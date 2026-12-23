@@ -6,7 +6,7 @@ import { firstLetter, searchApps } from '../app-search';
 import { iconQueue } from '../icon-queue';
 import { PageHead } from '../page-head';
 import type { AppEntry } from '../protocol';
-import { QUICK_MAX, QuickActions } from '../quick-actions';
+import { DISCORD, QUICK_MAX, QuickActions, discordButton } from '../quick-actions';
 import { Session } from '../session';
 import { Skeleton } from '../skeleton';
 
@@ -66,7 +66,9 @@ function pieces(name: string, ranges: [number, number][]): { t: string; hit: boo
         @for (r of shown(); track r.app.id) {
           <li>
             <button class="app" type="button" [attr.aria-label]="r.app.name" [attr.aria-pressed]="add() ? r.pinned : null" (mousedown)="keepKeyboard($event)" (click)="tap($event, r.app)">
-              @if (icons()[r.app.id]; as src) {
+              @if (r.path) {
+                <span class="ico letter" aria-hidden="true"><svg viewBox="0 0 24 24"><path [attr.d]="r.path" /></svg></span>
+              } @else if (icons()[r.app.id]; as src) {
                 <img class="ico" [src]="src" alt="" width="40" height="40" />
               } @else {
                 <span class="ico letter" aria-hidden="true">{{ r.letter }}</span>
@@ -120,6 +122,7 @@ function pieces(name: string, ranges: [number, number][]): { t: string; hit: boo
     .app { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0 var(--s2) var(--s4); font: 500 17px/1.25 Barlow, sans-serif; text-align: left; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     .ico { flex: none; width: 40px; height: 40px; border-radius: 12px; object-fit: contain; }
     .letter { display: grid; place-items: center; background: var(--glass-strong); font: 700 19px Barlow, sans-serif; }
+    .letter svg { width: 24px; height: 24px; fill: var(--mint); }
     .nm { flex: 1; min-width: 0; text-align: left; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
       u { font-weight: 600; text-decoration: underline 2px; text-underline-offset: 3px; } }
     .pin { flex: none; width: 60px; display: grid; place-items: center; padding: 0;
@@ -160,7 +163,12 @@ export class AppsPage {
   private pressed = { id: -1, y: 0, ignore: false };
   private arrived = 0;
 
-  private readonly found = computed(() => searchApps(this.all(), this.query()).map(({ app, ranges }) => ({ app, parts: pieces(app.name, ranges), letter: firstLetter(app.name) })));
+  private readonly found = computed(() => {
+    // Dashy's own buttons come first, and only when adding: there is nothing to open.
+    const own = this.add() ? searchApps([...DISCORD], this.query()) : [];
+    own.sort((a, b) => DISCORD.findIndex((d) => d.id === a.app.id) - DISCORD.findIndex((d) => d.id === b.app.id));
+    return [...own, ...searchApps(this.all(), this.query())].map(({ app, ranges }) => ({ app, parts: pieces(app.name, ranges), letter: firstLetter(app.name), path: discordButton(app.id)?.path }));
+  });
   protected readonly shown = computed(() => {
     const pinned = new Set(this.quick.items().map((a) => a.id));
     return this.found().map((r) => ({ ...r, pinned: pinned.has(r.app.id) }));
@@ -173,7 +181,7 @@ export class AppsPage {
     // Icons for the rows on screen and a little further.
     effect(() => {
       const at = this.firstRow();
-      this.iconQ.want(this.found().slice(at, at + BATCH).map((r) => r.app.id));
+      this.iconQ.want(this.found().slice(at, at + BATCH).filter((r) => !r.path).map((r) => r.app.id));
     });
     const onScroll = () => this.onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });

@@ -369,4 +369,50 @@ describe('HomePage', () => {
     expect(parseFloat(rm.top)).toBeGreaterThanOrEqual(-parseFloat(qas.rowGap));
     el.remove();
   });
+
+  describe('Discord buttons', () => {
+    const features = signal<string[] | null>(['discord']);
+    beforeEach(() => { features.set(['discord']); (session.conn as Record<string, unknown>)['features'] = features; });
+    const add = () => { const q = TestBed.inject(QuickActions); q.add({ id: 'discord:mute', name: 'Discord mute' }); q.add({ id: 'discord:deafen', name: 'Discord deafen' }); };
+    const go = (el: HTMLElement, i = 0) => el.querySelectorAll<HTMLElement>('.qa .go')[i];
+    const button = (el: HTMLElement, label: string) => el.querySelector<HTMLElement>(`.sheet [aria-label="${label}"]`)!;
+    const settle = async (f: { detectChanges(): void }) => { await Promise.resolve(); f.detectChanges(); };
+
+    it('first use opens the setup sheet; after Done a tap presses the key', async () => {
+      add();
+      const { f, el } = render();
+      expect(send.mock.calls.filter((c) => c[0] === 'apps.icons')).toEqual([]);
+      go(el).click(); await settle(f);
+      expect(el.querySelector('.sheet')!.textContent).toContain("doesn't tell Dashy");
+      expect(send.mock.calls.filter((c) => c[0] === 'discord.press')).toEqual([]);
+      button(el, 'Press it for me: Toggle Deafen').click(); await settle(f);
+      expect(send).toHaveBeenLastCalledWith('discord.press', { kind: 'deafen' });
+      el.querySelector<HTMLElement>('.sheet .done')!.click(); await settle(f);
+      expect(el.querySelector('.sheet')).toBeNull();
+      go(el).click(); await settle(f);
+      expect(send).toHaveBeenLastCalledWith('discord.press', { kind: 'mute' });
+      expect(el.querySelector('.sheet')).toBeNull();
+      expect(go(el).hasAttribute('aria-pressed')).toBe(false);
+    });
+
+    it('edit mode reopens the setup', async () => {
+      add();
+      localStorage.setItem('discord-setup-v1', '1');
+      const { f, el } = render();
+      el.querySelector<HTMLElement>('.edit')!.click(); f.detectChanges();
+      go(el, 1).click(); await settle(f);
+      expect(el.querySelector('.sheet')).not.toBeNull();
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('an older laptop is told to update, and nothing is sent', async () => {
+      add();
+      features.set([]);
+      const { f, el } = render();
+      go(el).click(); await settle(f);
+      expect(session.say).toHaveBeenCalledWith('Update Dashy on your laptop to use this.', true);
+      expect(send).not.toHaveBeenCalled();
+      expect(el.querySelector('.sheet')).toBeNull();
+    });
+  });
 });

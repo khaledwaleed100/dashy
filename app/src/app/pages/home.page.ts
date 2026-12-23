@@ -3,15 +3,22 @@ import { RouterLink } from '@angular/router';
 import { readClipSeen, unseenClips } from '../home-util';
 import { HOME_GRID, SECTIONS } from '../sections';
 import { Session } from '../session';
+import { Sheet } from '../sheet';
 import { iconQueue } from '../icon-queue';
-import { QUICK_MAX, QuickActions } from '../quick-actions';
+import { DISCORD, QUICK_MAX, QuickActions, discordButton } from '../quick-actions';
 import { dropIndex } from '../quick-reorder';
 
+const UPDATE = 'Update Dashy on your laptop to use this.';
+const SETUP_KEY = 'discord-setup-v1';
 const NOT_LISTED = "That program isn't in the list. Refresh and try again.";
+
+function setupDone(): boolean {
+  try { return localStorage.getItem(SETUP_KEY) === '1'; } catch { return false; }
+}
 
 @Component({
   selector: 'app-home-page',
-  imports: [RouterLink],
+  imports: [RouterLink, Sheet],
   template: `
     @if (playing(); as t) {
       <a class="now glass" routerLink="/media">
@@ -44,7 +51,9 @@ const NOT_LISTED = "That program isn't in the list. Refresh and try again.";
           [style.transform]="dragFrom() === i ? 'translate(' + dragDx() + 'px,' + dragDy() + 'px) scale(1.08)' : null"
           (pointerdown)="dragStart($event, i)">
           <button class="go" type="button" [attr.aria-label]="editing() ? a.name + ' (editing)' : a.name" (click)="tap(a)">
-            @if (icon(a.id); as src) {
+            @if (discord(a.id); as d) {
+              <span class="ico letter" aria-hidden="true"><svg viewBox="0 0 24 24"><path [attr.d]="d.path" /></svg></span>
+            } @else if (icon(a.id); as src) {
               <img class="ico" [src]="src" alt="" width="48" height="48" />
             } @else {
               <span class="ico letter" aria-hidden="true">{{ a.name.charAt(0).toUpperCase() }}</span>
@@ -62,7 +71,16 @@ const NOT_LISTED = "That program isn't in the list. Refresh and try again.";
           <span class="nm">{{ items().length ? 'Add' : 'Add your favourite programs' }}</span>
         </a>
       }
-    </div>`,
+    </div>
+    @if (editing() && hasDiscord()) { <p class="hint">Tap a Discord button to see its setup.</p> }
+    <app-sheet title="Set up the Discord buttons" [(open)]="setup">
+      <p>In Discord on your laptop, open Settings, then Keybinds. For each button: tap Add a Keybind, choose the action, tap Record Keybind, then tap the button here.</p>
+      @for (d of buttons; track d.id) {
+        <button class="btn ghost press" type="button" [attr.aria-label]="'Press it for me: Toggle ' + title(d.kind)" (click)="press(d.kind)">Toggle {{ title(d.kind) }}: Press it for me</button>
+      }
+      <p class="hint">Discord doesn't tell Dashy whether you are muted, so these buttons never show on or off.</p>
+      <button class="btn done" type="button" (click)="finish()">Done</button>
+    </app-sheet>`,
   styles: `
     :host { display: block; }
     h2 { margin: var(--s5) 0 var(--s3); }
@@ -85,6 +103,9 @@ const NOT_LISTED = "That program isn't in the list. Refresh and try again.";
     .addtile.empty .nm { display: block; -webkit-line-clamp: unset; text-align: left; color: var(--dim); font-size: 14px; }
     .ico { width: 48px; height: 48px; border-radius: 14px; object-fit: contain; }
     .letter { display: grid; place-items: center; background: var(--glass-strong); font: 700 22px Barlow, sans-serif; }
+    .letter svg { width: 26px; height: 26px; fill: var(--mint); }
+    .hint { margin: var(--s3) 0; color: var(--dim); font-size: 14px; }
+    .press { margin-bottom: var(--s2); }
     .plus { display: grid; place-items: center; border: 1.5px dashed var(--glass-border); background: var(--glass); font-size: 26px; }
     .nm { max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-align: center; overflow-wrap: anywhere; }
     .qas.editing { padding-top: 24px; row-gap: 24px; }
@@ -142,12 +163,17 @@ export class HomePage {
     return all.length && this.conn.state() === 'online' ? Math.round(Math.max(...all)) : null;
   });
 
+  protected readonly buttons = DISCORD;
+  protected readonly discord = discordButton;
+  protected readonly setup = signal(false);
+  protected readonly hasDiscord = computed(() => this.items().some((a) => discordButton(a.id)));
+
   constructor() {
     // When online, ask once for the icons of saved programs that have none yet.
     effect(() => {
       if (!this.live() || this.conn.state() !== 'online') return;
       const icons = this.quick.icons();
-      const need = this.items().map((a) => a.id).filter((id) => icons[id] === undefined);
+      const need = this.items().map((a) => a.id).filter((id) => icons[id] === undefined && !discordButton(id));
       if (need.length) untracked(() => this.iconQ.want(need));
     });
     // Nothing left to rearrange: leave edit mode so the next program added doesn't appear already wiggling.
@@ -161,7 +187,14 @@ export class HomePage {
   }
 
   protected async tap(a: { id: string; name: string }): Promise<void> {
-    if (this.editing()) return;
+    const d = discordButton(a.id);
+    if (this.editing()) { if (d) this.setup.set(true); return; }
+    if (d) {
+      if (this.tooOld()) return;
+      if (!setupDone()) { this.setup.set(true); return; }
+      await this.press(d.kind);
+      return;
+    }
     try {
       await this.conn.send('apps.open', { appId: a.id }, 20_000);
       this.session.say(`Opening ${a.name} on your laptop`);
@@ -170,6 +203,29 @@ export class HomePage {
       if (m === NOT_LISTED) { this.session.say("That program isn't on this laptop any more.", true); this.editing.set(true); }
       else this.session.say(m, true);
     }
+  }
+
+  protected title(kind: string): string { return kind === 'mute' ? 'Mute' : 'Deafen'; }
+
+  /** A laptop whose Dashy can't press these keys yet. Unknown (not connected) isn't "old". */
+  private tooOld(): boolean {
+    const f = this.conn.features();
+    if (!f || f.includes('discord')) return false;
+    this.session.say(UPDATE, true);
+    return true;
+  }
+
+  protected async press(kind: 'mute' | 'deafen'): Promise<void> {
+    if (this.tooOld()) return;
+    try {
+      await this.conn.send('discord.press', { kind });
+      this.session.say(`Pressed Discord ${kind} on your laptop`);
+    } catch (e) { this.session.say((e as Error).message, true); }
+  }
+
+  protected finish(): void {
+    try { localStorage.setItem(SETUP_KEY, '1'); } catch { /* storage full: the sheet shows again */ }
+    this.setup.set(false);
   }
 
   protected dragStart(e: PointerEvent, i: number): void {
@@ -199,7 +255,10 @@ export class HomePage {
     const from = this.dragFrom();
     const ok = from >= 0 && e.pointerId === this.dragId && this.editing();
     const to = ok ? dropIndex(e.clientX, e.clientY, this.rects(e.currentTarget as HTMLElement)) : -1;
+    // a tap in edit mode: the capture swallows the button's click, so a Discord button's setup opens here
+    const tapped = ok && Math.hypot(e.clientX - this.dragX, e.clientY - this.dragY) < 8 && !!discordButton(this.items()[from]?.id ?? '');
     this.dragReset();
+    if (tapped) { this.setup.set(true); return; }
     if (ok && to >= 0 && to !== from) this.quick.move(from, to);
   }
 

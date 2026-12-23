@@ -1,5 +1,6 @@
 // Smoothness check: opens Home, Apps, Tasks and Media on an emulated 360 x 780 phone with a 6x slower processor and a photo
 // background, scrolls each and changes pages, and prints how many frames were late and the slowest frame of every step.
+// Going Home is measured three ways: by the house (the cubes), only the frames in which cubes were drawn, and without cubes.
 // Usage: npx ng build && npm run check:smooth
 // It prints numbers to compare before and after a change; it never fails on them (they depend on the machine).
 // Chromium here draws without a graphics card, so drawing costs count for more than on a phone and the numbers are only
@@ -109,14 +110,14 @@ async function measure(trace, page, act) {
   trace.on('Tracing.dataCollected', on);
   await trace.send('Tracing.start', { transferMode: 'ReportEvents', categories: 'viz' });
   await page.evaluate(() => {
-    const s = window.__smooth = { gaps: [], long: 0, on: true, last: 0 };
+    const s = window.__smooth = { gaps: [], cubes: [], long: 0, on: true, last: 0 };
     s.po = new PerformanceObserver((l) => { for (const e of l.getEntries()) s.long = Math.max(s.long, e.duration); });
     s.po.observe({ type: 'longtask' });
-    const f = (t) => { if (s.last) s.gaps.push(t - s.last); s.last = t; if (s.on) requestAnimationFrame(f); };
+    const f = (t) => { if (s.last) { s.gaps.push(t - s.last); if (document.querySelector('.cubes')) s.cubes.push(t - s.last); } s.last = t; if (s.on) requestAnimationFrame(f); };
     requestAnimationFrame(f);
   });
   await act();
-  const r = await page.evaluate(() => { const s = window.__smooth; s.on = false; s.po.disconnect(); return { gaps: s.gaps, long: s.long }; });
+  const r = await page.evaluate(() => { const s = window.__smooth; s.on = false; s.po.disconnect(); return { gaps: s.gaps, cubes: s.cubes, long: s.long }; });
   const done = new Promise((res) => trace.once('Tracing.tracingComplete', res));
   await trace.send('Tracing.end');
   await done;
@@ -160,7 +161,20 @@ async function run(browser, trace, base, pairing, add) {
       const label = p[0].toUpperCase() + p.slice(1);
       if (p !== 'home') add(`Home to ${label}`, await measure(trace, page, () => open(p)));
       add(`${label}, scrolling`, await measure(trace, page, async () => { for (const d of [-320, -320, 320, 320]) await swipe(d); }));
-      if (p !== 'home') add(`${label} to Home`, await measure(trace, page, () => open('home')));
+      if (p === 'home') continue;
+      const going = await measure(trace, page, async () => {
+        await page.evaluate(() => document.querySelector('app-home-button button').click());
+        await page.waitForFunction(() => location.hash === '#/home' && !document.querySelector('.cubes, .behind'), undefined, { timeout: 15000 });
+        await sleep(1200);
+      });
+      add(`${label} to Home`, going);
+      add(`${label}: cubes only`, { ...going, gaps: going.cubes });
+      await open(p);
+      add(`${label}: no cubes`, await measure(trace, page, async () => {
+        await page.evaluate(() => { location.hash = '#/home'; });
+        await page.locator('app-home-page').waitFor({ timeout: 15000 });
+        await sleep(1200);
+      }));
     }
   } finally { await context.close(); }
 }
@@ -191,6 +205,7 @@ async function main() {
     };
     const sum = (i, key) => [...steps.values()].reduce((a, l) => a + l[i][key], 0);
     for (const [name, l] of steps) row(name, l);
+    for (const name of steps.keys()) if (name.endsWith('cubes only')) steps.delete(name); // already counted
     row('Everything', Array.from({ length: RUNS }, (_, i) => ({ gaps: [...steps.values()].flatMap((l) => l[i].gaps), long: Math.max(...[...steps.values()].map((l) => l[i].long)), drawn: sum(i, 'drawn'), drawing: sum(i, 'drawing') })));
   } catch (e) {
     console.error(e.message); if (agent.exitCode !== null) console.error(agentLog);

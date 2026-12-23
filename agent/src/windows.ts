@@ -84,7 +84,8 @@ export function composePowerState(r: { holding?: unknown; screen?: unknown; mode
   return { holding, screen: holding && r?.screen === true, mode: asMode(r?.mode) };
 }
 
-export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource; input: InputSink; copies: CopySource } {
+// ownVideo: the titles Media leaves out (see ownVideo.ts).
+export function windowsBackend(ownVideo: () => Promise<string[]> = async () => []): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource; input: InputSink; copies: CopySource } {
   const w = createWindowsWorker();
   return {
     input: windowsInputSink({ spawn: createInputWorker, owesRelease: true }), // starts only when the first input arrives
@@ -112,6 +113,7 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
       toggleMute: () => w.call('mute'),
       setBrightness: (l) => w.call('brightness', l).then(() => {}),
       media: (k) => w.call(k).then(() => {}),
+      discord: async (kind) => { if ((await w.call('discord', undefined, { kind })) !== true) throw new Error("Discord isn't open on your laptop."); },
       gpuReset: () => w.call('gpuReset').then(() => {}),
       lock: () => w.call('lock').then(() => {}),
       pickSource: (app) => w.call('pick', undefined, { app }).then(() => {}),
@@ -141,7 +143,7 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
     },
     media: {
       read: async (): Promise<NowPlaying | null> => {
-        const r = await w.call('now');
+        const r = await w.call('now', undefined, { hide: await ownVideo() });
         // PowerShell turns a one-item list into a bare object
         const sessions = r ? (Array.isArray(r.sessions) ? r.sessions : r.sessions ? [r.sessions] : []) : [];
         return r ? { ...r, sessions, key: `${r.artist}|${r.title}|${r.album}` } : null;

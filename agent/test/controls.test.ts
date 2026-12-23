@@ -133,3 +133,12 @@ test('dispatcher: without a screen hub both commands say Screen peek is not avai
   const d = createDispatcher(fakeControls());
   for (const cmd of ['screen.list', 'screen.peek'] as const) await assert.rejects(d(cmd), (e: Error) => e.message === 'Screen peek is not available on this laptop.');
 });
+
+test('discord.press takes mute or deafen and nothing else', async () => {
+  const got: string[] = [];
+  const run = createDispatcher({ ...fakeControls(), discord: async (k) => { got.push(k); } });
+  await run('discord.press', { kind: 'mute' });
+  await run('discord.press', { kind: 'deafen' });
+  for (const kind of [undefined, 'F4', 'Mute']) await assert.rejects(run('discord.press', { kind }), /mute or deafen/);
+  assert.deepEqual(got, ['mute', 'deafen']);
+});

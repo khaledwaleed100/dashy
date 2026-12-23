@@ -22,6 +22,7 @@ export interface Controls {
   toggleMute(): Promise<boolean>; // returns the new muted state
   setBrightness(level: number): Promise<void>;
   media(key: 'playPause' | 'next' | 'prev' | 'shuffle' | 'repeat'): Promise<void>;
+  discord(kind: 'mute' | 'deafen'): Promise<void>; // presses the key Discord is set to listen for
   gpuReset(): Promise<void>;
   lock(): Promise<void>;
   pickSource(app: string): Promise<void>; // '' = automatic (whichever player is playing)
@@ -39,7 +40,7 @@ export function fakeControls(onMedia?: (k: 'playPause' | 'next' | 'prev' | 'shuf
     setVolume: async (l) => { st.volume = l; },
     toggleMute: async () => (st.muted = !st.muted),
     setBrightness: async (l) => { st.brightness = l; },
-    media: async (k) => onMedia?.(k), pickSource: async (a) => onPick?.(a), gpuReset: async () => {}, lock: async () => {}, sleep: async () => {}, shutdown: async () => {}, cancelShutdown: async () => {},
+    media: async (k) => onMedia?.(k), pickSource: async (a) => onPick?.(a), discord: async () => {}, gpuReset: async () => {}, lock: async () => {}, sleep: async () => {}, shutdown: async () => {}, cancelShutdown: async () => {},
     boost: async () => ({ freed: 1_288_490_188 }),
   };
 }
@@ -104,6 +105,10 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       }
       case 'media.shuffle': return c.media('shuffle');
       case 'media.repeat': return c.media('repeat');
+      case 'discord.press': {
+        if (args?.kind !== 'mute' && args?.kind !== 'deafen') throw new Error('Pick Discord mute or deafen.');
+        return c.discord(args.kind);
+      }
       case 'gpu.reset': return guarded('gpu', () => c.gpuReset());
       case 'pc.sleep': return guarded('sleep', () => ownPower(() => c.sleep()));
       case 'pc.shutdown': return guarded('shutdown', () => ownPower(() => c.shutdown()));

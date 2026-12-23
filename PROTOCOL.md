@@ -18,6 +18,7 @@ After `ready`, the client may send `{"type":"cmd","id":<int>,"cmd":"<name>","arg
 | `volume.set`, `brightness.set` | `level` | |
 | `mute.toggle` | | new muted state (boolean) |
 | `media.playPause`, `media.next`, `media.prev` | | |
+| `discord.press` | `{kind: 'mute' \| 'deafen'}` | presses F13 (mute) or F14 (deafen) as a global key, nothing else; fails when Discord isn't running. Feature `discord` |
 | `gpu.reset`, `pc.sleep` | | 5 s cooldown between uses |
 | `pc.lock` | | |
 
@@ -29,6 +30,7 @@ Each command times out after 5 s with an error reply, except `pc.boost` (35 s), 
 | `pc.sleep`, `pc.shutdown` | | 5 s cooldown. Shutdown waits 10 s so it can be cancelled |
 | `pc.cancelShutdown` | | |
 | `pc.boost` | | `{freed: bytes}` (asks Windows to trim background apps' memory) |
+| `nowPlaying` | | never the video Dashy's own YouTube is playing (that lives in the `yt.*` commands), and media keys don't reach it |
 | `media.shuffle`, `media.repeat` | | toggles shuffle; cycles repeat off → all → one. Only for players that support it (`nowPlaying.shuffle` / `.repeat` are `null` when they don't) |
 | `yt.state`, `yt.open`, `yt.search`, `yt.playPause`, `yt.seek`, `yt.volume`, `yt.fullscreen`, `yt.next`, `yt.prev` | see agent/src/controls.ts | YouTube remote |
 | `yt.jump` | `videoId` | plays that video from the current playlist (`yt.state.playlist` lists the queue) |
@@ -153,9 +155,9 @@ Each browser has its own Dashy profile folder, `agent/<id>-profile` (Chrome keep
 Before login only 4 KB messages are accepted; after login up to 16 MB (clipboard pictures).
 
 ## Transfers, links and Ring my phone
-`ready.features` includes `xfer`, `link`, `sent` and `ring`. A phone that finds `xfer` missing on its `files` connection closes it and says "Update Dashy on your laptop to send files."
+`ready.features` includes `xfer`, `link`, `sent`, `ring` and `discord`. A phone that finds `xfer` missing on its `files` connection closes it and says "Update Dashy on your laptop to send files."
 
-`hello` may carry `name` (the phone's model, cut to 40 characters) and `can` (at most 10 short strings; the laptop only pushes what a connection lists). The app sends `["xfer","link","sent"]`, the watch connection `["xfer","link","sent","ring"]`.
+`hello` may carry `name` (the phone's model, cut to 40 characters) and `can` (at most 10 short strings; the laptop only pushes what a connection lists). The app sends `["xfer","link","sent"]`, the watch connection `["xfer","link","sent","ring","discord"]`.
 
 ### The `files` connection
 `{"type":"hello","token","role":"files","device":"<random id, required>","name","can":["xfer"]}`. The phone's native service moves the bytes over it. It gets `ready`, then only `result` and `xfer` messages, and does not count as a phone. It accepts only `xfer.*` (not `xfer.room`) and `ring.found`; others answer "That isn't allowed here." At most 4 at once (a fifth is closed with 1013 `too many`); a new one with the same `device` closes the old one (1000 `replaced`). Ping every 5 s, dropped after 20 s of silence. A message is at most 400,000 characters.
@@ -206,7 +208,7 @@ Text for the laptop's clipboard uses `clip.send`.
 A string of at most 2,000 characters that `new URL()` accepts, `http:` or `https:`, with a host and no user name or password. What is used is `URL.href`.
 
 ## Watch connection (alerts in the background)
-A second kind of connection, for the phone's background service. The laptop's `ready` (to ordinary phones and watchers alike) carries `features: ["watch","history","alerts","xfer","link","sent","ring"]`. An older laptop sends no `features` and treats a watcher as an ordinary phone, so the service disconnects unless `watch` is listed.
+A second kind of connection, for the phone's background service. The laptop's `ready` (to ordinary phones and watchers alike) carries `features: ["watch","history","alerts","xfer","link","sent","ring","discord"]`. An older laptop sends no `features` and treats a watcher as an ordinary phone, so the service disconnects unless `watch` is listed.
 
 Login: `{"type":"hello","token":"<token>","role":"watch","since":<id>,"device":"<random id>"}`. Any other `role`, or none, is an ordinary phone.
 - `since` (optional): the last alert number seen, a number of 0 or more. Left out on a first connection (or if invalid): nothing old is sent, only new alerts. Higher than every alert the laptop holds: nothing old is sent.

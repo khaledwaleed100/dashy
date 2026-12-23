@@ -30,7 +30,8 @@ import { CLIP_DIR, windowsBackend } from './windows.ts';
 import { nodeClipFiles } from './clipFiles.ts';
 import { closeBrowser, closeOwnBrowser, connectBrowser, portBusy } from './chrome.ts';
 import { fakeYouTube } from './fakeYouTube.ts';
-import { createYouTube } from './youtube.ts';
+import { createYouTube, type YouTube } from './youtube.ts';
+import { createOwnVideo } from './ownVideo.ts';
 import { createTasks, fakeTaskSource } from './tasks.ts';
 import { createApps, fakeAppSource } from './apps.ts';
 import { createMixer, fakeMixerSource } from './mixer.ts';
@@ -125,7 +126,8 @@ const choice = createBrowserChoice({
   closeBrowser: () => closeBrowser(), portBusy: () => portBusy(),
   connectBrowser: (exe, dir, launch) => connectBrowser(exe, dir, launch), agentDir,
 });
-const win = real ? windowsBackend() : null;
+// youtube is made further down; nothing reads the media before then
+const win = real ? windowsBackend(createOwnVideo((): Promise<{ title: string } | null> => youtube.state())) : null;
 const fake = createFakeMedia();
 const fakeClip = createFakeClipboard();
 const tasks = createTasks({ source: win ? win.tasks : fakeTaskSource() });
@@ -193,7 +195,7 @@ const alerts = createAlerts({
 let latest: Reading | null = null; // what watching phones are told
 void apps.list().catch(() => {}); // warm the program list so the first Quick action after a restart isn't a cold scan
 // One of each, shared by the phones and the window.
-const youtube = win ? createYouTube((launch) => choice.connect(launch), { choice, onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }) : fakeYouTube({ onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) });
+const youtube: YouTube = win ? createYouTube((launch) => choice.connect(launch), { choice, onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }) : fakeYouTube({ onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) });
 const startup = win ? createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }) : process.env.FAKE ? fakeStartup() : undefined;
 server = await startServer({
   port, token, info, input, xfer, phoneLink,

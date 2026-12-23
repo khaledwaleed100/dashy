@@ -211,18 +211,36 @@ try {
   $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 } catch { $mgr = $null }
 $pickApp = ''
+# The video Dashy's own YouTube plays belongs to the YouTube panel: a browser session with that title is left out of Media.
+$hideTitles = @()
+function Get-PlainTitle($t) { return (([string]$t) -replace '^\(\d+\+?\)\s*', '' -replace '\s+-\s+YouTube$', '').Trim() }
+function Test-Own($s) {
+  if (-not $script:hideTitles.Count -or $s.SourceAppUserModelId -notmatch 'chrome|edge|brave|opera|vivaldi') { return $false }
+  try { $t = Get-PlainTitle (Get-Props $s).Title } catch { return $false }
+  return [bool]($t -and ($script:hideTitles -contains $t))
+}
+function Get-Sessions { @($mgr.GetSessions() | Where-Object { -not (Test-Own $_) }) }
 # Which player to show: the one the person picked, else whichever is actually playing, else Windows' current one.
 function Get-Sess {
   if (-not $mgr) { return $null }
-  $all = @($mgr.GetSessions())
+  $all = @(Get-Sessions)
   if ($script:pickApp) { $m = $all | Where-Object { $_.SourceAppUserModelId -eq $script:pickApp } | Select-Object -First 1; if ($m) { return $m } }
   $playing = $all | Where-Object { $_.GetPlaybackInfo().PlaybackStatus -eq 'Playing' } | Select-Object -First 1
   if ($playing) { return $playing }
   $cur = $mgr.GetCurrentSession()
-  if ($cur) { return $cur }
+  if ($cur -and -not (Test-Own $cur)) { return $cur }
   return ($all | Select-Object -First 1)
 }
 function Get-Props($s) { Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) }
+
+# Media keys go to whatever Windows likes, which may be Dashy's video: while that has a session, tell the shown player directly.
+function Send-Media($method, $vk) {
+  if ($mgr -and @($mgr.GetSessions() | Where-Object { Test-Own $_ }).Count) {
+    $s = Get-Sess
+    if (-not $s) { throw 'Nothing is playing on the laptop.' }
+    [void](Await ($s.$method()) ([bool]))
+  } else { [Keys]::Tap($vk) }
+}
 
 function Get-Bright {
   try { (Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness } catch { $null }
@@ -312,9 +330,15 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         try { [Pwr]::SetOverlay([Guid]$PowerGuids[[string]$r.mode]); $data = Get-PowerInfo } catch { $data = Get-PowerInfo; $data.mode = $null }
       }
       'brightness' { Set-Bright $r.level }
-      'playPause'  { [Keys]::Tap(0xB3) }
-      'next'       { [Keys]::Tap(0xB0) }
-      'prev'       { [Keys]::Tap(0xB1) }
+      'playPause'  { Send-Media 'TryTogglePlayPauseAsync' 0xB3 }
+      'next'       { Send-Media 'TrySkipNextAsync' 0xB0 }
+      'prev'       { Send-Media 'TrySkipPreviousAsync' 0xB1 }
+      # F13 and F14 are on no keyboard, so they clash with nothing; Discord is told to listen for them.
+      'discord'    {
+        $vk = switch ([string]$r.kind) { 'mute' { 0x7C } 'deafen' { 0x7D } default { throw "Unknown operation." } }
+        $data = [bool](Get-Process -Name Discord, DiscordPTB, DiscordCanary -ErrorAction SilentlyContinue)
+        if ($data) { [Keys]::Tap([byte]$vk) }
+      }
       'gpuReset'   { [Keys]::Tap(0x5B, 0x11, 0x10, 0x42) }
       'lock'       { Start-Process rundll32.exe -ArgumentList 'user32.dll,LockWorkStation' }
       'sleep'      { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',"Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend',` + "`" + String.raw`$false,` + "`" + String.raw`$false)" }
@@ -416,6 +440,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         $data = $out
       }
       'now'        {
+        $script:hideTitles = @($r.hide | ForEach-Object { Get-PlainTitle $_ } | Where-Object { $_ })
         $s = Get-Sess
         if ($s) {
           $p = Get-Props $s; $tl = $s.GetTimelineProperties(); $playing = ($s.GetPlaybackInfo().PlaybackStatus -eq 'Playing')
@@ -426,7 +451,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
           $pos = $tl.Position.TotalSeconds - $tl.StartTime.TotalSeconds
           if ($playing) { $pos += ([DateTimeOffset]::UtcNow - $tl.LastUpdatedTime).TotalSeconds }
           $dur = $tl.EndTime.TotalSeconds - $tl.StartTime.TotalSeconds
-          $all = @($mgr.GetSessions() | ForEach-Object { @{ app = [string]$_.SourceAppUserModelId; playing = ($_.GetPlaybackInfo().PlaybackStatus -eq 'Playing') } })
+          $all = @(Get-Sessions | ForEach-Object { @{ app = [string]$_.SourceAppUserModelId; playing = ($_.GetPlaybackInfo().PlaybackStatus -eq 'Playing') } })
           # shown even without a title: some players send no metadata, and "nothing is playing" would be wrong
           $data = @{ title = [string]$p.Title; artist = [string]$p.Artist; album = [string]$p.AlbumTitle; app = [string]$s.SourceAppUserModelId; sessions = $all; playing = $playing; shuffle = $shuf; repeat = $rep; position = [math]::Round([math]::Min($pos, $dur), 1); duration = [math]::Round($dur, 1) }
         }

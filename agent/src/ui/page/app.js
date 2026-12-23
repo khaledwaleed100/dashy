@@ -99,6 +99,7 @@ function hideCode() {
   codeAsked++;
   $('qr').removeAttribute('src');
   $('code').value = '';
+  $('code').hidden = true;
   $('qr').hidden = true;
   $('paste').hidden = true;
   $('show-code').hidden = false;
@@ -265,6 +266,7 @@ $('copy').addEventListener('click', async () => {
     await navigator.clipboard.writeText($('code').value);
     toast('Code copied');
   } catch {
+    $('code').hidden = false; // shown only when it can't be copied for you
     $('code').select();
     toast('Press Ctrl+C to copy the code.', true);
   }

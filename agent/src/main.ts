@@ -6,7 +6,7 @@ import QRCode from 'qrcode';
 import { existsSync } from 'node:fs';
 import { loadOrCreateConfig, saveConfig } from './config.ts';
 import { installLog } from './log.ts';
-import { createBrowserChoice, findBrowsers } from './browsers.ts';
+import { BROWSER_IDS, createBrowserChoice, findBrowsers, profileDir } from './browsers.ts';
 import { pairingPayload, pickLanAddress, waitForAddress } from './network.ts';
 import { isDashyRunning } from './running.ts';
 import { createPowerWatch } from './powerWatch.ts';
@@ -16,14 +16,14 @@ import { statusOf } from './watchers.ts';
 import type { Reading } from './collect.ts';
 import { createUiApi, type UiApi } from './ui/api.ts';
 import { createReceived } from './ui/files.ts';
-import { askToShow, openBrowser, startUiServer, type UiServer } from './ui/server.ts';
+import { askToShow, startUiServer, type UiServer } from './ui/server.ts';
 import { createCollector } from './collect.ts';
 import { createDispatcher, fakeControls } from './controls.ts';
 import { createFakeClipboard } from './clipboard.ts';
 import { createFakeMedia, fakeLyrics } from './fakeMedia.ts';
 import { CLIP_DIR, windowsBackend } from './windows.ts';
 import { nodeClipFiles } from './clipFiles.ts';
-import { closeBrowser, connectBrowser, portBusy } from './chrome.ts';
+import { closeBrowser, closeOwnBrowser, connectBrowser, portBusy } from './chrome.ts';
 import { fakeYouTube } from './fakeYouTube.ts';
 import { createYouTube } from './youtube.ts';
 import { createTasks, fakeTaskSource } from './tasks.ts';
@@ -43,6 +43,8 @@ import { createAlerts } from './alerts.ts';
 import { fileAlertStore } from './alertStore.ts';
 import { fakeHistory, fakeLhm, fakeStats } from './fakeStats.ts';
 import type { ServerMsg } from './protocol.ts';
+import { createTray, type Tray } from './tray.ts';
+import { createWindows, openWindow } from './ui/window.ts';
 
 // One stray error must never take the whole agent down: log it in this window and keep serving.
 process.on('uncaughtException', (e) => console.error(`[${new Date().toLocaleTimeString()}] unexpected error:`, e));
@@ -68,7 +70,18 @@ const info = { name: hostname(), version };
 let push: (m: ServerMsg) => void = () => {};
 let quit: () => void = () => process.exit(0);
 let uiApi: UiApi;
-const showWindow = () => { if (ui && !process.env.NO_BROWSER) openBrowser(ui.url); };
+let tray: Tray | null = null;
+const windows = createWindows({
+  open: (page) => {
+    if (ui && !process.env.NO_BROWSER) openWindow(findBrowsers(existsSync, process.env), page ? `${ui.url}/${page}` : ui.url, agentDir);
+  },
+  onGone: () => { // said once, ever
+    if (config.windowHintShown || !tray?.balloon('Dashy is still running beside the clock.')) return;
+    config.windowHintShown = true;
+    try { saveConfig(agentDir, config); } catch { /* said again next time */ }
+  },
+});
+const showWindow = (page?: string) => { if (ui) void windows.show(page); };
 let server: Awaited<ReturnType<typeof startServer>>;
 let saveHistory: () => Promise<void> = async () => {}; // a second launch that never gets the port must not write
 let saveAlerts: () => Promise<void> = async () => {};
@@ -99,7 +112,19 @@ const files = createFiles({ store: fileStore });
 setInterval(() => { files.expire().catch(() => {}); fileStore.cleanStale().catch(() => {}); }, 60_000).unref(); // cleanStale skips live transfers and parts younger than 10 min
 process.on('exit', () => power.close());
 // Ctrl+C / closing the window: let go of any held button or key, save the history and the alert state, and let a queued alert out
-quit = installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent]);
+const release = installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent]);
+// Quit ends everything Dashy started: its window, the browser it opened for YouTube, the icon; then as above.
+let quitting = false;
+quit = () => {
+  if (quitting) return;
+  quitting = true;
+  void (async () => {
+    await windows.leave();
+    await closeOwnBrowser(BROWSER_IDS.map((id) => profileDir(agentDir, id)));
+    powerWatch?.stop();
+    await tray?.stop();
+  })().catch(() => {}).finally(release);
+};
 // Windows' own sleep, shutdown and battery notices. Started once the port is ours.
 const powerWatch = real ? createPowerWatch({
   onEvent: (e) => {
@@ -159,7 +184,7 @@ uiApi = createUiApi({
   phones: () => server.phones(), reading: () => latest, history, alerts, youtube, startup,
   media: win ? win.media : fake.source,
   files: createReceived({ dir: filesDir, run: real ? runPowerShell : async () => '{"ok":true}' }),
-  logFile: join(agentDir, 'dashy.log'), show: showWindow, quit: () => quit(),
+  logFile: join(agentDir, 'dashy.log'), show: () => showWindow(), window: windows, quit: () => quit(),
 });
 // Record only as the agent that owns the port.
 const recorder = createRecorder({
@@ -178,6 +203,13 @@ if (powerWatch) {
   powerWatch.start();
 }
 recorder.start();
+// The icon beside the clock. Only now that this agent owns the port.
+const exe = join(resolve(agentDir, '..'), 'Dashy.exe');
+tray = real ? createTray({
+  icon: existsSync(exe) ? exe : process.execPath,
+  onCommand: (c) => (c === 'quit' ? quit() : showWindow(c === 'pair' ? 'phones' : undefined)),
+}) : { start() {}, balloon: (text) => { console.log(`[tray] ${text}`); return true; }, stop: async () => {} }; // simulated
+tray.start();
 saveHistory = () => history.flush();
 saveAlerts = async () => alertStore?.flush();
 setInterval(() => void history.flush(), 600_000).unref();

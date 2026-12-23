@@ -56,7 +56,7 @@ export function startUiServer(deps: { api: UiApi; agentDir: string; pageDir?: st
     }
     if (!right(req.headers['x-dashy-key'])) return reply(res, 403, 'Refused');
     try {
-      if (req.method === 'GET' && path === '/api/state') return json(res, 200, await deps.api.state());
+      if (req.method === 'GET' && path === '/api/state') return json(res, 200, await deps.api.state(String(req.headers['x-dashy-window'] ?? '')));
       if (req.method !== 'POST' || !Object.hasOwn(deps.api.actions, path)) return reply(res, 404, 'Not found');
       const data = await deps.api.actions[path](await readBody(req));
       json(res, 200, { ok: true, data });

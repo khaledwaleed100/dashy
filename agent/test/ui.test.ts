@@ -249,3 +249,14 @@ test('files: programs are never opened; open and show pass the path on stdin onl
   assert.ok(cs.length > 100 && !/[$`]/.test(cs));
   await s.ui.close();
 });
+
+test('state tells a window to close, and a window can say goodbye', async () => {
+  const said: string[] = [];
+  const s = await started({ window: { seen: (id) => id === 'old', bye: (id) => said.push(id) } });
+  const get = async (id: string) => JSON.parse((await s.raw('/api/state', { headers: { 'X-Dashy-Key': s.ui.key, 'X-Dashy-Window': id } })).body);
+  assert.equal((await get('old')).closeWindow, true);
+  assert.equal((await get('new')).closeWindow, undefined);
+  await s.post('/api/bye', { id: 'old' });
+  assert.deepEqual(said, ['old']);
+  await s.ui.close();
+});

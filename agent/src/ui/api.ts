@@ -14,6 +14,7 @@ import type { YouTube } from '../youtube.ts';
 import type { Received, ReceivedFile } from './files.ts';
 
 export type UiState = {
+  closeWindow?: true; // another window has taken over, or Dashy is quitting
   version: string; name: string; phones: number;
   reading: Omit<Reading, 't'> | null;
   temps: { t: number; cpu: number | null }[]; // 24 h of processor temperature
@@ -36,6 +37,7 @@ export type UiApiDeps = {
   youtube: Pick<YouTube, 'browsers' | 'setBrowser'>;
   logFile: string;
   show(): void;
+  window?: { seen(id: string): boolean; bye(id: string): void };
   quit(): void;
   now?: () => number;
 };
@@ -102,12 +104,14 @@ export function createUiApi(d: UiApiDeps) {
     },
     '/api/log': () => d.files.openPath(d.logFile, "There's no log yet."),
     '/api/show': () => d.show(),
+    '/api/bye': (b) => { if (typeof b.id === 'string') d.window?.bye(b.id); },
     '/api/quit': () => { setTimeout(() => d.quit(), 100); }, // after the answer has gone
   };
 
   return {
     actions,
-    async state(): Promise<UiState> {
+    async state(windowId = ''): Promise<UiState> {
+      const close = d.window?.seen(windowId);
       readPlaying();
       readStartup();
       const r = d.reading();
@@ -115,6 +119,7 @@ export function createUiApi(d: UiApiDeps) {
       let reading: UiState['reading'] = null;
       if (r && Math.abs(now() - r.t) <= STALE) { const { t: _, ...rest } = r; reading = rest; }
       return {
+        ...(close ? { closeWindow: true as const } : {}),
         version: d.version, name: d.name, phones: d.phones(), reading,
         temps: d.history.get(24).points.map((p) => ({ t: p[0], cpu: p[2] })),
         playing: now() - playingAt < PLAYING_FRESH ? playing : null,

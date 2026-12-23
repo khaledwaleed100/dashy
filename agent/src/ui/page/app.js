@@ -5,8 +5,11 @@ const all = (q) => [...document.querySelectorAll(q)];
 const LOCKED = 'Open Dashy from the icon beside the clock.';
 const GONE = "Dashy isn't running.";
 
-const given = /[#&]k=([^&]+)/.exec(location.hash);
+// #k=<key>, or #k=<key>/phones to start on that page
+const given = /[#&]k=([^&/]+)(?:\/(phones))?/.exec(location.hash);
 if (given) sessionStorage.setItem('dashy-key', given[1]);
+let wanted = given?.[2] || null;
+const me = crypto.randomUUID(); // this window, so the agent can tell an older one to close
 if (location.hash) history.replaceState(null, '', location.pathname);
 const key = sessionStorage.getItem('dashy-key');
 
@@ -53,21 +56,24 @@ async function post(path, body) {
 
 async function poll() {
   clearTimeout(timer);
-  if (ended || asking || document.hidden) return;
+  if (ended || asking) return;
   asking = true;
   try {
-    const r = await fetch('/api/state', { headers: { 'X-Dashy-Key': key }, cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const r = await fetch('/api/state', { headers: { 'X-Dashy-Key': key, 'X-Dashy-Window': me }, cache: 'no-store', signal: AbortSignal.timeout(8000) });
     if (r.status === 403) stop(LOCKED);
     else if (!r.ok) offline(true);
     else {
       const next = await r.json();
-      if (!ended) { offline(false); render(next); }
+      if (!ended && next.closeWindow) {
+        stop('Dashy has moved on. You can close this window.');
+        window.close();
+      } else if (!ended) { offline(false); render(next); }
     }
   } catch {
     if (!ended) offline(true);
   }
   asking = false;
-  if (!ended) timer = setTimeout(poll, 2000);
+  if (!ended) timer = setTimeout(poll, document.hidden ? 10000 : 2000); // out of sight it still has to hear "close"
 }
 
 function go(to) {
@@ -200,8 +206,10 @@ function render(next) {
   const { phones, reading: r, playing: p } = next;
   if (page === null) {
     autoPair = phones === 0;
-    go(autoPair ? 'phones' : 'overview');
-    if (autoPair) showCode();
+    const first = wanted || (autoPair ? 'phones' : 'overview');
+    wanted = null;
+    go(first);
+    if (first === 'phones') showCode();
   } else if (autoPair && had === 0 && phones > 0) {
     autoPair = false;
     go('overview');
@@ -292,9 +300,15 @@ $('browser').addEventListener('change', (e) => { if (e.target.value) change(e.ta
 $('log').addEventListener('click', () => post('log'));
 $('quit').addEventListener('click', async () => {
   if (!(await ask('Quit Dashy?', 'Your phone disconnects until you start Dashy again.', 'Quit Dashy'))) return;
-  if (await post('quit')) stop('Dashy has quit. You can close this window.');
+  if (await post('quit')) {
+    stop('Dashy has quit. You can close this window.');
+    window.close();
+  }
 });
 document.addEventListener('visibilitychange', poll);
+addEventListener('pagehide', () => {
+  if (key) fetch('/api/bye', { method: 'POST', keepalive: true, headers: { 'X-Dashy-Key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: me }) }).catch(() => {});
+});
 
 if (key) poll();
 else stop(LOCKED);

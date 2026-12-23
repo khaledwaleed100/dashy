@@ -5,7 +5,7 @@ import { isBrowserId, type BrowserId } from './browsers.ts';
 import { readAlertSettings } from './alerts.ts';
 import type { AlertSettings } from './protocol.ts';
 
-export type Config = { token: string; port: number; browser?: BrowserId; alerts?: AlertSettings };
+export type Config = { token: string; port: number; browser?: BrowserId; alerts?: AlertSettings; windowHintShown?: boolean };
 
 export type ConfigDeps = { read?: (file: string) => string; sleep?: (ms: number) => void; patient?: boolean }; // patient: at sign-in
 

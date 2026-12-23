@@ -14,6 +14,7 @@ agent/history.json.tmp
 app/android/app/build
 .superpowers
 agent/chrome-profile
+agent/window-profile
 build/
 
 # signing keys must never be committed

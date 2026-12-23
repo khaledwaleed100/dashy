@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked, linkedSignal } from '@angular/core';
 import { CpuTempGuide } from './cpu-temp-guide';
 import type { AlertSettings } from './protocol';
 import { Session } from './session';
@@ -109,7 +109,8 @@ export class AlertsCard {
   protected readonly rows = ROWS;
   protected readonly laptop = signal<Laptop | null>(null);
   protected readonly failed = signal(false);
-  protected readonly tested = signal(''); // what became of the test alert
+  // what became of the test alert; gone once the connection to the laptop changes
+  protected readonly tested = linkedSignal({ source: () => this.watch.status()?.state, computation: () => '' });
   private readonly dragged = signal<Partial<Record<Limited, number>>>({});
   protected readonly old = computed(() => this.conn.state() === 'online' && !!this.conn.features() && !this.conn.features()!.includes('alerts'));
   private readonly ready = computed(() => this.conn.state() === 'online' && !!this.conn.features()?.includes('alerts'));
@@ -223,7 +224,7 @@ export class AlertsCard {
 
   private arrival(): string {
     const s = this.watch.status();
-    if (s?.state === 'unreachable') return "It can't arrive: this phone can't reach the laptop.";
+    if (s?.state === 'unreachable') return "It may arrive late: this phone can't reach the laptop.";
     if (s?.state === 'old-laptop') return "It can't arrive: update Dashy on your laptop.";
     if (s?.state !== 'watching') return "It can't arrive yet: this phone is still connecting to your laptop.";
     return s.notifications ? 'Sent. It should appear in a few seconds.' : "It can't show: notifications are blocked.";

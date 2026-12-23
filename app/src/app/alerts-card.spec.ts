@@ -306,7 +306,7 @@ describe('Alerts card', () => {
 
   const testLines: [string, Parameters<ReturnType<typeof fakePlugin>['set']>[0], string][] = [
     ['connecting', { state: 'connecting' }, "It can't arrive yet: this phone is still connecting to your laptop."],
-    ['unreachable', { state: 'unreachable' }, "It can't arrive: this phone can't reach the laptop."],
+    ['unreachable', { state: 'unreachable' }, "It may arrive late: this phone can't reach the laptop."],
     ['old laptop', { state: 'old-laptop' }, "It can't arrive: update Dashy on your laptop."],
     ['blocked', { state: 'watching', notifications: false }, "It can't show: notifications are blocked."],
   ];
@@ -319,6 +319,17 @@ describe('Alerts card', () => {
       expect(text()).not.toContain('Sent. It should appear');
     });
   }
+
+  it('takes the test result away once the connection to the laptop changes', async () => {
+    plugin.set({ state: 'watching' });
+    await render();
+    await tap('Test alert');
+    expect(text()).toContain('Sent. It should appear');
+    plugin.set({ state: 'unreachable' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    f.detectChanges();
+    expect(text()).not.toContain('Sent. It should appear');
+  });
 
   it('keeps the live region rendered while it is empty', async () => {
     plugin.set({ state: 'watching' });

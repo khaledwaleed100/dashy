@@ -25,6 +25,8 @@ If it can't connect, the app tells you what is wrong (laptop not reachable, or t
 
 Camera not working? In the browser tab, open **Can't scan? Paste this code instead**, copy the code, paste it in the app and tap **Connect**.
 
+**Updating?** Install the new `.apk` over the old app. On the laptop, close Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired. A new folder gets a new code, so you would have to scan again.
+
 ## Everyday use
 - Start **Start Dashy.bat** on the laptop, then open the app. Keep the laptop window open (you can minimise it).
 - **Home** is the first screen: what's playing (when something is), a card for each section, then **Quick actions**, up to 8 of your own programs. Tap one to open it on the laptop; tap **Edit** to remove one (✕) or drag to reorder; tap **+** to add more. The Stats card shows the hottest temperature, and Clipboard shows a number when you have new things copied on the laptop.

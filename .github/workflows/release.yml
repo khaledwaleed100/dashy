@@ -98,6 +98,8 @@ jobs:
           2. Laptop: download the `dashy-windows-…zip` file, unzip it, double-click **Start Dashy.bat**.
           3. Scan the QR code that opens in your browser with the app. Both devices on the same Wi-Fi.
 
+          **Updating?** Install the new `.apk` over the old app. On the laptop, close Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired.
+
           See the README for troubleshooting.
           NOTES
           )"

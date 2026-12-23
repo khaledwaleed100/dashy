@@ -112,7 +112,7 @@ function pieces(name: string, ranges: [number, number][]): { t: string; hit: boo
       &:active { background: #16202b1f; }
       &:focus-visible { outline: 2px solid #16202b; outline-offset: -4px; } }
     .rows-list { list-style: none; margin: 0; padding: 0; overflow: hidden; }
-    li { display: flex; align-items: stretch; min-height: 64px; content-visibility: auto; contain-intrinsic-size: auto 64px; }
+    li { display: flex; align-items: stretch; min-height: 64px; }
     li + li { border-top: 1px solid var(--line); }
     .app, .pin { border: 0; background: none; color: var(--text); cursor: pointer;
       &:active { background: var(--glass-strong); }

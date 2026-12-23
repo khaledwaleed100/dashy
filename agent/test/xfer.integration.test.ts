@@ -46,7 +46,8 @@ test('300 MB each way, 4 on their way at once, the connection cut 5 times', { ti
     assert.equal(down.cuts, 5);
     assert.equal(down.sha, up.sha);
     assert.equal(xfer.list()[0].state, 'done');
-    assert.ok(peak - before < 80 * 1024 * 1024, `memory grew by ${Math.round((peak - before) / 1048576)} MB`);
+    // about 70 MB whatever the size (measured at 300 MB and 1.2 GB), 89 MB once on a busy machine; holding the file would be 300
+    assert.ok(peak - before < 150 * 1024 * 1024, `memory grew by ${Math.round((peak - before) / 1048576)} MB`);
   } finally {
     clearInterval(watch);
     phone.kill();

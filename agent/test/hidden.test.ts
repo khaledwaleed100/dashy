@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createHidden, fakeHiddenDeps, type Sample, type SampleProc, type Signature } from '../src/hidden.ts';
 import { parseSample, parseSigns } from '../src/windowsHidden.ts';
 import { createAlerts } from '../src/alerts.ts';
+import { createDispatcher } from '../src/controls.ts';
+import { COMMAND_TIMEOUTS_MS } from '../src/server.ts';
 
 const MIN = 60_000, DAY = 86_400_000, GB = 1024 ** 3;
 type Spec = { name: string; pid: number; ppid?: number; cpu?: number; mem?: number; gpu?: number; path?: string | null; window?: boolean };
@@ -151,4 +153,41 @@ test('the pretend laptop has a hidden program that gets said', async () => {
   const hub = createHidden({ ...fakeHiddenDeps(() => t), alert: (n) => (said.push(n), true), now: () => t });
   for (let i = 0; i < 8; i++) { await hub.tick(); t += MIN; }
   assert.deepEqual(said, ['updater']);
+});
+
+test('a program Windows does not let Dashy measure shows no numbers and teaches nothing', async () => {
+  const kept: any[] = [];
+  let at = 1_000 * DAY;
+  const hub = createHidden({
+    sample: async () => ({ at, procs: [{ pid: 9, ppid: 1, name: 'service', cpuMs: null, mem: null, path: null }], windows: [], gpu: null }),
+    sign: async () => [], startup: async () => null, scan: async () => 'clean', store: { load: () => null, save: (s) => kept.push(s) },
+    alert: () => true, now: () => at, cores: 4, totalMem: 16 * GB, windir: 'C:\\Windows', selfPid: 100,
+  });
+  for (let i = 0; i < 3; i++) { await hub.tick(); at += MIN; }
+  const info = await hub.info('service');
+  assert.deepEqual([info.running, info.cpu, info.mem], [true, null, null]);
+  assert.deepEqual(kept.at(-1).programs, []);
+});
+
+test('the laptop waits longer than its own scripts and less than the phone', () => {
+  assert.ok(COMMAND_TIMEOUTS_MS['tasks.info']! > 30_000 && COMMAND_TIMEOUTS_MS['tasks.info']! < 45_000);
+  assert.ok(COMMAND_TIMEOUTS_MS['tasks.scan']! > 110_000 && COMMAND_TIMEOUTS_MS['tasks.scan']! < 150_000);
+});
+
+test('lists that PowerShell 5.1 wraps as value and Count are read too', () => {
+  const s = parseSample({ procs: { value: [[5, 1, 'a', 1, 2, null]], Count: 1 }, windows: { value: [5], Count: 1 }, gpu: { value: [{ value: ['pid_5_luid_0_phys_0_eng_0_engtype_3d', 10], Count: 2 }], Count: 1 } }, 7);
+  assert.equal(s.procs[0].name, 'a');
+  assert.deepEqual(s.windows, [5]);
+  assert.deepEqual(s.gpu, [{ pid: 5, engine: '3d', raw: 10 }]);
+});
+
+test('End task is refused for a look-alike of a part of Windows', async () => {
+  const ended: string[] = [];
+  const go = createDispatcher({} as any, {
+    tasks: { list: async () => [], focus: async () => {}, end: async (n) => { ended.push(n); return { ended: 1, refused: 0 }; } },
+    hidden: { flags: (n: string) => ({ window: false, windows: false, odd: n === 'explorer' }) } as any,
+  });
+  await assert.rejects(async () => go('tasks.end', { name: 'explorer' }), /same name/);
+  await go('tasks.end', { name: 'updater' });
+  assert.deepEqual(ended, ['updater']);
 });

@@ -40,13 +40,13 @@ const stripExe = (n: string) => n.replace(/\.exe$/i, '');
 const keyOf = (n: string) => stripExe(n).toLowerCase();
 const WINDOWS_NAMES = new Set(['svchost', 'explorer', 'lsass', 'csrss', 'services', 'winlogon', 'dwm', 'smss', 'wininit', 'taskhostw', 'runtimebroker', 'spoolsv', 'lsaiso', 'conhost', 'dllhost', 'sihost', 'fontdrvhost', 'ctfmon', 'searchindexer', 'taskmgr', 'rundll32']);
 // Parts of Windows that have no file a program like Dashy can see.
-const NO_FILE = new Set(['system', 'idle', 'registry', 'memory compression', 'secure system', 'csrss', 'smss', 'wininit', 'services', 'lsass', 'lsaiso']);
+const NO_FILE = new Set(['system', 'idle', 'registry', 'memory compression', 'memcompression', 'vmmem', 'vmmemwsl', 'secure system', 'csrss', 'smss', 'wininit', 'services', 'lsass', 'lsaiso']);
 const under = (path: string, dir: string) => path.toLowerCase().startsWith(`${dir.toLowerCase()}\\`);
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf('\\'));
 const usualPlace = (path: string, windir: string) => folderOf(path).toLowerCase() === windir.toLowerCase()
   || ['System32', 'SysWOW64', 'WinSxS', 'SystemApps', 'ImmersiveControlPanel'].some((d) => under(path, `${windir}\\${d}`));
 
-export type Program = { key: string; name: string; window: boolean; odd: boolean; dashy: boolean; paths: string[]; path: string | null; cpu: number | null; mem: number; memBytes: number; gpu: number | null };
+export type Program = { key: string; name: string; window: boolean; odd: boolean; dashy: boolean; paths: string[]; path: string | null; cpu: number | null; mem: number | null; memBytes: number | null; gpu: number | null }; // null: Windows doesn't say
 
 // One sample, and the one before it for what was used in between, grouped by program.
 export function analyse(prev: Sample | null, cur: Sample, o: { cores: number; totalMem: number; windir: string; selfPid: number }): Program[] {
@@ -62,15 +62,16 @@ export function analyse(prev: Sample | null, cur: Sample, o: { cores: number; to
     if (p.pid === 0) continue;
     const key = keyOf(p.name);
     let g = by.get(key);
-    if (!g) by.set(key, (g = { key, name: stripExe(p.name), window: false, odd: false, dashy: true, paths: [], path: null, cpu: ms > 0 ? 0 : null, mem: 0, memBytes: 0, gpu: null, pids: [] }));
+    if (!g) by.set(key, (g = { key, name: stripExe(p.name), window: false, odd: false, dashy: true, paths: [], path: null, cpu: null, mem: null, memBytes: null, gpu: null, pids: [] }));
     g.pids.push(p.pid);
     if (windows.has(p.pid)) g.window = true;
     if (p.path && !g.paths.includes(p.path)) g.paths.push(p.path);
     if (self.has(p.pid)) continue; // Dashy's own processes are never counted
     g.dashy = false;
     const was = before.get(p.pid)?.cpuMs;
-    if (g.cpu !== null && p.cpuMs !== null && typeof was === 'number') g.cpu += (Math.max(0, p.cpuMs - was) / (ms * o.cores)) * 100;
-    g.memBytes += p.mem ?? 0;
+    // A process Windows won't let us read adds nothing; a new one counts from now on.
+    if (ms > 0 && p.cpuMs !== null) g.cpu = (g.cpu ?? 0) + (typeof was === 'number' ? (Math.max(0, p.cpuMs - was) / (ms * o.cores)) * 100 : 0);
+    if (p.mem !== null) g.memBytes = (g.memBytes ?? 0) + p.mem;
   }
   const engines = (s: Sample) => new Map((s.gpu ?? []).map((e) => [`${e.pid} ${e.engine}`, e.raw]));
   const old = prev?.gpu && cur.gpu ? engines(prev) : null;
@@ -87,7 +88,7 @@ export function analyse(prev: Sample | null, cur: Sample, o: { cores: number; to
     const unusual = WINDOWS_NAMES.has(g.key) ? g.paths.find((x) => !usualPlace(x, o.windir)) : undefined;
     g.odd = unusual !== undefined;
     g.path = unusual ?? g.paths.find((x) => !under(x, o.windir)) ?? g.paths[0] ?? null;
-    g.mem = (g.memBytes / o.totalMem) * 100;
+    g.mem = g.memBytes === null ? null : (g.memBytes / o.totalMem) * 100;
     if (g.cpu !== null) g.cpu = Math.min(100, g.cpu);
     return g;
   });
@@ -155,6 +156,7 @@ export function createHidden(d: HiddenDeps) {
 
   // Running mean, the newest counting for at least 1 in WEIGHT: about a day of minutes.
   const learn = (p: Program, t: number) => {
+    if (p.cpu === null && p.mem === null) return; // nothing was measured
     let r = usage.get(p.key);
     const day = Math.floor(t / DAY);
     if (!r) usage.set(p.key, (r = { key: p.key, name: p.name, path: p.path, last: t, day, days: 1, n: 0, cpu: 0, mem: 0, gpu: 0 }));
@@ -162,7 +164,7 @@ export function createHidden(d: HiddenDeps) {
     r.last = t; r.path = p.path;
     r.told = toldNow.get(p.key) ?? r.told;
     r.n = Math.min(r.n + 1, WEIGHT);
-    for (const m of METRICS) r[m] += ((p[m] ?? 0) - r[m]) / r.n;
+    for (const m of METRICS) if (p[m] !== null) r[m] += (p[m] - r[m]) / r.n;
   };
 
   const run = async () => {
@@ -219,15 +221,15 @@ export function createHidden(d: HiddenDeps) {
     async info(name: string): Promise<ProgramInfo> {
       const f = await find(name);
       const live = running.get(f.key);
-      if (f.path) await sign([f.path, ...(f.p?.paths ?? [])]);
+      const [startup] = await Promise.all([f.path ? d.startup(f.path).catch(() => null) : null, f.path ? sign([f.path, ...(f.p?.paths ?? [])]) : undefined]); // both are slow
       const s = f.path ? signs.get(f.path.toLowerCase()) : undefined;
       const n = normalOf(f.r);
       const one = (v: number | null | undefined) => (typeof v === 'number' ? Math.round(v * 10) / 10 : null);
       return {
         name: f.name, running: !!live, window: !!live?.window, windows: f.p ? partOfWindows(f.p) : false, odd: !!f.p?.odd, ignored: ignored(f.key, f.path),
         folder: f.path ? folderOf(f.path) : null, publisher: s?.publisher ?? null, signature: s?.status ?? 'unknown',
-        startup: f.path ? await d.startup(f.path).catch(() => null) : null,
-        cpu: one(live?.cpu), mem: live ? live.memBytes : null, gpu: one(live?.gpu),
+        startup,
+        cpu: one(live?.cpu), mem: live?.memBytes ?? null, gpu: one(live?.gpu),
         normal: n ? { cpu: one(n.cpu)!, mem: Math.round((n.mem / 100) * d.totalMem), gpu: one(n.gpu) } : null,
       };
     },

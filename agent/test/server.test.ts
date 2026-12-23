@@ -148,9 +148,9 @@ test('an ordinary command is still cut off at the normal timeout', async () => {
   await s.close();
 });
 
-test('COMMAND_TIMEOUTS_MS pins apps.* to 15000 and screen.list / screen.peek to 10000, with the earlier limits unchanged', async () => {
+test('COMMAND_TIMEOUTS_MS pins apps.* to 15000 and screen.list / screen.peek to 10000, tasks.info to 36000 and tasks.scan to 130000, with the earlier limits unchanged', async () => {
   const { COMMAND_TIMEOUTS_MS } = await import('../src/server.ts');
-  assert.deepEqual(COMMAND_TIMEOUTS_MS, { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000, 'apps.list': 15_000, 'apps.icons': 15_000, 'apps.open': 15_000, 'screen.list': 10_000, 'screen.peek': 10_000, 'link.open': 12_000 });
+  assert.deepEqual(COMMAND_TIMEOUTS_MS, { 'yt.setBrowser': 12_000, 'yt.signin': 15_000, 'clip.get': 25_000, 'apps.list': 15_000, 'apps.icons': 15_000, 'apps.open': 15_000, 'screen.list': 10_000, 'screen.peek': 10_000, 'link.open': 12_000, 'tasks.info': 36_000, 'tasks.scan': 130_000 });
 });
 
 for (const cmd of ['apps.list', 'apps.icons']) {

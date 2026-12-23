@@ -7,7 +7,9 @@ import type { HiddenDeps, Sample, ScanResult, Signature } from './hidden.ts';
 import { runPowerShell, type RunPs } from './windowsApps.ts';
 
 const whole = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
-const rows = (v: unknown): unknown[][] => (Array.isArray(v) ? v.filter(Array.isArray) : []);
+// PowerShell 5.1 writes some lists as {value: [...], Count: n}
+const list = (v: unknown): unknown[] | null => (Array.isArray(v) ? v : v && typeof v === 'object' && Array.isArray((v as { value?: unknown }).value) ? (v as { value: unknown[] }).value : null);
+const rows = (v: unknown): unknown[][] => (list(v) ?? []).map(list).filter((x) => x !== null);
 
 export function parseSample(r: unknown, at: number): Sample {
   const o = (r ?? {}) as { procs?: unknown; windows?: unknown; gpu?: unknown };
@@ -16,7 +18,7 @@ export function parseSample(r: unknown, at: number): Sample {
     cpuMs: whole(x[3]) ? x[3] : null, mem: whole(x[4]) ? x[4] : null, path: typeof x[5] === 'string' && x[5] ? x[5] : null,
   }));
   let gpu: Sample['gpu'] = null;
-  if (Array.isArray(o.gpu)) {
+  if (list(o.gpu)) {
     const sums = new Map<string, { pid: number; engine: string; raw: number }>();
     for (const [name, raw] of rows(o.gpu)) {
       const m = /^pid_(\d+)_.*_engtype_(.*)$/i.exec(String(name));
@@ -27,7 +29,7 @@ export function parseSample(r: unknown, at: number): Sample {
     }
     gpu = [...sums.values()];
   }
-  return { at, procs, windows: (Array.isArray(o.windows) ? o.windows : []).filter(whole), gpu };
+  return { at, procs, windows: (list(o.windows) ?? []).filter(whole), gpu };
 }
 
 const HEAD = `

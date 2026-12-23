@@ -39,7 +39,9 @@ const SCAN: Record<string, string> = {
             </tbody>
           </table>
           @if (!p.normal) { <p class="hint">Dashy needs 3 days to learn what is normal for it.</p> }
-          @if (p.running && canEnd()) { <span class="ghostlike"><app-hold-button label="End task" (confirmed)="end()" /></span> }
+          @if (p.running && p.cpu === null && p.mem === null) { <p class="hint">Windows doesn't let Dashy measure this one, so it can't alert you about it.</p> }
+          @if (p.running && p.odd) { <p class="hint">A real part of Windows has the same name, so Dashy can't safely close only this one. Scan it first, then end it in Task Manager on your laptop.</p> }
+          @else if (p.running && canEnd()) { <span class="ghostlike"><app-hold-button label="End task" (confirmed)="end()" /></span> }
           <button class="btn ghost rip" [disabled]="scanning()" (click)="scan()">{{ scanning() ? 'Scanning…' : 'Scan with Windows Defender' }}</button>
           <p class="hint" role="status">{{ scanned() }}</p>
           <button class="btn ghost rip" (click)="normal(!p.ignored)">{{ p.ignored ? 'Alert me about this again' : 'This is normal' }}</button>

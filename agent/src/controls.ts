@@ -142,7 +142,12 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
         return h.normal(n, on);
       }
       case 'tasks.focus': { const h = taskHub(); return h.focus(progName(args)); }
-      case 'tasks.end': { const h = taskHub(), n = progName(args); return guarded(`end:${n.toLowerCase()}`, () => h.end(n)); }
+      case 'tasks.end': {
+        const h = taskHub(), n = progName(args);
+        // ending goes by name: it would take the real part of Windows down with the look-alike
+        if (hidden?.flags(n)?.odd) throw new Error("A real part of Windows has the same name, so Dashy can't safely close only this one. End it in Task Manager on your laptop.");
+        return guarded(`end:${n.toLowerCase()}`, () => h.end(n));
+      }
       case 'apps.list': return appHub().list(args?.refresh === true);
       case 'apps.icons': {
         const h = appHub(), ids = args?.appIds;

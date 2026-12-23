@@ -283,7 +283,7 @@ function Get-GpuTime {
     return ,$rows.ToArray()
   } catch { return $null }
 }
-function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
+function Await($op, $type, $ms = -1) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); if (-not $t.Wait($ms)) { throw 'Windows did not answer.' }; $t.Result }
 $mgr = $null
 try {
   [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime] | Out-Null
@@ -312,7 +312,7 @@ function Get-Sess {
   if ($cur -and -not (Test-Own $cur)) { return $cur }
   return ($all | Select-Object -First 1)
 }
-function Get-Props($s) { Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) }
+function Get-Props($s) { Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) 2000 }
 
 # Media keys go to whatever Windows likes, which may be Dashy's video: while that has a session, tell the shown player directly.
 function Send-Media($method, $vk) {

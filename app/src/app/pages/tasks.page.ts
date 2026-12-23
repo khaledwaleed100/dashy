@@ -38,7 +38,7 @@ import { filterTasks, sortTasks, type TaskSort } from '../tasks-util';
           </div>
           <div class="acts">
             <button class="btn ghost front" (click)="front(t)">Bring to front</button>
-            @if (t.canEnd) {
+            @if (t.canEnd && !t.odd) {
               <span class="ghostlike"><app-hold-button label="End task" (confirmed)="end(t)" /></span>
             } @else {
               <span class="self">Dashy</span>

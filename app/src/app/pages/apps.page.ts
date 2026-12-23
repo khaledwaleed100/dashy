@@ -244,6 +244,7 @@ export class AppsPage {
 
   /** A touch that only stopped a fling, moved the list, or was the second half of a double tap on Home, is not a tap. Keyboard and screen-reader clicks have no such touch. */
   private stray(e: Event): boolean {
+    if (!((e as PointerEvent).pointerId >= 0)) return false; // Chromium gives keyboard clicks -1, which the initial `pressed` also has
     return (e as PointerEvent).pointerId === this.pressed.id && (this.pressed.ignore || window.scrollY !== this.pressed.y);
   }
 

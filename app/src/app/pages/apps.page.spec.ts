@@ -405,6 +405,14 @@ describe('AppsPage', () => {
     expect(calls('apps.open').length).toBe(1);
   });
 
+  it('a keyboard click on a row far down the page is not swallowed when no finger has touched the list', async () => {
+    vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => 3760);
+    const { el } = await render();
+    tiles(el)[1].dispatchEvent(new PointerEvent('click', { bubbles: true, pointerId: -1 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('apps.open')).toHaveLength(1);
+  });
+
   it('a stopped fling does not swallow a later screen-reader click', async () => {
     const { el } = await render();
     window.dispatchEvent(new Event('scroll'));

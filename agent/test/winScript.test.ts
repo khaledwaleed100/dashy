@@ -32,7 +32,7 @@ test('worker script: clipGet saves files and never returns image bytes', () => {
   assert.match(b, /kind = 'image'; file = /);
   assert.ok(b.includes('preview'));
   assert.ok(!b.includes('ToBase64String'));
-  assert.ok(b.includes('ExcludeClipboardContentFromMonitorProcessing'));
+  assert.ok(b.includes('Test-ClipPrivate'));
   assert.match(WORKER_PS1, /image\/jpeg/);
 });
 
@@ -147,4 +147,24 @@ test('worker script: keep awake and power mode ops use the execution state and o
   const awake = block('awake') + block('awakeGet');
   assert.ok(!/Start-Job|Runspace|Start-ThreadJob/.test(awake));
   assert.ok(WORKER_PS1.includes('public static class Vol {'));
+});
+
+test('clipPeek: in memory only, private items never read, limits', () => {
+  const b = block('clipPeek');
+  assert.ok(b.startsWith("'clipPeek'"));
+  assert.match(b, /if \(-not \(Test-ClipPrivate\)\)/);
+  assert.match(block('clipGet'), /if \(-not \(Test-ClipPrivate\)\)/);
+  assert.match(b, /ContainsFileDropList/);
+  assert.match(b, /MemoryStream/);
+  assert.match(b, /6291456/);
+  assert.match(b, /100000/);
+  assert.match(b, /data:image\/jpeg;base64,/);
+  assert.doesNotMatch(b, /Get-ClipDir|Join-Path|\$env:|Set-Content|Out-File|WriteAll/);
+});
+
+test('Test-ClipPrivate: both marks Windows apps use', () => {
+  const f = WORKER_PS1.slice(WORKER_PS1.indexOf('function Test-ClipPrivate'), WORKER_PS1.indexOf('while ($null -ne'));
+  assert.match(f, /ExcludeClipboardContentFromMonitorProcessing/);
+  assert.match(f, /CanIncludeInClipboardHistory/);
+  assert.match(f, /ToInt32\(\$b, 0\) -eq 0/);
 });

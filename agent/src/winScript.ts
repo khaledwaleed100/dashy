@@ -272,6 +272,18 @@ function Save-Scaled($img, $path, $max, $quality) {
   } finally { $bmp.Dispose() }
 }
 
+# True for what an app marked as not to be kept (password managers do). A mark that can't be read counts as private.
+function Test-ClipPrivate {
+  $o = [Windows.Forms.Clipboard]::GetDataObject()
+  if (-not $o) { return $false }
+  if ($o.GetDataPresent('ExcludeClipboardContentFromMonitorProcessing')) { return $true }
+  if (-not $o.GetDataPresent('CanIncludeInClipboardHistory')) { return $false }
+  $m = $o.GetData('CanIncludeInClipboardHistory')
+  if (-not ($m -is [System.IO.MemoryStream])) { return $true }
+  $b = $m.ToArray()
+  return ($b.Length -lt 4 -or [BitConverter]::ToInt32($b, 0) -eq 0)
+}
+
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $id = 0
   try {
@@ -346,7 +358,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'clipSeq'    { $data = [int64][Keys]::GetClipboardSequenceNumber() }
       'clipGet'    {
         # items a password manager marks as sensitive are never read
-        if (-not [Windows.Forms.Clipboard]::ContainsData('ExcludeClipboardContentFromMonitorProcessing')) {
+        if (-not (Test-ClipPrivate)) {
           if ([Windows.Forms.Clipboard]::ContainsImage()) {
             $img = [Windows.Forms.Clipboard]::GetImage()
             try {
@@ -358,6 +370,28 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
             } finally { $img.Dispose() }
           } elseif ([Windows.Forms.Clipboard]::ContainsText()) {
             $data = @{ kind = 'text'; text = [Windows.Forms.Clipboard]::GetText() }
+          }
+        }
+      }
+      'clipPeek'   {
+        # Recent copies: all in memory, nothing written. Copied files, huge text and huge pictures give nothing.
+        $data = @{ kind = 'none' }
+        if (-not (Test-ClipPrivate)) {
+          if ([Windows.Forms.Clipboard]::ContainsFileDropList()) {
+          } elseif ([Windows.Forms.Clipboard]::ContainsImage()) {
+            $img = [Windows.Forms.Clipboard]::GetImage()
+            try {
+              $png = New-Object System.IO.MemoryStream
+              $img.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+              if ($png.Length -le 6291456) {
+                $small = New-Object System.IO.MemoryStream
+                Save-Scaled $img $small 200 75
+                $data = @{ kind = 'image'; png = [Convert]::ToBase64String($png.ToArray()); preview = 'data:image/jpeg;base64,' + [Convert]::ToBase64String($small.ToArray()) }
+              }
+            } finally { $img.Dispose() }
+          } elseif ([Windows.Forms.Clipboard]::ContainsText()) {
+            $text = [Windows.Forms.Clipboard]::GetText()
+            if ($text.Length -le 100000) { $data = @{ kind = 'text'; text = $text } }
           }
         }
       }

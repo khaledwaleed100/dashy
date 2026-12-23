@@ -19,6 +19,7 @@ import type { TaskSource } from './tasks.ts';
 import type { MixerSource } from './mixer.ts';
 import type { MixerApp, PowerMode } from './protocol.ts';
 import type { PowerSource } from './power.ts';
+import type { CopySource, Peek } from './recentCopies.ts';
 import { windowsTaskSource } from './windowsTasks.ts';
 
 // Where clipboard pictures live; the helper uses the same folder (%TEMP%\dashy-clips).
@@ -66,6 +67,14 @@ export function normaliseMixer(r: unknown): MixerApp[] | null {
 export const mixerSetResult = (r: unknown): boolean => r === true;
 export const mixerMuteResult = (r: unknown): boolean | null => (typeof r === 'boolean' ? r : null);
 
+// What the helper saw on the clipboard; anything unexpected is nothing.
+export function parsePeek(r: unknown): Peek {
+  const { kind, text, png, preview } = (r ?? {}) as Record<string, unknown>;
+  if (kind === 'text' && typeof text === 'string') return { kind, text };
+  if (kind === 'image' && typeof png === 'string' && typeof preview === 'string') return { kind, png: Buffer.from(png, 'base64'), preview };
+  return { kind: 'none' };
+}
+
 const MODES: readonly string[] = ['efficiency', 'balanced', 'performance'];
 const asMode = (m: unknown): PowerMode | null => (typeof m === 'string' && MODES.includes(m) ? (m as PowerMode) : null);
 // The helper answers awake, awakeGet and powerModeSet with { holding, screen, mode }.
@@ -75,7 +84,7 @@ export function composePowerState(r: { holding?: unknown; screen?: unknown; mode
   return { holding, screen: holding && r?.screen === true, mode: asMode(r?.mode) };
 }
 
-export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource; input: InputSink } {
+export function windowsBackend(): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource; input: InputSink; copies: CopySource } {
   const w = createWindowsWorker();
   return {
     input: windowsInputSink({ spawn: createInputWorker, owesRelease: true }), // starts only when the first input arrives
@@ -115,6 +124,11 @@ export function windowsBackend(): { controls: Controls; media: MediaSource; clip
             if (err && !out) return reject(new Error('Boost took too long or could not start.'));
             try { resolve(parseBoost(out)); } catch (e) { reject(e); }
           })),
+    },
+    // Recent copies: looked at in memory, a picture crosses the pipe as base64.
+    copies: {
+      seq: async () => Number(await w.call('clipSeq')),
+      peek: async () => parsePeek(await w.call('clipPeek', undefined, undefined, 10_000)),
     },
     // Pictures are files in the temp folder; only paths cross the helper's pipe.
     clipboard: {

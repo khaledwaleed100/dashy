@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Backgrounds } from '../backdrop';
 import { BLUR_RANGE, DARKEN_RANGE } from '../bg-prefs';
@@ -34,6 +34,11 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
         <button class="btn ghost" (click)="repair()">Re-pair</button>
         <button class="btn ghost" (click)="session.unpair()">Unpair this laptop</button>
       </div>
+    </section>
+
+    <section class="glass group">
+      <h2>About</h2>
+      <p class="reply">Reply time: {{ replyMs() === null ? '—' : replyMs() + ' ms' }}</p>
     </section>
 
     <app-sheet [(open)]="bgOpen" title="Background">
@@ -74,7 +79,8 @@ const pct = (v: number, r: { min: number; max: number }) => ((v - r.min) / (r.ma
     .pair-acts { display: grid; gap: var(--s2); }
     app-alerts-card, app-startup-card { display: block; margin-top: var(--gap); }
     app-startup-card:not(:has(section)) { margin: 0; }
-    app-startup-card + section { margin-top: var(--gap); }
+    app-startup-card + section, section + section { margin-top: var(--gap); }
+    .reply { margin: 0; color: var(--dim); }
     .bgbtn { display: flex; justify-content: space-between; align-items: center; padding: 0 var(--s4);
       small { color: var(--dim); font-weight: 400; font-size: 14px; } }
     .bgs { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s2); margin-bottom: var(--s2);
@@ -102,6 +108,32 @@ export class SettingsPage {
   protected readonly busy = signal(false);
   protected readonly photoOn = computed(() => this.bg.prefs().photo && !!this.bg.photoUrl());
   protected readonly current = computed(() => (this.photoOn() ? 'Your photo' : THEMES[this.bg.theme()].name));
+
+  protected readonly replyMs = signal<number | null>(null);
+  private readonly samples: number[] = []; // the last 10 round trips
+  private pinging = false;
+
+  constructor() {
+    const timer = setInterval(() => void this.ping(), 1000);
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
+
+  /** Times one small read-only question to the laptop, which answers it from memory. */
+  private async ping(): Promise<void> {
+    const conn = this.session.conn;
+    if (this.pinging || conn.state() !== 'online' || document.visibilityState === 'hidden') return;
+    this.pinging = true;
+    const from = performance.now();
+    try {
+      await conn.send('alerts.get');
+      this.samples.push(performance.now() - from);
+      if (this.samples.length > 10) this.samples.shift();
+      const sorted = [...this.samples].sort((a, b) => a - b), n = sorted.length;
+      this.replyMs.set(Math.round((sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2));
+    } catch { /* no number for this one */ } finally {
+      this.pinging = false;
+    }
+  }
 
   protected tile(id: ThemeId): string {
     const v = THEMES[id].vars;

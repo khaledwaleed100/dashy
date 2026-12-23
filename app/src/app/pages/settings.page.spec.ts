@@ -47,6 +47,26 @@ describe('Settings', () => {
     expect(f.nativeElement.querySelector('.bgs .addp')).not.toBeNull();
   });
 
+  it('About shows the reply time: a dash first, then the median of the last 10 pings', async () => {
+    vi.useFakeTimers();
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const waits = [900, 900, 30, 10, 20, 50, 40, 60, 80, 70, 100, 90]; // the first two fall out of the last 10
+    let i = 0;
+    const conn = TestBed.inject(Session).conn;
+    conn.send = vi.fn(async (cmd: string) => { if (cmd === 'alerts.get') now += waits[i++] ?? 55; return {}; }) as typeof conn.send;
+    conn.state.set('online');
+    const f = TestBed.createComponent(SettingsPage);
+    const line = () => (f.nativeElement.querySelector('.reply') as HTMLElement).textContent!.trim();
+    f.detectChanges();
+    expect(line()).toBe('Reply time: —');
+    for (let n = 0; n < 20 && i < waits.length; n++) await vi.advanceTimersByTimeAsync(1000);
+    f.detectChanges();
+    expect(line()).toBe('Reply time: 55 ms');
+    f.destroy();
+    vi.useRealTimers();
+  });
+
   it('has the Alerts and start-up cards', async () => {
     const f = await open();
     expect(f.nativeElement.querySelector('app-alerts-card')).not.toBeNull();

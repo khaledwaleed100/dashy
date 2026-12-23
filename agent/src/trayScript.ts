@@ -1,7 +1,8 @@
-// The icon beside the clock and the optional widget: their OWN powershell.exe (see tray.ts). It writes one line per
-// event (ready, open, pair, quit, balloon <tag>, widget-open, widget-closed, widget-moved <x> <y>), takes
-// "icon <path>", "balloon <tag or -> <text>" and "widget on <x> <y> | off | connected | alone" lines on stdin,
-// and takes the icon away and exits when stdin closes.
+// The icon beside the clock, the panel it opens (trayPanel.cs, named by DASHY_PANEL) and the optional widget: their
+// OWN powershell.exe (see tray.ts). It writes one line per event (ready, open, pair, quit, balloon <tag>,
+// widget-open, widget-closed, widget-moved <x> <y>, panel-open, panel-closed, panel <action> [id]), takes
+// "icon <path>", "balloon <tag or -> <text>", "widget on <x> <y> | off | connected | alone" and "panel <state>"
+// lines on stdin, and takes the icon away and exits when stdin closes.
 // UNVERIFIED on real hardware. The C# targets Windows PowerShell 5.1 (C# 5): no dollar signs or backticks inside it,
 // and the closing quote-at sits at column 0.
 export const TRAY_PS1 = String.raw`
@@ -178,6 +179,14 @@ public class Pill : Form {
   }
 }
 
+// The panel by the clock, as the tray sees it. It is made from trayPanel.cs, which may be missing or not compile.
+public abstract class Flyout : Form {
+  public abstract bool OpenOrJustShut { get; }
+  public abstract void Open();
+  public abstract void Shut();
+  public abstract void Take(string state);
+}
+
 public static class Tray {
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
@@ -185,6 +194,8 @@ public static class Tray {
   static NotifyIcon icon;
   static Control ui;
   static Pill pill;
+  static Flyout panel;
+  static bool wasOpen;
   static bool connected;
   static string tag = "-";
 
@@ -246,6 +257,9 @@ public static class Tray {
       icon.ShowBalloonTip(5000, "Dashy", rest.Substring(space + 1), ToolTipIcon.None);
     }
     else if (line.StartsWith("widget ")) Widget(line.Substring(7));
+    else if (line.StartsWith("panel ") && panel != null) {
+      try { panel.Take(line.Substring(6)); } catch (Exception) { }
+    }
   }
 
   static void Read() {
@@ -258,6 +272,22 @@ public static class Tray {
       }
     } catch (Exception) { }
     try { ui.Invoke((MethodInvoker)delegate { Quit(); }); } catch (Exception) { Environment.Exit(0); }
+  }
+
+  // A click opens the panel, or closes it. Without a panel it opens the window, as before.
+  static void Click() {
+    if (panel == null) { Say("open"); return; }
+    try {
+      if (wasOpen) panel.Shut();
+      else panel.Open();
+    } catch (Exception) { Say("open"); }
+  }
+
+  static void MakePanel() {
+    try {
+      Type made = typeof(Tray).Assembly.GetType("Dashy.Panel");
+      if (made != null) panel = (Flyout)Activator.CreateInstance(made);
+    } catch (Exception) { panel = null; }
   }
 
   public static void Run() {
@@ -276,9 +306,17 @@ public static class Tray {
     icon.Icon = SystemIcons.Application;
     icon.Text = "Dashy";
     icon.ContextMenuStrip = menu;
-    icon.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Say("open"); };
+    // pressing the icon takes the focus off an open panel, which shuts it: so look at it on the way down
+    icon.MouseDown += delegate { wasOpen = panel != null && panel.OpenOrJustShut; };
+    icon.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Click(); };
+    icon.MouseDoubleClick += delegate(object sender, MouseEventArgs e) {
+      if (e.Button != MouseButtons.Left || panel == null) return;
+      panel.Shut();
+      Say("open");
+    };
     icon.BalloonTipClicked += delegate { Say(tag == "-" ? "open" : "balloon " + tag); };
     icon.Visible = true;
+    MakePanel(); // once, hidden: opening it is then immediate
     Thread reader = new Thread(Read);
     reader.IsBackground = true;
     reader.Start();
@@ -288,6 +326,11 @@ public static class Tray {
   }
 }
 "@
-Add-Type -TypeDefinition $source -ReferencedAssemblies System.Windows.Forms, System.Drawing
+$refs = 'System.Windows.Forms', 'System.Drawing'
+try {
+  Add-Type -TypeDefinition ($source + [Environment]::NewLine + [IO.File]::ReadAllText($env:DASHY_PANEL)) -ReferencedAssemblies $refs
+} catch {
+  Add-Type -TypeDefinition $source -ReferencedAssemblies $refs
+}
 [Tray]::Run()
 `;

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -119,4 +120,32 @@ test('tray script: the widget, its rules, and a command line Windows accepts', (
   assert.doesNotMatch(cs, /\?\.|nameof\(|\$"|=> /);
   // Windows allows 32,767 characters; quotes and backslashes are escaped on the way
   assert.ok(TRAY_PS1.length + (TRAY_PS1.match(/["\\]/g) ?? []).length < 31_000);
+});
+
+test('tray: panel messages, bad ones ignored, state written only to a ready helper', async () => {
+  const h = harness();
+  const got: unknown[] = [];
+  const tray = createTray({ spawn: (c, a, o) => h.spawnKid(c, a, o), icon: 'x', onCommand: (c) => got.push(c), onPanel: (e) => got.push(e) });
+  tray.start();
+  assert.equal(tray.panel('s'), false);
+  assert.match(h.seen[0].options.env.DASHY_PANEL, /trayPanel\.cs$/);
+  h.kids[0].stdout.write('ready\npanel-open\npanel full\npanel cancel a1_-Z\npanel quit\npanel cancel\npanel full extra\npanel copy a b\npanel copy ../x\npanel receive ' + 'a'.repeat(65) + '\npanel-closed\n');
+  await tick();
+  assert.deepEqual(got, [{ kind: 'ready' }, { kind: 'open' }, { kind: 'action', action: 'full', id: undefined }, { kind: 'action', action: 'cancel', id: 'a1_-Z' }, { kind: 'closed' }]);
+  assert.equal(tray.panel('look\x1fmint\n'), true);
+  await tick();
+  assert.equal(h.kids[0].sent, 'icon x\npanel look\x1fmint \n');
+  got.length = 0;
+  h.kids[0].emit('close');
+  assert.deepEqual(got, [{ kind: 'closed' }]);
+});
+
+test('tray script: the panel is its own file, and the tray works without it', () => {
+  const panel = readFileSync(new URL('../src/trayPanel.cs', import.meta.url), 'utf8');
+  assert.doesNotMatch(panel, /[$`]|\?\.|nameof\(/);
+  assert.match(panel, /^[\x00-\x7f]*$/, 'ASCII, so PowerShell reads it the same everywhere');
+  for (const s of ['namespace Dashy', 'class Panel : Flyout', 'Keys.Escape', 'OnDeactivate', 'AccessibleName', 'NoPrefix', 'Shell_TrayWnd', '"panel-open"', '"panel-closed"', 'DwmSetWindowAttribute', '"Full window"', '"Send files"', '"Send a link"', '"Ring my phone"', '"Add a phone"', '"Cancel"', '"Receive"', '"Decline"', '"Copies"']) assert.ok(panel.includes(s), s);
+  assert.match(TRAY_PS1, /DASHY_PANEL/);
+  assert.match(TRAY_PS1, /catch \{\s*Add-Type -TypeDefinition \$source/);
+  assert.ok(TRAY_PS1.includes('MouseDoubleClick'));
 });

@@ -1,19 +1,23 @@
-// Keeps the icon beside the clock (trayScript.ts) running. If it can't, one line is logged and everything else
+// Keeps the icon beside the clock (trayScript.ts, with the panel in trayPanel.cs) running. If it can't, one line is logged and everything else
 // carries on: starting Dashy again still opens the window, and Settings has Quit.
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { TRAY_PS1 } from './trayScript.ts';
 import type { SpawnFn } from './windowsScreen.ts';
 
+export type PanelEvent = { kind: 'ready' | 'open' | 'closed' } | { kind: 'action'; action: string; id?: string };
 export type TrayCommand = 'open' | 'pair' | 'quit';
 export type WidgetEvent = { kind: 'open' | 'closed' } | { kind: 'moved'; x: number; y: number };
 export type WidgetState = { on: boolean; x?: number; y?: number; connected: boolean }; // x, y: screen pixels
-export type Tray = { start(): void; balloon(text: string, tag?: string): boolean; widget?(o: WidgetState): void; stop(): Promise<void> };
+export type Tray = { start(): void; balloon(text: string, tag?: string): boolean; widget?(o: WidgetState): void; panel?(line: string): boolean; stop(): Promise<void> };
 
 const RESTARTS = 3, AGAIN = 2000, STUCK = 1000, MAX_LINE = 200;
 const TAG = /^[a-z0-9]{1,32}$/;
+const PANEL_ACTION = /^panel (?:(full|files|link|ring|add)|(cancel|receive|decline|copy) ([A-Za-z0-9_-]{1,64}))$/;
+const PANEL_CS = fileURLToPath(new URL('./trayPanel.cs', import.meta.url)); // read by the helper itself
 
 export function createTray(o: {
-  icon: string; onCommand: (c: TrayCommand) => void; onBalloon?: (tag: string) => void; onWidget?: (e: WidgetEvent) => void; spawn?: SpawnFn; log?: (m: string) => void;
+  icon: string; onCommand: (c: TrayCommand) => void; onBalloon?: (tag: string) => void; onWidget?: (e: WidgetEvent) => void; onPanel?: (e: PanelEvent) => void; spawn?: SpawnFn; log?: (m: string) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
 }): Required<Tray> {
   const { spawn = nodeSpawn as SpawnFn, onCommand } = o;
@@ -30,7 +34,11 @@ export function createTray(o: {
   };
 
   const take = (line: string) => {
-    if (line === 'ready') ready = true;
+    const press = PANEL_ACTION.exec(line);
+    if (line === 'ready') { ready = true; o.onPanel?.({ kind: 'ready' }); }
+    else if (line === 'panel-open') o.onPanel?.({ kind: 'open' });
+    else if (line === 'panel-closed') o.onPanel?.({ kind: 'closed' });
+    else if (press) o.onPanel?.({ kind: 'action', action: press[1] ?? press[2], id: press[3] });
     else if (line === 'open' || line === 'pair' || line === 'quit') onCommand(line);
     else if (line === 'widget-open') o.onWidget?.({ kind: 'open' });
     else if (line === 'widget-closed') {
@@ -58,13 +66,14 @@ export function createTray(o: {
       if (!running || child !== mine) return;
       child = undefined;
       ready = false;
+      o.onPanel?.({ kind: 'closed' });
       if (restarts >= RESTARTS) return log('The icon beside the clock could not be shown. Start Dashy again to see its window.');
       if (restarts++ === 0) log('The icon beside the clock stopped; Dashy will try again.');
       setTimer(launch, AGAIN);
     };
     try {
       mine = child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', TRAY_PS1],
-        { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+        { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, DASHY_PANEL: PANEL_CS } });
     } catch {
       child = undefined;
       return gone();
@@ -93,6 +102,11 @@ export function createTray(o: {
     balloon(text, tag) {
       if (!ready || !child?.stdin) return false;
       child.stdin.write(`balloon ${tag && TAG.test(tag) ? tag : '-'} ${text.replace(/[\r\n]+/g, ' ')}\n`);
+      return true;
+    },
+    panel(line) {
+      if (!ready || !child?.stdin) return false;
+      child.stdin.write(`panel ${line.replace(/[\r\n]+/g, ' ')}\n`);
       return true;
     },
     widget(next) {

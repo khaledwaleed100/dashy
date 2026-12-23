@@ -53,6 +53,7 @@ import { fileAlertStore } from './alertStore.ts';
 import { fakeHistory, fakeLhm, fakeStats } from './fakeStats.ts';
 import type { ServerMsg } from './protocol.ts';
 import { createTray, type Tray } from './tray.ts';
+import { createPanel } from './panel.ts';
 import { createWindows, openWindow } from './ui/window.ts';
 
 // One stray error must never take the whole agent down: log it in this window and keep serving.
@@ -274,10 +275,17 @@ recorder.start();
 hidden.start(); // only as the agent that owns the port
 // The icon beside the clock. Only now that this agent owns the port.
 const exe = join(resolve(agentDir, '..'), 'Dashy.exe');
+const panel = createPanel({ api: uiApi, send: (line) => tray?.panel?.(line) ?? false, show: showWindow, say: (text) => { tray?.balloon(text); }, secret: () => config.token });
 tray = real ? createTray({
   icon: existsSync(exe) ? exe : process.execPath,
   onCommand: (c) => (c === 'quit' ? quit() : showWindow(c === 'pair' ? 'phones' : undefined)),
   onBalloon: (tag) => void notices.click(tag).catch(() => {}),
+  onPanel: (e) => {
+    if (e.kind === 'action') panel.action(e.action, e.id);
+    else if (e.kind === 'open') panel.opened();
+    else if (e.kind === 'closed') panel.closed();
+    else panel.once();
+  },
   onWidget: (e) => {
     if (e.kind === 'open') showWindow();
     else saveWidget(e.kind === 'moved' ? { x: e.x, y: e.y } : { on: false });

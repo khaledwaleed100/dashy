@@ -1,5 +1,6 @@
 /**
- * Turns a stream of small float finger deltas into integer mouse moves, at most one batch per ~16 ms.
+ * Turns a stream of small float finger deltas into integer mouse moves: the first movement is sent at once,
+ * then at most one batch per animation frame.
  * Pure TypeScript: the scheduler is injectable so it can be tested without real timers.
  */
 export interface Batcher {
@@ -11,8 +12,7 @@ export interface Batcher {
 export interface BatcherOptions {
   send: (dx: number, dy: number) => void;
   speed: () => number;
-  intervalMs?: number;
-  schedule?: (fn: () => void, ms: number) => unknown;
+  schedule?: (fn: () => void) => unknown;
   cancel?: (h: unknown) => void;
 }
 
@@ -28,26 +28,34 @@ export function accel(pxPerMs: number): number {
 }
 
 export function createBatcher(o: BatcherOptions): Batcher {
-  const interval = o.intervalMs ?? 16;
-  const schedule = o.schedule ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
-  const cancel = o.cancel ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  const schedule = o.schedule ?? ((fn: () => void) => requestAnimationFrame(fn));
+  const cancel = o.cancel ?? ((h: unknown) => cancelAnimationFrame(h as number));
   let ax = 0;
   let ay = 0;
   let handle: unknown = null;
   let has = false;
   let lastT: number | null = null;
 
+  const send = (): boolean => {
+    const ix = Math.trunc(ax + Math.sign(ax) * EPS);
+    const iy = Math.trunc(ay + Math.sign(ay) * EPS);
+    if (ix === 0 && iy === 0) return false; // keep the remainder for the next batch
+    ax -= ix;
+    ay -= iy;
+    o.send(ix, iy);
+    return true;
+  };
+  // one send per frame: a frame that had something to send is followed by another, an empty one ends the pacing
+  const nextFrame = () => {
+    has = true;
+    handle = schedule(() => { has = false; handle = null; if (send()) nextFrame(); });
+  };
   const clearTimer = () => {
     if (has) { cancel(handle); handle = null; has = false; }
   };
   const flush = () => {
     clearTimer();
-    const ix = Math.trunc(ax + Math.sign(ax) * EPS);
-    const iy = Math.trunc(ay + Math.sign(ay) * EPS);
-    if (ix === 0 && iy === 0) return; // keep the remainder for the next batch
-    ax -= ix;
-    ay -= iy;
-    o.send(ix, iy);
+    send();
   };
   return {
     add(dx, dy, t = Date.now()) {
@@ -59,10 +67,7 @@ export function createBatcher(o: BatcherOptions): Batcher {
       lastT = t;
       ax += dx * sp * gain; // gain is applied before the remainder carry
       ay += dy * sp * gain;
-      if (!has) {
-        has = true;
-        handle = schedule(() => { has = false; handle = null; flush(); }, interval);
-      }
+      if (!has && send()) nextFrame();
     },
     flush,
     stop() {

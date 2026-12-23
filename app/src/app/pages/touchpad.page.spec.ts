@@ -126,10 +126,21 @@ describe('TouchpadPage', () => {
     fire(pad, 'pointerdown', { id: 1, x: 10, y: 10, t: 5000 });
     fire(pad, 'pointermove', { id: 1, x: 40, y: 10, t: 5030 });
     fire(pad, 'pointerup', { id: 1, x: 40, y: 10, t: 5060 });
-    expect(log).toEqual([]); // still batched, nothing sent yet
+    expect(log).toEqual(['move']); // the first movement went in the same event
     fire(pad, 'pointerdown', { id: 1, x: 40, y: 10, t: 5100 });
     fire(pad, 'pointerup', { id: 1, x: 40, y: 10, t: 5140 });
     expect(log).toEqual(['move', 'click-left']);
+  });
+
+  it('sends the first movement in the same event and the rest when the finger lifts', () => {
+    const { pad } = render();
+    fire(pad, 'pointerdown', { id: 1, x: 50, y: 50, t: 1000 });
+    fire(pad, 'pointermove', { id: 1, x: 70, y: 50, t: 1300 });
+    expect(fast('move').length).toBe(1);
+    fire(pad, 'pointermove', { id: 1, x: 90, y: 50, t: 1600 });
+    expect(fast('move').length).toBe(1); // waits for the next frame
+    fire(pad, 'pointerup', { id: 1, x: 90, y: 50, t: 1900 });
+    expect(sumMove()).toEqual([56, 0]);
   });
 
   it('captures the pointer on down and releases it on up', () => {

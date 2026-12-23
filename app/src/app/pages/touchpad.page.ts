@@ -217,6 +217,7 @@ export class TouchpadPage {
   private end(type: 'up' | 'cancel', e: PointerEvent): void {
     if (!this.tracked.has(e.pointerId)) return;
     this.feed(type, e);
+    this.batcher.flush(); // the rest of the movement goes now, not a frame after the finger lifted
     this.tracked.delete(e.pointerId);
     try { (e.currentTarget as Element).releasePointerCapture?.(e.pointerId); } catch { /* already released */ }
   }

@@ -31,13 +31,30 @@ describe('move batcher', () => {
     t.b.flush();
     expect(t.sum()).toEqual([-20, 10]);
   });
-  it('sends at most one batch per interval', () => {
+  it('sends the first movement at once, in the same call', () => {
     const t = setup();
-    for (let i = 0; i < 30; i++) t.b.add(1, 1, i * 16);
-    expect(t.sent.length).toBe(0);
+    t.b.add(3, 4, 0);
+    expect(t.sent).toEqual([[3, 4]]);
+  });
+  it('sends later movement at most once per animation frame', () => {
+    const t = setup();
+    for (let i = 0; i < 30; i++) t.b.add(1, 1, i * 200);
+    expect(t.sent).toEqual([[1, 1]]);
     expect(t.stats().scheduled).toBe(1);
     t.fire();
-    expect(t.sent).toEqual([[30, 30]]);
+    expect(t.sent).toEqual([[1, 1], [29, 29]]);
+    t.fire(); // a frame with nothing new ends the pacing, so the next movement goes at once again
+    expect(t.pending()).toBe(false);
+    t.b.add(2, 0, 10000);
+    expect(t.sent.length).toBe(3);
+  });
+  it('the same path in fewer, coalesced events covers the same distance', () => {
+    const fine = setup(), coarse = setup();
+    for (let i = 1; i <= 40; i++) fine.b.add(0.5, 0, i * 8);
+    for (let i = 1; i <= 10; i++) coarse.b.add(2, 0, i * 32);
+    fine.b.flush(); coarse.b.flush();
+    expect(fine.sum()).toEqual([20, 0]);
+    expect(coarse.sum()).toEqual([20, 0]);
   });
   it('a speed of 2 doubles the total', () => {
     const t = setup(2);
@@ -50,7 +67,7 @@ describe('move batcher', () => {
     const sent: number[] = [];
     const b = createBatcher({ send: (dx) => sent.push(dx), speed: () => s, schedule: () => 1, cancel: () => {} });
     b.add(2, 0, 0); s = 3; b.add(2, 0, 16); b.flush();
-    expect(sent).toEqual([8]);
+    expect(sent).toEqual([2, 6]);
   });
   it('acceleration: finger speed above 0.24 px/ms gains up to x2 (at 1.7 px/ms), so a fast flick travels farther than the same distance moved slowly', () => {
     const slow = setup(); const fast = setup();
@@ -86,21 +103,21 @@ describe('move batcher', () => {
       expect(sent).toEqual([3]);
     }
   });
-  it('flush() sends immediately and cancels the timer', () => {
+  it('flush() sends the rest immediately and cancels the frame', () => {
     const t = setup();
-    t.b.add(3, 4);
+    t.b.add(3, 4, 0); t.b.add(2, 1, 500);
     expect(t.pending()).toBe(true);
     t.b.flush();
-    expect(t.sent).toEqual([[3, 4]]);
+    expect(t.sent).toEqual([[3, 4], [2, 1]]);
     expect(t.pending()).toBe(false);
   });
-  it('stop() cancels the timer and sends nothing more, even after more adds were pending', () => {
+  it('stop() cancels the frame and sends nothing more', () => {
     const t = setup();
-    t.b.add(5, 5);
+    t.b.add(5, 5, 0); t.b.add(7, 7, 500);
     t.b.stop();
     t.fire();
     t.b.flush();
-    expect(t.sent).toEqual([]);
+    expect(t.sent).toEqual([[5, 5]]);
     expect(t.pending()).toBe(false);
   });
   it('never sends 0,0', () => {

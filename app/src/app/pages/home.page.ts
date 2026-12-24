@@ -5,6 +5,7 @@ import { HOME_GRID, SECTIONS } from '../sections';
 import { Session } from '../session';
 import { Sheet } from '../sheet';
 import { Icon } from '../icon';
+import { StayCard } from '../stay-card';
 import { iconQueue } from '../icon-queue';
 import { DISCORD, QUICK_MAX, QuickActions, discordButton } from '../quick-actions';
 import { dropIndex } from '../quick-reorder';
@@ -19,7 +20,7 @@ function setupDone(): boolean {
 
 @Component({
   selector: 'app-home-page',
-  imports: [RouterLink, Sheet, Icon],
+  imports: [RouterLink, Sheet, Icon, StayCard],
   template: `
     @if (playing(); as t) {
       <a class="now glass" routerLink="/media">
@@ -28,6 +29,8 @@ function setupDone(): boolean {
         <span class="song"><b dir="auto">{{ t.title || 'Unknown title' }}</b><small dir="auto">{{ t.artist || 'Playing on your laptop' }}</small></span>
       </a>
     }
+
+    <app-stay-card />
 
     <nav class="grid" aria-label="All sections">
       @for (id of ids; track id) {

@@ -58,7 +58,7 @@ describe('Alerts card', () => {
   it('reads the phone state on open and never starts anything by itself', async () => {
     plugin.set({ state: 'unreachable' });
     await render();
-    expect(checked('Alerts on this phone')).toBe('true');
+    expect(checked('Stay connected in the background')).toBe('true');
     expect(plugin.start).not.toHaveBeenCalled();
     expect(text()).not.toContain('secret-code');
     expect(el.innerHTML).not.toContain('secret-code');
@@ -66,20 +66,20 @@ describe('Alerts card', () => {
 
   it('turns alerts on and off', async () => {
     await render();
-    await tap('Alerts on this phone');
+    await tap('Stay connected in the background');
     expect(plugin.askNotifications).toHaveBeenCalled();
     expect(plugin.start).toHaveBeenCalled();
-    expect(checked('Alerts on this phone')).toBe('true');
-    await tap('Alerts on this phone');
+    expect(checked('Stay connected in the background')).toBe('true');
+    await tap('Stay connected in the background');
     expect(plugin.stop).toHaveBeenCalled();
-    expect(checked('Alerts on this phone')).toBe('false');
+    expect(checked('Stay connected in the background')).toBe('false');
   });
 
   it('stays off with a line and a way to the setting when refused', async () => {
     plugin.set({ notifications: false });
     await render();
-    await tap('Alerts on this phone');
-    expect(checked('Alerts on this phone')).toBe('false');
+    await tap('Stay connected in the background');
+    expect(checked('Stay connected in the background')).toBe('false');
     expect(text()).toContain('Alerts stay off');
     await tap('Open notification settings');
     expect(plugin.openNotificationSettings).toHaveBeenCalled();
@@ -88,11 +88,11 @@ describe('Alerts card', () => {
   it('reads the state again when the app returns to the front', async () => {
     plugin.set({ state: 'watching' });
     await render();
-    expect(checked('Alerts on this phone')).toBe('true');
+    expect(checked('Stay connected in the background')).toBe('true');
     plugin.set({ state: 'off' }); // the notification's Off button
     const before = calls('alerts.get').length;
     await resume();
-    expect(checked('Alerts on this phone')).toBe('false');
+    expect(checked('Stay connected in the background')).toBe('false');
     expect(calls('alerts.get').length).toBe(before + 1);
     expect(plugin.start).not.toHaveBeenCalled();
   });
@@ -134,7 +134,7 @@ describe('Alerts card', () => {
   it('shows stopped alerts with a way to start them again', async () => {
     plugin.set({ state: 'stopped' });
     await render();
-    expect(checked('Alerts on this phone')).toBe('true');
+    expect(checked('Stay connected in the background')).toBe('true');
     expect(text()).toContain('Alerts have stopped.');
     expect(text()).not.toContain("can't reach");
     await tap('Start again');
@@ -145,7 +145,7 @@ describe('Alerts card', () => {
   it('shows no warning while a start is settling', async () => {
     plugin.start.mockImplementationOnce(async () => { plugin.set({ state: 'stopped', batteryUnrestricted: false }); });
     await render();
-    await tap('Alerts on this phone');
+    await tap('Stay connected in the background');
     expect(text()).not.toContain('Alerts have stopped.');
     expect(text()).not.toContain('Battery saving');
     plugin.set({ state: 'unreachable' });
@@ -159,8 +159,8 @@ describe('Alerts card', () => {
     plugin.set({ state: 'watching' });
     await render();
     plugin.stop.mockRejectedValueOnce(new Error('x'));
-    await tap('Alerts on this phone');
-    expect(checked('Alerts on this phone')).toBe('true');
+    await tap('Stay connected in the background');
+    expect(checked('Stay connected in the background')).toBe('true');
     expect(text()).toContain('Free some space on your phone');
   });
 
@@ -189,7 +189,7 @@ describe('Alerts card', () => {
     conn.features.set([]);
     await render();
     expect(text()).toContain('Update Dashy on your laptop to use alerts.');
-    expect(button('Alerts on this phone')!.disabled).toBe(true);
+    expect(button('Stay connected in the background')!.disabled).toBe(true);
     expect(send).not.toHaveBeenCalled();
     expect(button('Too hot')).toBeUndefined();
   });
@@ -198,7 +198,7 @@ describe('Alerts card', () => {
     conn.features.set([]);
     plugin.set({ state: 'old-laptop' });
     await render();
-    expect(button('Alerts on this phone')!.disabled).toBe(false);
+    expect(button('Stay connected in the background')!.disabled).toBe(false);
   });
 
   it('shows the four kinds, and each switch follows the laptop', async () => {
@@ -298,7 +298,7 @@ describe('Alerts card', () => {
     plugin.set({ state: 'off' });
     await vi.advanceTimersByTimeAsync(10_000);
     f.detectChanges();
-    expect(checked('Alerts on this phone')).toBe('false');
+    expect(checked('Stay connected in the background')).toBe('false');
     plugin.status.mockClear();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(plugin.status).not.toHaveBeenCalled(); // off: nothing to watch for
@@ -371,7 +371,7 @@ describe('Alerts card', () => {
   it('offers the test alert only while alerts are on, and confirms it', async () => {
     await render();
     expect(button('Test alert')).toBeUndefined();
-    await tap('Alerts on this phone');
+    await tap('Stay connected in the background');
     await tap('Test alert');
     expect(calls('alerts.test').length).toBe(1);
     expect(text()).toContain('Sent. It should appear in a few seconds.');

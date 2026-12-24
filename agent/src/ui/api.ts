@@ -23,7 +23,9 @@ import { fileSource, MAX_FILES, type FileStore, type UiRoom, type UiTransfer, ty
 
 export type UiState = {
   closeWindow?: true; // another window has taken over, or Dashy is quitting
-  version: string; name: string; phones: number;
+  version: string; name: string;
+  phones: number; // with Dashy open
+  background: number; // connected while Dashy is not open: what counts when phones is 0
   phoneName?: string; // the one phone's own name; left out when unknown or not just one
   reading: Omit<Reading, 't'> | null;
   temps: { t: number; cpu: number | null }[]; // 24 h of processor temperature
@@ -56,7 +58,7 @@ export type UiApiDeps = {
   window?: { seen(id: string): boolean; bye(id: string): void };
   quit(): void;
   xfer: Pick<Xfer, 'list' | 'offerOut' | 'answer' | 'cancel' | 'clear' | 'busyIn'>;
-  link: Pick<PhoneLink, 'count' | 'sendLink' | 'sendText' | 'ring' | 'ringState'>;
+  link: Pick<PhoneLink, 'count' | 'background' | 'sendLink' | 'sendText' | 'ring' | 'ringState'>;
   outbox: Outbox;
   picker: { files(): Promise<string[]>; folder(start: string): Promise<string | null> };
   store: Pick<FileStore, 'room' | 'setDir'>;
@@ -70,7 +72,7 @@ export type UiApiDeps = {
 const STALE = 2 * 60_000; // an older reading says nothing about now
 const PLAYING_FRESH = 5000, PLAYING_EVERY = 900, STARTUP_EVERY = 30_000;
 const WATCHED = 3000, SHOWN_TEXT = 300;
-const NOBODY = 'Open Dashy on your phone, or turn on Alerts on this phone in its Settings.';
+const NOBODY = 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.';
 const OLD = 'Update Dashy on your phone first.';
 const BUSY = 'Wait until the files have arrived, then change the folder.';
 
@@ -111,7 +113,7 @@ export function createUiApi(d: UiApiDeps) {
     const nobody = files.phones + files.watchers === 0;
     if (!files.able) why.files = nobody ? NOBODY : OLD;
     if (!link.able) why.link = nobody ? NOBODY : OLD;
-    if (!ring.able) why.ring = nobody ? "Your phone isn't on this Wi-Fi right now." : ring.watchers ? OLD : "Turn on Alerts on this phone in the phone's Settings.";
+    if (!ring.able) why.ring = nobody ? "Your phone isn't on this Wi-Fi right now." : ring.watchers ? OLD : "On the phone, turn on Stay connected in the background in Settings.";
     return { files: !why.files, link: !why.link, ring: !why.ring, why };
   };
   const must = (what: 'files' | 'link' | 'ring') => { const c = can(); if (!c[what]) throw new Error(c.why[what]); };
@@ -229,13 +231,14 @@ export function createUiApi(d: UiApiDeps) {
       if (windowId) askedAt = now();
       readPlaying();
       readStartup();
-      const r = d.reading();
+      const r = d.reading(), phones = d.phones(), behind = d.link.background();
+      const phoneName = phones ? d.phoneName?.() : behind.name;
       const [files, browsers, space] = await Promise.all([d.files.list(), d.youtube.browsers().catch(() => []), room()]);
       let reading: UiState['reading'] = null;
       if (r && Math.abs(now() - r.t) <= STALE) { const { t: _, ...rest } = r; reading = rest; }
       return {
         ...(close ? { closeWindow: true as const } : {}),
-        version: d.version, name: d.name, phones: d.phones(), ...(d.phoneName?.() ? { phoneName: d.phoneName() } : {}), reading,
+        version: d.version, name: d.name, phones, background: behind.count, ...(phoneName ? { phoneName } : {}), reading,
         temps: d.history.get(24).points.map((p) => ({ t: p[0], cpu: p[2] })),
         playing: now() - playingAt < PLAYING_FRESH ? playing : null,
         files,

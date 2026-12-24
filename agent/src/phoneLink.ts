@@ -7,7 +7,7 @@ import type { ServerMsg } from './protocol.ts';
 export const SENT_MSG = { link: "That isn't a web link.", gone: "That isn't there any more.", text: 'That text is too large to send.' } as const;
 const KEEP_MS = 600_000, MAX_SENT = 20, MAX_TEXT = 100_000, RING_MS = 60_000, FOUND_MS = 10_000;
 
-export type Conn = { kind: 'app' | 'watch'; can: string[]; device?: string };
+export type Conn = { kind: 'app' | 'watch'; can: string[]; device?: string; name?: string };
 export type SentItem = { kind: 'text'; text: string } | { kind: 'link'; url: string };
 export type RingState = 'off' | 'ringing' | 'found';
 
@@ -48,6 +48,11 @@ export function createPhoneLink(o: { send(conn: unknown, m: ServerMsg): void; no
       let able = 0, phones = 0, watchers = 0;
       for (const c of conns.values()) { if (c.can.includes(ability)) able++; if (c.kind === 'app') phones++; else watchers++; }
       return { able, phones, watchers };
+    },
+    // phones there only through their background service, and the name when it is just one
+    background(): { count: number; name: string } {
+      const w = [...conns.values()].filter((c) => c.kind === 'watch');
+      return { count: w.length, name: w.length === 1 ? w[0].name ?? '' : '' };
     },
     sendLink(url: unknown): string {
       const href = parseWebLink(url);

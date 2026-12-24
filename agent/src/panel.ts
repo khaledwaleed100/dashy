@@ -25,8 +25,9 @@ const flag = (v: boolean) => (v ? '1' : '0');
 export function panelLine(s: UiState, secret = ''): string {
   const out: string[][] = [['look', s.look.theme, s.look.mode, flag(s.look.photo !== null)]];
   const live = s.transfers.filter((t) => t.state === 'running' || t.state === 'waiting' || t.state === 'asking');
-  const name = s.phones === 1 ? clean(s.phoneName ?? live.find((t) => t.phone)?.phone ?? '', 14) : '';
-  out.push(['head', s.phones === 0 ? 'No phone connected' : s.phones > 1 ? `${s.phones} phones are connected` : `${name || 'Your phone'} is connected`, flag(s.phones > 0)]);
+  const phones = s.phones || s.background;
+  const name = phones === 1 ? clean(s.phoneName ?? live.find((t) => t.phone)?.phone ?? '', 14) : '';
+  out.push(['head', phones === 0 ? 'No phone connected' : phones > 1 ? `${phones} phones are connected` : `${name || 'Your phone'} is connected`, flag(phones > 0)]);
 
   const offer = live.find((t) => t.state === 'asking' && t.dir === 'in');
   const moving = live.filter((t) => t.state !== 'asking');

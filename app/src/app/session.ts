@@ -4,12 +4,16 @@ import { FILES_PLUGIN, type FilesPlugin } from './native/files';
 import { PAIR_MESSAGES } from './pair-probe';
 import { parsePairing } from './pairing';
 import type { Pairing } from './protocol';
-import { Watch } from './watch';
+import { Watch, onResume } from './watch';
 
 const KEY = 'pairing';
 const NAME_KEY = 'laptop-name';
 
-export const CONNECTION = new InjectionToken<Connection>('connection', { providedIn: 'root', factory: () => new Connection() });
+export const CONNECTION = new InjectionToken<Connection>('connection', { providedIn: 'root', factory: () => {
+  const conn = new Connection();
+  onResume(() => conn.wake());
+  return conn;
+} });
 
 export type Notice = { text: string; bad: boolean };
 

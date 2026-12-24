@@ -66,7 +66,7 @@ test('window page: says which window it is, closes when told, says goodbye, open
 
 // A page wired to a pretend laptop: what it posts and uploads is written down in order.
 const base = () => ({
-  version: '0.12.0', name: 'L', phones: 1, reading: null, temps: [], playing: null, files: [],
+  version: '0.12.0', name: 'L', phones: 1, background: 0, reading: null, temps: [], playing: null, files: [],
   settings: { startup: null, alerts: { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: true, limit: 90 }, power: { on: true }, hidden: { on: true } }, browser: '', browsers: [] },
   transfers: [] as any[], room: { drive: 'C:', folder: 'Downloads\\Dashy', free: 90194313216 },
   can: { files: true, link: true, ring: true, why: {} as any }, ring: 'off',
@@ -270,6 +270,10 @@ test('home: the phone picture says what is there', async () => {
   assert.ok(p.$('phone-drop').hidden);
   p.fire(p.$('phone'), 'click');
   assert.equal(p.shown(), 'phones');
+  const away = await start({ phones: 0, background: 1, phoneName: 'Reno8' } as object);
+  assert.equal(away.shown(), 'overview', 'no pairing code for a phone that is only in the background');
+  assert.deepEqual([away.$('phone-name').textContent, away.$('phone-state').textContent], ['Reno8', 'Connected in the background']);
+  assert.ok(!away.$('phone-drop').hidden);
   const q = await start({ transfers: [running()] });
   assert.equal(q.$('phone-name').textContent, 'Pixel');
   assert.equal(q.$('phone-state').textContent, 'Connected');

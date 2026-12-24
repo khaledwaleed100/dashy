@@ -4,7 +4,7 @@ import { createPanel, panelLine } from '../src/panel.ts';
 import type { UiState } from '../src/ui/api.ts';
 
 const state = (over: Partial<UiState> = {}): UiState => ({
-  version: '1', name: 'LAPTOP', phones: 1, reading: { cpu: 12, cpuTemp: 61.6, gpu: 30, gpuTemp: null, ram: 40, battery: { percent: 78, plugged: true } },
+  version: '1', name: 'LAPTOP', phones: 1, background: 0, reading: { cpu: 12, cpuTemp: 61.6, gpu: 30, gpuTemp: null, ram: 40, battery: { percent: 78, plugged: true } },
   temps: [], playing: null, files: [], settings: { startup: null, alerts: {} as never, browser: null, browsers: [] }, transfers: [], room: null,
   can: { files: true, link: true, ring: true, why: {} }, ring: 'off', clips: { on: false, items: [] },
   look: { theme: 'sand', mode: 'system', photo: null }, widget: false, folderChanged: false, ...over,
@@ -27,6 +27,7 @@ test('panel line: connection, stats, buttons and look', () => {
   assert.deepEqual(get(none, 'can'), ['0', '0', '0', 'off']);
   assert.deepEqual(get(panelLine(state({ transfers: [], phoneName: 'Galaxy' })), 'head'), ['Galaxy is connected', '1']);
   assert.deepEqual(get(panelLine(state({ phones: 2 })), 'head'), ['2 phones are connected', '1']);
+  assert.deepEqual(get(panelLine(state({ phones: 0, background: 1, phoneName: 'Reno8' })), 'head'), ['Reno8 is connected', '1'], 'Dashy is in the background');
 });
 
 test('panel line: the running transfer, or the offer that waits', () => {

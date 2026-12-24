@@ -151,7 +151,7 @@ test('state shape', async () => {
   await s.state();
   await wait(50);
   const st = await s.state();
-  assert.deepEqual(Object.keys(st).sort(), ['can', 'clips', 'files', 'folderChanged', 'look', 'name', 'phones', 'playing', 'reading', 'ring', 'room', 'settings', 'temps', 'transfers', 'version', 'widget']);
+  assert.deepEqual(Object.keys(st).sort(), ['background', 'can', 'clips', 'files', 'folderChanged', 'look', 'name', 'phones', 'playing', 'reading', 'ring', 'room', 'settings', 'temps', 'transfers', 'version', 'widget']);
   assert.deepEqual(st.reading, { cpu: 5, cpuTemp: 50, gpu: null, gpuTemp: null, ram: 40, battery: { percent: 80, plugged: true } });
   assert.deepEqual(st.temps, [{ t: 1000, cpu: 55 }]);
   assert.deepEqual(st.playing, { title: 'Song', artist: 'Band', status: 'playing' });
@@ -316,7 +316,7 @@ test('every new route refuses no key, a wrong Host and a foreign Origin, PUT inc
 
 test('drop: upload, check the length, offer; a phone reads it; bad paths are 404', async () => {
   const s = await started();
-  assert.equal((await s.post('/api/send/drop', { files: [{ name: 'a', size: 3 }] })).error, 'Open Dashy on your phone, or turn on Alerts on this phone in its Settings.');
+  assert.equal((await s.post('/api/send/drop', { files: [{ name: 'a', size: 3 }] })).error, 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.');
   s.phone('app', []);
   assert.equal((await s.post('/api/send/drop', { files: [{ name: 'a', size: 3 }] })).error, 'Update Dashy on your phone first.');
   s.phone('app', ['xfer']);
@@ -371,14 +371,15 @@ test('can, ring and links', async () => {
   const s = await started();
   let st = await s.state();
   assert.deepEqual(st.can, { files: false, link: false, ring: false, why: {
-    files: 'Open Dashy on your phone, or turn on Alerts on this phone in its Settings.',
-    link: 'Open Dashy on your phone, or turn on Alerts on this phone in its Settings.', ring: "Your phone isn't on this Wi-Fi right now." } });
+    files: 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.',
+    link: 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.', ring: "Your phone isn't on this Wi-Fi right now." } });
   assert.equal((await s.post('/api/ring', { on: true })).ok, false);
   assert.equal((await s.post('/api/link', { url: 'https://example.com' })).ok, false);
   s.phone('app', ['sent', 'xfer']);
-  assert.equal((await s.state()).can.why.ring, "Turn on Alerts on this phone in the phone's Settings.");
+  assert.equal((await s.state()).can.why.ring, "On the phone, turn on Stay connected in the background in Settings.");
   s.phone('watch', ['ring']);
   st = await s.state();
+  assert.equal(st.background, 1, 'a phone whose app is asleep still counts as there');
   assert.deepEqual(st.can, { files: true, link: true, ring: true, why: {} });
   assert.equal((await s.post('/api/link', { url: 'file:///etc/passwd' })).error, "That isn't a web link.");
   assert.equal((await s.post('/api/link', { url: 'https://example.com' })).ok, true);

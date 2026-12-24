@@ -35,6 +35,7 @@ export class Connection {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private watchdog: ReturnType<typeof setInterval> | null = null;
   private lastMsg = 0;
+  private openedAt = 0;
 
   constructor(
     private socketFactory: (url: string) => WebSocket = (u) => new WebSocket(u),
@@ -111,6 +112,15 @@ export class Connection {
     this.open();
   }
 
+  /** Dashy is in front again. Android froze it meanwhile and the laptop let go after 5 s of silence, so don't wait for the next look. */
+  wake(): void {
+    if (this.state() === 'online') {
+      if (Date.now() - this.lastMsg < 5000 || Date.now() < this.latestDeadline() || !this.ws) return;
+      this.lost(this.ws);
+    } else if (this.ws && Date.now() - this.openedAt < 1500) return; // an attempt has only just begun
+    this.retryNow();
+  }
+
   disconnect(): void {
     this.pairing = null;
     this.laptopName.set(null);
@@ -134,6 +144,7 @@ export class Connection {
     if (!p) return;
     const ws = this.socketFactory(p.url);
     this.ws = ws;
+    this.openedAt = Date.now();
     ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token, name: phoneModel(navigator.userAgent), can: ['xfer', 'link', 'sent'] }));
     ws.onmessage = (e) => {
       let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines']; name?: string; version?: string; features?: unknown; account?: YtAccount; timedOut?: boolean } & Partial<Stats>;

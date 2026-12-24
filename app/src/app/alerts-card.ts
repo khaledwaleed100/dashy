@@ -27,9 +27,9 @@ const ROWS: Row[] = [
         <p class="hint">Alerts work in the Android app.</p>
       } @else {
         <button class="switch" role="switch" [attr.aria-checked]="watch.on()" [disabled]="!watch.status() || watch.busy() || (old() && !watch.on())" (click)="toggle()">
-          <span>Alerts on this phone</span><i class="knob" aria-hidden="true"></i>
+          <span>Stay connected in the background</span><i class="knob" aria-hidden="true"></i>
         </button>
-        <p class="hint">Also needed for files, links and Ring my phone while Dashy is closed.</p>
+        <p class="hint">For alerts, files, links and Ring my phone when Dashy is not open.</p>
         <div class="warns" role="status">
           @if (watch.problem()) { <p class="warn">{{ watch.problem() }}</p> }
           @if (watch.on() && (watch.settling() || watch.status()?.state === 'connecting')) { <p class="hint">Connecting to your laptop…</p> }

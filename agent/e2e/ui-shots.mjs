@@ -30,7 +30,7 @@ const full = () => ({
   room: { drive: 'C:', folder: 'Downloads\\Dashy', free: 90194313216 }, can: { files: true, link: true, ring: true, why: {} }, ring: 'off', look: { ...looks }, widget: true, folderChanged: false,
   transfers: [transfer({}), transfer({ id: 't2', state: 'failed', error: "Your phone doesn't have enough free space for that." }), transfer({ id: 't3', dir: 'in', state: 'done', done: 1_900_000_000 })],
   clips: { on: true, items: [{ id: 'c1', at: Date.now() - 60000, kind: 'text', text: 'https://example.com/a/very/long/address?with=things', link: true }, { id: 'c2', at: Date.now() - 120000, kind: 'image', preview: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22180%22 height=%2290%22%3E%3Crect width=%22180%22 height=%2290%22 fill=%22%23789%22/%3E%3C/svg%3E' }] },
-  version: '0.12.0', name: 'LAPTOP-7', phones: 1,
+  version: '0.12.0', name: 'LAPTOP-7', phones: 1, background: 1,
   reading: { cpu: 18, cpuTemp: 62, gpu: 7, gpuTemp: 54, ram: 41, battery: { percent: 78, plugged: false } },
   temps, playing: { title: 'Weightless', artist: 'Marconi Union', status: 'playing' },
   files: [
@@ -41,7 +41,7 @@ const full = () => ({
   settings: { startup: { on: true, other: false }, alerts: { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: false, limit: 100 }, power: { on: true }, hidden: { on: true } },
     browser: 'chrome', browsers: [{ id: 'chrome', name: 'Google Chrome' }, { id: 'edge', name: 'Microsoft Edge' }] },
 });
-const empty = () => ({ ...full(), transfers: [], clips: { on: false, items: [] }, can: { files: false, link: false, ring: false, why: { files: 'Open Dashy on your phone, or turn on Alerts on this phone in its Settings.', link: 'Open Dashy on your phone, or turn on Alerts on this phone in its Settings.', ring: 'Turn on Alerts on this phone in the phone\'s Settings.' } }, phones: 0, reading: null, temps: [], playing: null, files: [] });
+const empty = () => ({ ...full(), background: 0, transfers: [], clips: { on: false, items: [] }, can: { files: false, link: false, ring: false, why: { files: 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.', link: 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.', ring: 'On the phone, turn on Stay connected in the background in Settings.' } }, phones: 0, reading: null, temps: [], playing: null, files: [] });
 
 let state = full(), down = false, photo = null;
 const posts = [];
@@ -150,6 +150,7 @@ const states = {
     transfers: [transfer({ phone: 'محمد Galaxy S24 Ultra of a very long name', files: [{ name: long, size: 9 }] })] }),
   'offer': () => ({ ...full(), transfers: [offer()] }),
   'idle': () => ({ ...full(), transfers: [], reading: { cpu: 18, cpuTemp: null, gpu: null, gpuTemp: null, battery: null } }),
+  background: () => ({ ...full(), transfers: [], phones: 0, background: 1, phoneName: 'OPPO Reno8' }),
   'two-phones': () => ({ ...full(), transfers: [], phones: 2 }),
   'no-phone': () => empty(),
   'ringing': () => ({ ...full(), ring: 'ringing', can: { files: false, link: false, ring: true, why: { files: 'Update Dashy on your phone first.', link: 'Update Dashy on your phone first.' } } }),

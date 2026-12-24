@@ -201,7 +201,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         // what a phone that joins has not heard yet
         const join = (kind: 'app' | 'watch') => {
           if (ws.readyState !== WebSocket.OPEN) return;
-          o.phoneLink?.join(ws, { kind, can, device: msg.device });
+          o.phoneLink?.join(ws, { kind, can, device: msg.device, name: msg.name });
           if (can.includes('xfer')) o.xfer?.pending().forEach((m) => send(ws, m));
         };
         if (msg.role === 'watch') { watching = true; watchers.join(ws, ready, msg.since, msg.device); return join('watch'); }

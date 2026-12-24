@@ -363,6 +363,21 @@ describe('Connection', () => {
         c.disconnect();
       });
     });
+    it('wake: reconnects at once after a long silence, leaves a live link and a fresh attempt alone', () => {
+      vi.useFakeTimers();
+      const c = mk(); c.connect(P);
+      FakeSocket.all[0].open(); FakeSocket.all[0].recv({ type: 'ready' });
+      vi.setSystemTime(Date.now() + 2000); c.wake();
+      expect(FakeSocket.all.length).toBe(1);
+      vi.setSystemTime(Date.now() + 60_000); c.wake(); // frozen: no timer ran
+      expect(FakeSocket.all.length).toBe(2);
+      expect(c.state()).toBe('connecting');
+      c.wake(); // resume and visibility both tell
+      expect(FakeSocket.all.length).toBe(2);
+      vi.runOnlyPendingTimers();
+      expect(FakeSocket.all.length).toBe(2);
+      c.disconnect();
+    });
     it('retryNow reconnects immediately instead of waiting out the backoff', () => {
       vi.useFakeTimers();
       FakeSocket.all = [];

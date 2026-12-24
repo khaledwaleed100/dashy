@@ -324,10 +324,13 @@ function settings(s) {
   select.disabled = !s.browsers.length;
 }
 
+// phones with Dashy open, or else those connected in the background
+const present = (s) => s.phones || s.background || 0;
+
 function render(next) {
-  const had = state?.phones;
+  const had = state && present(state);
   state = next;
-  const { phones, reading: r, playing: p } = next;
+  const { reading: r, playing: p } = next, phones = present(next);
   if (page === null) {
     autoPair = phones === 0 && wanted !== 'files' && wanted !== 'link';
     const first = wanted || (autoPair ? 'phones' : 'overview');
@@ -402,7 +405,7 @@ $('new-code').addEventListener('click', async () => {
   hideCode();
   if (await showCode('new-code')) {
     autoPair = true;
-    if (state) state.phones = 0;
+    if (state) state.phones = state.background = 0;
     toast('New code made');
     poll();
   }
@@ -535,7 +538,7 @@ function offerCard(t) {
 let flowId = null, over = null, overTimer = 0, preparing = null, named = '';
 const GOING = ['running', 'waiting', 'asking'];
 function middle() {
-  const list = state?.transfers || [], phones = state?.phones || 0;
+  const list = state?.transfers || [], phones = state ? present(state) : 0;
   const going = list.filter((t) => GOING.includes(t.state) && !(t.dir === 'in' && t.state === 'asking'));
   const t = going.find((x) => x.state === 'running') || going[0];
   const ran = !t && flowId && list.find((x) => x.id === flowId && final(x.state));
@@ -575,10 +578,10 @@ function middle() {
 
 function device(s) {
   named = s.phoneName || (s.transfers || []).find((t) => t.phone)?.phone || named;
-  const n = s.phones;
+  const n = present(s);
   $('device').classList.toggle('none', n === 0);
   put($('phone-name'), n === 0 ? 'Add a phone' : n === 1 ? named || 'Your phone' : n + ' phones');
-  put($('phone-state'), n === 0 ? 'No phone connected. Scan a code to connect one.' : 'Connected');
+  put($('phone-state'), n === 0 ? 'No phone connected. Scan a code to connect one.' : s.phones ? 'Connected' : 'Connected in the background');
   $('phone-drop').hidden = n === 0;
 }
 

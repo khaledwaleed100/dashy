@@ -11,7 +11,7 @@ type Screen = { id: number; name: string; primary: boolean };
 type Shot = { jpeg: string; w: number; h: number; at: number; screenId: number | undefined };
 
 const TIMEOUT_MS = 14_000; // longer than the laptop's own 10 s limit for screen.list and screen.peek
-const LIVE_MS = 2000; // from the end of one picture to the request for the next
+const LIVE_MS = 500, OLD_LIVE_MS = 2000; // from the end of one picture to the request for the next; an older laptop program starts a PowerShell for each
 const JPEG = /^data:image\/jpeg;base64,/;
 const FAILED = "Couldn't capture the screen. The laptop may be locked.";
 
@@ -47,7 +47,7 @@ const FAILED = "Couldn't capture the screen. The laptop may be locked.";
       @if (shot()) { <button class="btn ghost" type="button" [disabled]="saving()" (click)="save()">{{ saving() ? 'Saving…' : 'Save' }}</button> }
     </div>
     <button class="switch" type="button" role="switch" [attr.aria-checked]="live()" (click)="live.set(!live())">
-      <span>Live, a new picture every 2 seconds</span><span class="knob" aria-hidden="true"></span>
+      <span>Live, keeps the picture up to date</span><span class="knob" aria-hidden="true"></span>
     </button>`,
   styles: `
     :host { display: block; }
@@ -139,7 +139,8 @@ export class ScreenPage {
       if (!this.live() || !this.online() || !this.visible()) return;
       this.session.pairingId();
       if (this.busy()) return; // runs again when it finishes
-      const wait = Math.max(0, Math.min(LIVE_MS, this.lastDone + LIVE_MS - Date.now()));
+      const gap = this.conn.features()?.includes('follow') ? LIVE_MS : OLD_LIVE_MS;
+      const wait = Math.max(0, Math.min(gap, this.lastDone + gap - Date.now()));
       const timer = setTimeout(() => {
         const hides = this.hides;
         // switching Live off keeps the picture on its way; leaving, hiding or losing the laptop drops it

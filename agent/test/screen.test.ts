@@ -186,3 +186,13 @@ test('failure warnings are limited to one line per what/stage/type per 60 s, wit
   for (let i = 0; i < 1800; i++) { t += 2000; await peek(); }
   assert.ok(logs.length < 100, `an hour of failures logs about 60 lines (${logs.length})`);
 });
+
+test('follow: the shape is kept within reason, only true counts, and the pointer is passed on', async () => {
+  const { source, calls } = spySource({ peek: async () => ({ jpeg: SHOT, w: 10, h: 10, pointer: { x: 3, y: 4 } }) });
+  const hub = createScreen({ source });
+  assert.deepEqual((await hub.peek({ follow: true, near: 0.8 })).pointer, { x: 3, y: 4 });
+  await hub.peek({ follow: true, near: 99 });
+  await hub.peek({ follow: true, near: 'x' });
+  await hub.peek({ follow: 'yes', near: 1 });
+  assert.deepEqual(calls.peek.map((c) => [c.follow, c.near]), [[true, 0.8], [true, 3], [true, undefined], [undefined, undefined]]);
+});

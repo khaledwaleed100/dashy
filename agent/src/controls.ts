@@ -167,7 +167,7 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'input.click': return inHub().click({ b: args?.b, double: args?.double });
       case 'input.release': return inHub().release();
       case 'screen.list': return screenHub().list();
-      case 'screen.peek': { const h = screenHub(); return h.peek({ screenId: args?.screenId, maxSide: args?.maxSide, quality: args?.quality }); }
+      case 'screen.peek': return screenHub().peek({ screenId: args?.screenId, maxSide: args?.maxSide, quality: args?.quality, follow: args?.follow, near: args?.near });
       // an old phone app: it sends files the old way
       case 'file.begin': case 'file.chunk': case 'file.status': case 'file.end': throw new Error(FILE_MSG.update);
       case 'file.cancel': return { saved: false };

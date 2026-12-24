@@ -12,7 +12,7 @@ import { CMDS, type Alert } from '../src/protocol.ts';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (ok: () => boolean, ms = 3000) => { const t = Date.now(); while (!ok()) { if (Date.now() - t > ms) throw new Error('timed out'); await wait(5); } };
-const FEATURES = ['watch', 'history', 'alerts', 'xfer', 'link', 'sent', 'ring', 'discord', 'hidden'];
+const FEATURES = ['watch', 'history', 'alerts', 'xfer', 'link', 'sent', 'ring', 'discord', 'hidden', 'follow'];
 const STATUS = { cpu: 7, temp: 55, battery: 80, plugged: true };
 const alert = (id: number): Alert => ({ id, at: 1, kind: 'test', title: 't', text: `n${id}` });
 

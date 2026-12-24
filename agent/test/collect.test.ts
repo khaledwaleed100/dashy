@@ -12,9 +12,6 @@ function setup(over: Partial<Record<keyof CollectorDeps['si'], () => Promise<unk
   const count = <T>(name: string, fn: () => Promise<T>) => () => { calls[name] = (calls[name] ?? 0) + 1; return fn(); };
   const si: Record<string, () => Promise<unknown>> = {
     currentLoad: async () => ({ currentLoad: 41.6 }),
-    mem: async () => ({ active: 4, total: 16 }),
-    networkStats: async () => [{ rx_sec: 10, tx_sec: 1 }, { rx_sec: 5, tx_sec: null }],
-    fsSize: async () => [{ mount: 'C:', used: 3, size: 9 }],
     battery: async () => [{ percent: 71.6, isCharging: false, acConnected: true }],
     processes: async () => ({ list: [
       { pid: 7, name: 'low.exe', cpu: 1, memRss: 1 },
@@ -30,6 +27,8 @@ function setup(over: Partial<Record<keyof CollectorDeps['si'], () => Promise<unk
   const setCores = (n: number) => { cores = Array.from({ length: n }, core); };
   const c = createCollector({
     si: si as unknown as CollectorDeps['si'],
+    disk: async () => ({ used: 3, total: 9 }),
+    net: async () => ({ rx: 15, tx: 1 }),
     readGpu: count('gpu', async () => GPU),
     readLhm: count('lhm', async () => ({ temp: 63, power: 20 })),
     now: () => t,
@@ -141,7 +140,7 @@ test('full: battery keeps its 10 s refresh; a failing disk or process list does 
   advance(2_000); await c.full();
   assert.equal(calls.battery, 2);
   const fail = async () => { throw new Error('nope'); };
-  const s = await setup({ fsSize: fail, processes: fail }).c.full();
+  const s = await setup({ processes: fail }, { disk: fail }).c.full();
   assert.equal(s.disk, null);
   assert.deepEqual(s.procs, []);
 });
@@ -184,7 +183,7 @@ test('full: a 3.5 s process list never holds up the 1 Hz tick once there is one'
 test('full and light together share one battery and sensor read', async () => {
   const { c, calls } = setup();
   const [f, l] = await Promise.all([c.full(), c.light({ gpu: false })]);
-  assert.deepEqual([calls.battery, calls.lhm, calls.currentLoad, calls.mem], [1, 1, 1, 1]);
+  assert.deepEqual([calls.battery, calls.lhm, calls.currentLoad], [1, 1, 1]);
   assert.equal(f.battery?.percent, l.battery?.percent);
   assert.equal(f.cpu.temp, l.cpuTemp);
 });

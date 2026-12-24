@@ -899,14 +899,14 @@ async function checkScreen(browser, base, pairing, fail) {
     if ((await page.evaluate(() => scrollY)) !== 0) fail(route, 'pan', 'dragging on the picture scrolled the page');
     await page.screenshot({ path: join(SHOTS, 'screen-zoomed.png') });
 
-    // Live: answers are held back longer than the 2 s pause, so an overlapping request would show up
+    // Live: answers are held back longer than the pause, so an overlapping request would show up
     wire.peekDelay = 3000; wire.maxPeeks = 0;
     const before = peeks().length;
     const live = page.getByRole('switch', { name: /^Live/ });
     await live.click();
     await sleep(11500);
     const during = peeks().length - before;
-    if (during < 2 || during > 3) fail(route, 'live', `${during} pictures were asked for in 11.5 s with 3 s answers and a 2 s pause (expected 2 or 3)`);
+    if (during < 2 || during > 4) fail(route, 'live', `${during} pictures were asked for in 11.5 s with 3 s answers (expected 2 to 4)`);
     if (wire.maxPeeks !== 1) fail(route, 'live', `${wire.maxPeeks} screen.peek requests were in flight at once`);
     const kept = await view();
     if (Math.abs(kept.scale - panned.scale) > 0.001 || Math.abs(kept.x - panned.x) > 0.5) fail(route, 'live', `a Live refresh of the same size changed the zoom from ${JSON.stringify(panned)} to ${JSON.stringify(kept)}`);

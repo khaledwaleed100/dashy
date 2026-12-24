@@ -9,7 +9,7 @@ import { SCREEN_PS1 } from '../src/screenScript.ts';
 const fixture = fileURLToPath(new URL('./fixtures/capture-fixture.mjs', import.meta.url));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function harness(mode: string, o: { timeoutMs?: number; maxBytes?: number } = {}) {
+function harness(mode: string, o: { timeoutMs?: number; maxBytes?: number; idleMs?: number } = {}) {
   const seen: { command: string; args: string[]; options: any }[] = [], kids: ChildProcess[] = [];
   const spawn: SpawnFn = (command, args, options) => {
     seen.push({ command, args, options });
@@ -37,8 +37,7 @@ test('list and peek work through the process; the request goes on stdin, never i
   assert.equal(shot.w, 800, 'maxSide reached the process through stdin');
   assert.equal(shot.h, 2, 'so did screenId');
   assert.match(shot.jpeg, /^data:image\/jpeg;base64,/);
-  assert.equal(h.seen.length, 2, 'two calls in a row spawn two processes');
-  assert.notEqual(h.kids[0].pid, h.kids[1].pid);
+  assert.equal(h.seen.length, 1, 'one process answers both');
   for (const s of h.seen) {
     assert.equal(s.command, 'powershell.exe');
     assert.deepEqual(s.args.slice(0, 6), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command']);
@@ -69,12 +68,26 @@ test('a hang is killed at the timeout: a plain failure, no zombie, and the next 
   assert.equal((await ok.list()).length, 2);
 });
 
-test('garbage output, no output, ok:false, a non-zero exit (even with ok:true) and a bad picture are all plain failures', async () => {
-  for (const mode of ['garbage', 'empty', 'okfalse', 'exit1', 'exit1ok', 'badjpeg']) {
+test('garbage and an exit, ok:false and a bad picture are plain failures, and the next call works', async () => {
+  for (const mode of ['garbage', 'exit7', 'okfalse', 'exit1', 'badjpeg']) {
     const h = harness(mode);
-    await assert.rejects(mode === 'exit1ok' ? h.source.list() : h.source.peek({ screenId: 0, maxSide: 800, quality: 50 }), plain, mode);
-    assert.ok(await untilDead(h.kids[0]), `${mode}: no process left behind`);
+    for (let i = 0; i < 2; i++) await assert.rejects(h.source.peek({ screenId: 0, maxSide: 800, quality: 50 }), plain, mode);
+    assert.equal(h.seen.length, ['garbage', 'exit7'].includes(mode) ? 2 : 1, `${mode}: started again only if it ended`);
   }
+});
+
+test('the process is closed after a quiet while, and the next call starts another', async () => {
+  const h = harness('ok', { idleMs: 60 });
+  await h.source.list();
+  assert.ok(await untilDead(h.kids[0]));
+  assert.equal((await h.source.list()).length, 2);
+  assert.equal(h.seen.length, 2);
+});
+
+test('following the pointer: the ask reaches the process and its place comes back', async () => {
+  const h = harness('ok');
+  assert.deepEqual((await h.source.peek({ screenId: undefined, maxSide: 800, quality: 50, follow: true, near: 0.8 })).pointer, { x: 80, y: 7 });
+  assert.equal((await h.source.peek({ screenId: undefined, maxSide: 800, quality: 50 })).pointer, undefined);
 });
 
 test('a process that cannot start (spawn throws, or emits an error) is a plain failure and the source stays usable', async () => {
@@ -99,10 +112,9 @@ test('a second call while one is running is refused cleanly; the first still fin
   const first = h.source.peek({ screenId: 0, maxSide: 700, quality: 50 });
   await assert.rejects(h.source.peek({ screenId: 0, maxSide: 800, quality: 50 }), plain);
   await assert.rejects(h.source.list(), plain);
-  assert.equal(h.seen.length, 1, 'no second process');
   assert.equal((await first).w, 700);
   assert.equal((await h.source.list()).length, 2);
-  assert.equal(h.seen.length, 2);
+  assert.equal(h.seen.length, 1, 'no second process');
 });
 
 test('a killed capture frees the source for the next call at once', async () => {
@@ -121,14 +133,13 @@ test('parseScreens keeps only well-formed screens', () => {
   assert.deepEqual(parseScreens({ screens: 5 }), []);
 });
 
-test('every failure names its stage: timeout, spawn, exit-<code>, the process\'s own stage/type, garbage, toolarge, busy', async () => {
+test('every failure names its stage: timeout, spawn, exit-<code>, the process\'s own stage/type, toolarge, busy', async () => {
   const peek = { screenId: 0, maxSide: 800, quality: 50 };
   assert.equal(await stageOf(harness('hang', { timeoutMs: 150 }).source.peek(peek)), 'timeout/-');
   assert.equal(await stageOf(harness('exit7').source.peek(peek)), 'exit-7/-');
   assert.equal(await stageOf(harness('exit1').source.peek(peek)), 'encode/ExternalException');
-  assert.equal(await stageOf(harness('okfalse').source.peek(peek)), 'failed/-');
-  assert.equal(await stageOf(harness('garbage').source.peek(peek)), 'garbage/-');
-  assert.equal(await stageOf(harness('empty').source.peek(peek)), 'garbage/-');
+  assert.equal(await stageOf(harness('okfalse').source.peek(peek)), 'unknown/-');
+  assert.equal(await stageOf(harness('garbage').source.peek(peek)), 'exit-0/-');
   assert.equal(await stageOf(harness('big', { maxBytes: 1024 * 1024 }).source.peek(peek)), 'toolarge/-');
   assert.equal(await stageOf(harness('badjpeg').source.peek(peek)), 'badresult/-');
   assert.equal(await stageOf(harness('noscreen').source.peek(peek)), 'noscreen/RuntimeException');
@@ -144,13 +155,13 @@ test('without a screenId the process is asked for the primary screen (the reques
   assert.equal(shot.h, 1, 'the fixture saw no screenId');
 });
 
-test('hub + real source: ONE process per peek (no pre-list), "Which screen?" for noscreen, and the phone never sees the stage', async () => {
+test('hub + real source: one process for all, no list before a picture, "Which screen?" for noscreen, and the phone never sees the stage', async () => {
   const logs: string[] = [];
   const h = harness('ok');
   const hub = createScreen({ source: h.source, log: (m) => logs.push(m) });
   await hub.peek({});
   await hub.peek({ screenId: 1 });
-  assert.equal(h.seen.length, 2, 'two peeks, two processes, never a list');
+  assert.equal(h.seen.length, 1);
   const miss = harness('noscreen');
   await assert.rejects(createScreen({ source: miss.source, log: (m) => logs.push(m) }).peek({ screenId: 5 }), (e: Error) => e.message === 'Which screen?');
   assert.equal(miss.seen.length, 1);

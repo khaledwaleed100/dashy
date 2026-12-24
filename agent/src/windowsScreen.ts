@@ -1,21 +1,18 @@
-// Windows side of Screen peek. Each call runs the capture script (screenScript.ts) in its OWN short-lived powershell.exe, never the
-// shared helper, so a locked screen, a compile error or a hang costs one failed peek and nothing else. The request travels as one
-// base64 line of JSON on stdin (never in the script text or the command line); the answer is one JSON line on stdout.
-// One capture at a time: a second call while one runs is refused (the hub in screen.ts queues and shares instead).
+// Windows side of the screen pictures. The capture script (screenScript.ts) runs in its OWN powershell.exe, never the
+// shared helper, so a locked screen, a compile error or a hang costs one failed picture and nothing else. It is started
+// by the first request, kept for the next ones (starting PowerShell takes about a second) and closed after 20 s without
+// any. A request is one base64 line of JSON on stdin (never in the script text or the command line); the answer is one
+// JSON line on stdout. One capture at a time: a second call while one runs is refused (the hub in screen.ts queues).
 // UNVERIFIED on real hardware: tested here with a fixture process standing in for powershell.exe.
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { CaptureError, type ScreenInfo, type ScreenSource } from './screen.ts';
+import { CaptureError, JPEG_PREFIX, posInt, word, type ScreenInfo, type ScreenSource } from './screen.ts';
 import { SCREEN_PS1 } from './screenScript.ts';
 
 export type SpawnFn = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
 
 export const CAPTURE_TIMEOUT_MS = 9000; // the agent's own limit for the phone is 10 s
 export const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
-const JPEG_PREFIX = 'data:image/jpeg;base64,';
-
-const word = (v: unknown, dflt: string) => (typeof v === 'string' && /^[A-Za-z0-9-]{1,60}$/.test(v) ? v : dflt);
-const lastLine = (text: string): string | undefined => text.replace(/^\uFEFF/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop();
-const posInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
+const IDLE_MS = 20_000;
 
 export function parseScreens(j: unknown): ScreenInfo[] {
   const raw = (j as { screens?: unknown } | null)?.screens;
@@ -30,51 +27,67 @@ export function parseScreens(j: unknown): ScreenInfo[] {
   return out;
 }
 
-export function windowsScreenSource(o: { spawn?: SpawnFn; timeoutMs?: number; maxBytes?: number } = {}): ScreenSource {
-  const { spawn = nodeSpawn as SpawnFn, timeoutMs = CAPTURE_TIMEOUT_MS, maxBytes = MAX_OUTPUT_BYTES } = o;
-  let busy = false;
+const parseLine = (line: string): Record<string, unknown> | null => {
+  try {
+    const v = JSON.parse(line.replace(/^\uFEFF/, ''));
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+  } catch { return null; } // a warning, not an answer
+};
 
-  // Resolves with the parsed line when the process exits 0 and says ok; every other outcome is one plain Error (text is for the log only).
+export function windowsScreenSource(o: { spawn?: SpawnFn; timeoutMs?: number; maxBytes?: number; idleMs?: number } = {}): ScreenSource {
+  const { spawn = nodeSpawn as SpawnFn, timeoutMs = CAPTURE_TIMEOUT_MS, maxBytes = MAX_OUTPUT_BYTES, idleMs = IDLE_MS } = o;
+  let child: ChildProcess | undefined;
+  let answer: ((e: CaptureError | null, value?: Record<string, unknown>) => void) | null = null; // the one request on its way
+  let chunks: Buffer[] = [], size = 0, idle: NodeJS.Timeout | undefined;
+
+  const kill = () => {
+    const c = child;
+    child = undefined; chunks = []; size = 0;
+    try { c?.stdout?.destroy(); c?.kill('SIGKILL'); } catch { /* already gone */ }
+  };
+  const start = (): ChildProcess => {
+    const c = child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', SCREEN_PS1],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    chunks = []; size = 0;
+    const gone = (stage: string) => {
+      if (child !== c) return;
+      child = undefined;
+      answer?.(new CaptureError(stage));
+    };
+    c.on('error', () => gone('spawn'));
+    c.on('close', (code) => gone(`exit-${code}`));
+    c.stdin?.on('error', () => {});
+    c.stdout?.on('data', (d: Buffer) => {
+      if (child !== c) return;
+      chunks.push(d); size += d.length;
+      if (size > maxBytes) return answer?.(new CaptureError('toolarge'));
+      if (!d.includes(10)) return; // a picture comes in many pieces: joined once, at its end
+      const lines = Buffer.concat(chunks).toString('utf8').split('\n'), rest = lines.pop()!;
+      chunks = rest ? [Buffer.from(rest, 'utf8')] : []; size = rest.length;
+      for (const j of lines.map(parseLine)) {
+        if (!j) continue;
+        if (j.ok === true) answer?.(null, j);
+        else answer?.(new CaptureError(word(j.stage, 'unknown'), word(j.type, '-')));
+      }
+    });
+    return c;
+  };
+
   const run = (request: Record<string, unknown>): Promise<Record<string, unknown>> => {
-    if (busy) return Promise.reject(new CaptureError('busy'));
-    busy = true;
+    if (answer) return Promise.reject(new CaptureError('busy'));
+    clearTimeout(idle);
     return new Promise((resolve, reject) => {
-      let child: ChildProcess | undefined;
-      let settled = false, size = 0;
-      const chunks: Buffer[] = [];
-      const kill = () => { try { child?.stdout?.destroy(); child?.kill('SIGKILL'); } catch { /* already gone */ } };
-      const finish = (err: CaptureError | null, value?: Record<string, unknown>) => {
-        if (settled) return;
-        settled = true; busy = false; clearTimeout(timer);
-        if (err) { kill(); reject(err); } else resolve(value!);
+      const timer = setTimeout(() => answer?.(new CaptureError('timeout')), timeoutMs);
+      answer = (e, value) => {
+        answer = null;
+        clearTimeout(timer);
+        if (e && (e.stage === 'timeout' || e.stage === 'toolarge')) kill(); // what it is still busy with must not answer the next one
+        idle = setTimeout(kill, idleMs);
+        idle.unref();
+        if (e) reject(e); else resolve(value!);
       };
-      const timer = setTimeout(() => finish(new CaptureError('timeout')), timeoutMs);
-      try {
-        child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', SCREEN_PS1],
-          { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-      } catch { return finish(new CaptureError('spawn')); }
-      child.on('error', () => finish(new CaptureError('spawn')));
-      child.stdin?.on('error', () => {});
-      child.stdin?.end(Buffer.from(JSON.stringify(request), 'utf8').toString('base64') + '\n');
-      child.stdout?.on('data', (d: Buffer) => {
-        if (settled) return;
-        size += d.length;
-        if (size > maxBytes) return finish(new CaptureError('toolarge'));
-        chunks.push(d);
-      });
-      child.on('close', (code) => {
-        if (settled) return;
-        let j: Record<string, unknown> | null = null;
-        try {
-          const line = lastLine(Buffer.concat(chunks).toString('utf8'));
-          const v = line ? JSON.parse(line) : null;
-          j = v && typeof v === 'object' && !Array.isArray(v) ? v : null;
-        } catch { j = null; }
-        if (code !== 0) return finish(j && j.ok === false && typeof j.stage === 'string' ? new CaptureError(word(j.stage, 'unknown'), word(j.type, '-')) : new CaptureError(`exit-${code}`));
-        if (!j) return finish(new CaptureError('garbage'));
-        if (j.ok !== true) return finish(new CaptureError(word(j.stage, 'failed'), word(j.type, '-')));
-        finish(null, j);
-      });
+      try { (child ?? start()).stdin?.write(Buffer.from(JSON.stringify(request), 'utf8').toString('base64') + '\n'); }
+      catch { child = undefined; answer(new CaptureError('spawn')); }
     });
   };
 
@@ -84,11 +97,10 @@ export function windowsScreenSource(o: { spawn?: SpawnFn; timeoutMs?: number; ma
       if (!screens.length) throw new CaptureError('noscreens');
       return screens;
     },
-    async peek({ screenId, maxSide, quality }) {
-      const j = await run({ op: 'peek', screenId, maxSide, quality });
-      const { jpeg, w, h } = j as { jpeg?: unknown; w?: unknown; h?: unknown };
+    async peek(a) {
+      const { jpeg, w, h, px, py } = await run({ op: 'peek', ...a });
       if (typeof jpeg !== 'string' || !jpeg.startsWith(JPEG_PREFIX) || !posInt(w) || !posInt(h)) throw new CaptureError('badresult');
-      return { jpeg, w, h };
+      return { jpeg, w, h, ...(typeof px === 'number' && typeof py === 'number' ? { pointer: { x: px, y: py } } : {}) };
     },
   };
 }

@@ -439,6 +439,15 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       }
       'pick'       { $script:pickApp = [string]$r.app }
       'procs'      { $data = @{ procs = [Procs]::List(); windows = [Procs]::Windows(); gpu = (Get-GpuTime) } }
+      'net'        {
+        # bytes so far of every connection that leads somewhere (net.ts makes a speed of it)
+        $data = @(foreach ($n in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+          if ([string]$n.OperationalStatus -eq 'Up' -and $n.GetIPProperties().GatewayAddresses.Count -gt 0) {
+            $s = $n.GetIPStatistics()
+            @{ id = [string]$n.Id; rx = $s.BytesReceived; tx = $s.BytesSent }
+          }
+        })
+      }
       'focus'      {
         # first of the given pids that owns a window: restore if minimised, tap Alt (gets past Windows' foreground rule), raise.
         # Never throws: no window, a closed process or Windows saying no all end as $false.

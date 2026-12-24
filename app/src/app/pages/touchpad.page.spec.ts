@@ -9,6 +9,7 @@ type Ev = { id?: number; x?: number; y?: number; t: number; primary?: boolean };
 
 describe('TouchpadPage', () => {
   const state = signal<string>('online');
+  const features = signal<string[] | null>(['follow']);
   let send: ReturnType<typeof vi.fn>;
   let sendFast: ReturnType<typeof vi.fn>;
   let log: string[]; // ONE timeline for send and sendFast
@@ -21,7 +22,7 @@ describe('TouchpadPage', () => {
     send = vi.fn(async (cmd: string, a?: { b?: string }) => { log.push(cmd === 'input.click' ? `click-${a?.b}` : cmd); return {}; });
     sendFast = vi.fn((m: { k: string; b?: string; down?: boolean }) => { log.push(m.k === 'btn' ? `btn-${m.b}-${m.down ? 'down' : 'up'}` : m.k); return true; });
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: CONNECTION, useValue: { state, send, sendFast, stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }],
+      providers: [provideRouter([]), { provide: CONNECTION, useValue: { state, features, send, sendFast, stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }],
     });
   });
   afterEach(() => vi.useRealTimers());
@@ -224,7 +225,7 @@ describe('TouchpadPage', () => {
     // garbage -> Normal
     TestBed.resetTestingModule();
     localStorage.setItem('touchpad-speed-v1', 'banana');
-    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: CONNECTION, useValue: { state, send, sendFast, stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }] });
+    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: CONNECTION, useValue: { state, features, send, sendFast, stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }] });
     const r2 = render();
     expect(r2.el.querySelectorAll('[role="radio"]')[1].getAttribute('aria-checked')).toBe('true');
   });
@@ -712,6 +713,70 @@ describe('TouchpadPage', () => {
       expect(rule('\\.kb', 'padding: 0 var\\(--s2\\) var\\(--kb-bottom')).toBe(true);
     });
   });
+
+  describe("the laptop's screen behind the pad", () => {
+    const pill = (el: HTMLElement, name: string) => [...el.querySelectorAll<HTMLElement>('.see button')].find((b) => b.textContent!.trim() === name);
+    const pic = () => ({ jpeg: 'data:image/jpeg;base64,AAAA', w: 400, h: 200, pointer: { x: 100, y: 50 }, at: 1 });
+    beforeEach(() => { features.set(['follow']); send.mockImplementation(async (cmd: string) => { log.push(cmd); return cmd === 'screen.peek' ? pic() : {}; }); });
+
+    it('is off until asked for, follows the pointer, and is remembered', async () => {
+      const { f, el } = render();
+      await tick();
+      expect(calls('screen.peek').length).toBe(0);
+      pill(el, 'See the screen')!.click(); f.detectChanges();
+      await tick(); f.detectChanges();
+      expect(calls('screen.peek')[0]).toMatchObject({ follow: true });
+      expect(el.querySelector<HTMLImageElement>('.pad img')!.src).toContain('AAAA');
+      const ptr = el.querySelector<SVGElement>('.ptr')!;
+      expect([ptr.style.left, ptr.style.top]).toEqual(['25%', '25%']);
+      expect(localStorage.getItem('touchpad-screen-v1')).toBe('near');
+      pill(el, 'Whole screen')!.click(); f.detectChanges();
+      expect(localStorage.getItem('touchpad-screen-v1')).toBe('whole');
+      pill(el, 'Hide')!.click(); f.detectChanges();
+      await vi.advanceTimersByTimeAsync(3000);
+      const n = calls('screen.peek').length;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(calls('screen.peek').length).toBe(n);
+      expect(el.querySelector('.pad img')).toBeNull();
+      f.destroy();
+    });
+    it('rests when the pad is left alone and hurries when it is touched; never two pictures at once', async () => {
+      localStorage.setItem('touchpad-screen-v1', 'near');
+      const { f, pad } = render();
+      await vi.advanceTimersByTimeAsync(6000);
+      const rested = calls('screen.peek').length;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(calls('screen.peek').length - rested).toBeLessThanOrEqual(5);
+      const before = calls('screen.peek').length;
+      let answer = (_: unknown) => {};
+      send.mockImplementation((cmd: string) => (cmd === 'screen.peek' ? new Promise((r) => { log.push(cmd); answer = r; }) : Promise.resolve({})));
+      fire(pad, 'pointerdown', { x: 5, y: 5, t: 20_000 });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(calls('screen.peek').length).toBe(before + 1);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(calls('screen.peek').length).toBe(before + 1);
+      answer(pic());
+      await vi.advanceTimersByTimeAsync(60);
+      expect(calls('screen.peek').length).toBe(before + 2);
+      f.destroy();
+    });
+    it('says why there is no picture and tries again; an older laptop program is never asked', async () => {
+      localStorage.setItem('touchpad-screen-v1', 'near');
+      send.mockImplementation((cmd: string) => (cmd === 'screen.peek' ? Promise.reject(new Error('The laptop may be locked.')) : Promise.resolve({})));
+      const { f, el } = render();
+      await tick(); f.detectChanges();
+      expect(el.querySelector('.pad .say')!.textContent).toContain('may be locked');
+      const n = calls('screen.peek').length;
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(calls('screen.peek').length).toBe(n + 1);
+      features.set([]); f.detectChanges();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(calls('screen.peek').length).toBe(n + 1);
+      pill(el, 'See the screen')!.click();
+      expect(TestBed.inject(Session).notice()?.text).toContain('Update Dashy on your laptop');
+      f.destroy();
+    });
+  });
 });
 
 describe('TouchpadPage Wi-Fi', () => {
@@ -719,7 +784,7 @@ describe('TouchpadPage Wi-Fi', () => {
     const hold = vi.fn(async () => ({ held: true })), release = vi.fn(async () => ({ held: false }));
     TestBed.configureTestingModule({
       providers: [provideRouter([]),
-        { provide: CONNECTION, useValue: { state: signal('online'), send: vi.fn(async () => []), sendFast: vi.fn(() => true), stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } },
+        { provide: CONNECTION, useValue: { state: signal('online'), features: signal(null), send: vi.fn(async () => []), sendFast: vi.fn(() => true), stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } },
         { provide: FAST_LINK_NATIVE, useValue: { link: { hold, release }, app: { addListener: async () => ({ remove: async () => {} }) } } }],
     });
     const f = TestBed.createComponent(TouchpadPage);

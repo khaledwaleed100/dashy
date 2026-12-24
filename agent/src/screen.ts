@@ -1,13 +1,16 @@
-// Screen peek: a picture of one of the laptop's screens for the phone. The capture itself is a Source (the real one runs its own
-// short-lived PowerShell, never the shared helper), so a slow or failing capture can never stall volume, music or the clipboard.
+// A picture of one of the laptop's screens, for the phone's Screen and Touchpad pages. The capture itself is a Source (the real one runs
+// its own PowerShell, never the shared helper), so a slow or failing capture can never stall volume, music or the clipboard.
 export type ScreenInfo = { id: number; name: string; w: number; h: number; primary: boolean };
-export type ScreenShot = { jpeg: string; w: number; h: number; at: number }; // jpeg = data URL
+type Picture = { jpeg: string; w: number; h: number; pointer?: { x: number; y: number } }; // jpeg = data URL; pointer: in the picture's own pixels
+export type ScreenShot = Picture & { at: number };
+// follow: the screen the pointer is on, whatever screenId says; near (width / height): only a piece of that shape around the pointer
+export type PeekAsk = { screenId: number | undefined; maxSide: number; quality: number; follow?: true; near?: number };
 export type ScreenSource = {
   list(): Promise<ScreenInfo[]>;
   // screenId undefined = the primary screen. An id that does not exist is a CaptureError with stage 'noscreen'.
-  peek(o: { screenId: number | undefined; maxSide: number; quality: number }): Promise<{ jpeg: string; w: number; h: number }>;
+  peek(o: PeekAsk): Promise<Picture>;
 };
-export type ScreenHub = { list(): Promise<ScreenInfo[]>; peek(a: { screenId?: unknown; maxSide?: unknown; quality?: unknown }): Promise<ScreenShot> };
+export type ScreenHub = { list(): Promise<ScreenInfo[]>; peek(a: { [K in keyof PeekAsk]?: unknown }): Promise<ScreenShot> };
 
 // A failed capture: `stage` and `type` are short plain words for the agent's own log (never message text, never paths).
 export class CaptureError extends Error {
@@ -17,14 +20,14 @@ export class CaptureError extends Error {
 }
 
 export const CAPTURE_FAILED = "Couldn't capture the screen. The laptop may be locked.";
-const JPEG_PREFIX = 'data:image/jpeg;base64,';
+export const JPEG_PREFIX = 'data:image/jpeg;base64,';
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 export const MAX_IMAGE_CHARS = 8 * 1024 * 1024;
 
 const clamp = (v: unknown, lo: number, hi: number, dflt: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : dflt;
-const posInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
-const word = (v: unknown, dflt: string) => (typeof v === 'string' && /^[A-Za-z0-9-]{1,60}$/.test(v) ? v : dflt);
+export const posInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
+export const word = (v: unknown, dflt: string) => (typeof v === 'string' && /^[A-Za-z0-9-]{1,60}$/.test(v) ? v : dflt);
 
 export function createScreen(o: { source: ScreenSource; now?: () => number; listTtlMs?: number; timeoutMs?: number; log?: (m: string) => void }): ScreenHub {
   const { source, now = Date.now, listTtlMs = 5000, timeoutMs = 9500, log = (m: string) => console.warn(`[${new Date().toLocaleTimeString()}] ${m}`) } = o;
@@ -75,15 +78,17 @@ export function createScreen(o: { source: ScreenSource; now?: () => number; list
       const maxSide = clamp(a.maxSide, 400, 2000, 1400), quality = clamp(a.quality, 40, 90, 70);
       const given = a.screenId;
       if (given !== undefined && !(typeof given === 'number' && Number.isInteger(given) && given >= 0)) return Promise.reject(new Error('Which screen?'));
-      const key = `${given ?? 'primary'}|${maxSide}|${quality}`;
+      const shape = typeof a.near === 'number' && a.near > 0 ? Math.min(3, Math.max(0.3, a.near)) : undefined;
+      const ask: PeekAsk = { screenId: given, maxSide, quality, ...(a.follow === true ? { follow: true, ...(shape ? { near: shape } : {}) } : {}) };
+      const key = JSON.stringify(ask);
       const shared = running.get(key);
       if (shared) return shared;
-      // One process per peek: the id goes straight to the capture, which answers 'noscreen' for one that does not exist.
+      // The id goes straight to the capture, which answers 'noscreen' for one that does not exist.
       const p = queued(async () => {
-        const r = await source.peek({ screenId: given, maxSide, quality });
+        const r = await source.peek(ask);
         if (!r || typeof r.jpeg !== 'string' || !r.jpeg.startsWith(JPEG_PREFIX) || r.jpeg.length > MAX_IMAGE_CHARS
           || !BASE64.test(r.jpeg.slice(JPEG_PREFIX.length)) || !posInt(r.w) || !posInt(r.h)) throw new CaptureError('badresult');
-        return { jpeg: r.jpeg, w: r.w, h: r.h, at: now() };
+        return { jpeg: r.jpeg, w: r.w, h: r.h, ...(r.pointer ? { pointer: r.pointer } : {}), at: now() };
       }).catch((e) => {
         cache = null; // the screens may have changed (a monitor unplugged): list again next time
         if ((e as CaptureError)?.stage === 'noscreen') throw new Error('Which screen?');
@@ -105,7 +110,7 @@ const FAKE_SCREENS: ScreenInfo[] = [
 export function fakeScreenSource(): ScreenSource {
   return {
     async list() { return FAKE_SCREENS.map((s) => ({ ...s })); },
-    async peek({ screenId: asked, maxSide, quality }) {
+    async peek({ screenId: asked, maxSide, quality, follow, near }) {
       const screenId = asked ?? 0;
       const s = FAKE_SCREENS.find((x) => x.id === screenId);
       if (!s) throw new CaptureError('noscreen');
@@ -114,7 +119,8 @@ export function fakeScreenSource(): ScreenSource {
       const com = Buffer.alloc(4 + text.length);
       com.writeUInt16BE(0xfffe, 0); com.writeUInt16BE(2 + text.length, 2); text.copy(com, 4);
       const jpeg = Buffer.concat([PIXEL.subarray(0, 2), com, PIXEL.subarray(2)]);
-      return { jpeg: 'data:image/jpeg;base64,' + jpeg.toString('base64'), w: Math.max(1, Math.round(s.w * k)), h: Math.max(1, Math.round(s.h * k)) };
+      const w = Math.max(1, Math.round(s.w * k)), h = near ? Math.max(1, Math.round(w / near)) : Math.max(1, Math.round(s.h * k));
+      return { jpeg: JPEG_PREFIX + jpeg.toString('base64'), w, h, ...(follow ? { pointer: { x: Math.round(w / 2), y: Math.round(h / 2) } } : {}) };
     },
   };
 }

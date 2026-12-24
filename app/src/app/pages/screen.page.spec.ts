@@ -11,6 +11,7 @@ const two = [{ id: 0, name: 'Screen 1', w: 1920, h: 1080, primary: true }, { id:
 
 describe('ScreenPage', () => {
   const state = signal<string>('online');
+  const features = signal<string[] | null>(null);
   const pairing = signal('p1');
   let send: ReturnType<typeof vi.fn>;
   let say: ReturnType<typeof vi.fn>;
@@ -40,7 +41,7 @@ describe('ScreenPage', () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([]),
         { provide: Session, useFactory: () => ({ conn: TestBed.inject(CONNECTION), pairingId: pairing, say }) },
-        { provide: CONNECTION, useValue: { state, send, stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }],
+        { provide: CONNECTION, useValue: { state, features, send, stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } }],
     });
   });
   afterEach(() => {
@@ -179,6 +180,17 @@ describe('ScreenPage', () => {
     expect(peeks()).toHaveLength(2);
     await tick(2000);
     expect(peeks()).toHaveLength(3);
+  });
+
+  it('Live is quicker with a laptop program that keeps its capture helper open', async () => {
+    features.set(['follow']);
+    const { live, tick } = await render();
+    await live();
+    await tick(499);
+    expect(peeks()).toHaveLength(1);
+    await tick(1);
+    expect(peeks()).toHaveLength(2);
+    features.set(null);
   });
 
   it('Live carries on after a failure', async () => {
@@ -532,7 +544,7 @@ describe('ScreenPage Wi-Fi', () => {
     const hold = vi.fn(async () => ({ held: true })), release = vi.fn(async () => ({ held: false }));
     TestBed.configureTestingModule({
       providers: [provideRouter([]),
-        { provide: CONNECTION, useValue: { state: signal('online'), send: vi.fn(async () => []), sendFast: vi.fn(() => true), stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } },
+        { provide: CONNECTION, useValue: { state: signal('online'), features: signal(null), send: vi.fn(async () => []), sendFast: vi.fn(() => true), stats: signal(null), laptopName: signal(''), badCode: signal(false), disconnect: () => {}, connect: () => {} } },
         { provide: FAST_LINK_NATIVE, useValue: { link: { hold, release }, app: { addListener: async () => ({ remove: async () => {} }) } } }],
     });
     const f = TestBed.createComponent(ScreenPage);

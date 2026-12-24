@@ -180,7 +180,7 @@ const powerWatch = real ? createPowerWatch({
     if (e !== 'resume') { void saveHistory(); void saveAlerts(); } // there may be no other chance
   },
 }) : null;
-const collector = createCollector(powerWatch ? { power: powerWatch.power } : {});
+const collector = createCollector({ ...(powerWatch ? { power: powerWatch.power } : {}), ...(win ? { net: win.net } : {}) });
 const lhmAsIf = fakeLhm(process.env.FAKE_LHM); // only read with FAKE
 const noCpuTemp = lhmAsIf !== 'ok';
 // FAKE: an invented day, kept in memory so it never replaces a real history.json

@@ -1,8 +1,11 @@
+import { statfs } from 'node:fs/promises';
 import { cpus, freemem, totalmem } from 'node:os';
-import si from 'systeminformation';
+import type si from 'systeminformation';
 import { readGpu } from './nvidia.ts';
 import { readLhmCpu } from './lhm.ts';
+import type { NetRate } from './net.ts';
 import type { LhmState, Stats } from './protocol.ts';
+import { siBattery as askBattery, siLoad, siProcesses } from './si.ts';
 
 // One small sample for history and alerts. cpu, gpu and ram are percentages.
 export type Reading = {
@@ -11,7 +14,9 @@ export type Reading = {
 };
 
 export type CollectorDeps = {
-  si: Pick<typeof si, 'currentLoad' | 'mem' | 'networkStats' | 'fsSize' | 'battery' | 'processes'>;
+  si: Pick<typeof si, 'currentLoad' | 'battery' | 'processes'>;
+  disk: () => Promise<{ used: number; total: number }>;
+  net: () => Promise<NetRate>;
   readGpu: typeof readGpu;
   readLhm: () => Promise<{ temp: number | null; power: number | null; state?: LhmState }>;
   now: () => number;
@@ -35,11 +40,18 @@ function cpuTimes(list: ReturnType<typeof cpus>) {
   return { cores: list.length, idle, total };
 }
 
+// The drive Windows is on, without starting anything.
+const systemDisk = async () => {
+  const s = await statfs(process.platform === 'win32' ? 'C:\\' : '/');
+  return { used: (s.blocks - s.bfree) * s.bsize, total: s.blocks * s.bsize };
+};
+
 const HUNG = 30_000; // a read this old is not coming back
 const STALE = 10_000, BASELINE = 2_000; // process list
 
 export function createCollector(deps: Partial<CollectorDeps> = {}) {
-  const d: CollectorDeps = { si, readGpu, readLhm: readLhmCpu, now: Date.now, cpus, totalmem, freemem,
+  const d: CollectorDeps = { si: { currentLoad: siLoad, battery: askBattery, processes: siProcesses },
+    disk: systemDisk, net: async () => ({ rx: 0, tx: 0 }), readGpu, readLhm: readLhmCpu, now: Date.now, cpus, totalmem, freemem,
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     limit: (fn, ms) => { const h = setTimeout(fn, ms).unref(); return () => clearTimeout(h); }, ...deps };
 
@@ -75,11 +87,7 @@ export function createCollector(deps: Partial<CollectorDeps> = {}) {
     };
     return Object.assign(get, { read, age: () => d.now() - at });
   };
-  const disk = cached(async () => {
-    const all = await d.si.fsSize();
-    const c = all.find((x) => x.mount.startsWith('C') || x.mount === '/') ?? all[0];
-    return c ? { used: c.used, total: c.size } : null;
-  });
+  const disk = cached(d.disk), net = cached(d.net);
   // systeminformation's battery is a poor witness, so it is only the fallback. A level it can't parse
   // becomes 0. On Windows acConnected is "isCharging || status 2": a low or critical battery counts as
   // charging, so reads as connected, and a full one on the charger reads as not connected. So does one
@@ -138,6 +146,7 @@ export function createCollector(deps: Partial<CollectorDeps> = {}) {
   const lhm = cached(d.readLhm);
   const gpu = () => d.readGpu().catch(() => null);
   const percent = (n: number) => Math.round(n);
+  const memory = () => { const total = d.totalmem(); return { used: total - d.freemem(), total }; };
 
   // light() has its own snapshot: si.currentLoad() measures since whoever called it last, so full()
   // at 1 Hz would leave a 15 s sample covering under a second.
@@ -152,16 +161,16 @@ export function createCollector(deps: Partial<CollectorDeps> = {}) {
 
   return {
     async full(): Promise<Stats> {
-      const [load, mem, nets, g, cpu, dk, b, p] = await Promise.all([
-        d.si.currentLoad(), d.si.mem(), d.si.networkStats(), gpu(), lhm(2_000), disk(30_000), battery(10_000), procs(3_000, true),
+      const [load, speed, g, cpu, dk, b, p] = await Promise.all([
+        d.si.currentLoad(), net(900, true), gpu(), lhm(2_000), disk(30_000), battery(10_000), procs(3_000, true),
       ]);
       return {
         ts: d.now(),
         cpu: { load: percent(load.currentLoad), temp: cpu?.temp ?? null, power: cpu?.power ?? null },
-        ram: { used: mem.active, total: mem.total },
+        ram: memory(),
         gpu: g,
         disk: dk,
-        net: { rx: nets.reduce((s, n) => s + (n.rx_sec ?? 0), 0), tx: nets.reduce((s, n) => s + (n.tx_sec ?? 0), 0) },
+        net: speed ?? { rx: 0, tx: 0 },
         battery: b && { percent: b.percent, charging: b.charging, ...(b.plugged === null ? {} : { plugged: b.plugged }) },
         procs: (p ?? []).slice(0, 5).map((x) => ({ name: x.name, cpu: Math.round(x.cpu * 10) / 10, mem: x.memRss * 1024 })),
       };
@@ -171,7 +180,7 @@ export function createCollector(deps: Partial<CollectorDeps> = {}) {
     // only when asked (reading an NVIDIA card wakes it).
     async light(o: { gpu: boolean }): Promise<Reading> {
       const load = ownLoad();
-      const total = d.totalmem();
+      const ram = memory();
       const [g, cpu, b] = await Promise.all([
         o.gpu ? gpu() : null, lhm(2_000), battery(60_000),
       ]);
@@ -181,7 +190,7 @@ export function createCollector(deps: Partial<CollectorDeps> = {}) {
         cpuTemp: cpu?.temp ?? null,
         gpu: g?.load ?? null,
         gpuTemp: g?.temp ?? null,
-        ram: percent(((total - d.freemem()) / total) * 100), // what si calls active, without its query
+        ram: percent((ram.used / ram.total) * 100),
         battery: b && { percent: b.percent, plugged: b.plugged },
       };
     },

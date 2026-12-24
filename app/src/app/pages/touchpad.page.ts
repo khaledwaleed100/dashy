@@ -4,6 +4,7 @@ import { createGestures, type PadAction } from '../gestures';
 import { chunkText, createSticky, type Sticky } from '../keyboard-keys';
 import { createBatcher } from '../move-batcher';
 import { HomeButton } from '../home-button';
+import { PadScreen, type PadView } from '../pad-screen';
 import { PageHead } from '../page-head';
 import { PhoneKeyboard } from '../phone-keyboard';
 import { Session } from '../session';
@@ -11,6 +12,7 @@ import { Session } from '../session';
 const SPEEDS = [{ id: 'slow', label: 'Slow', k: 0.8 }, { id: 'normal', label: 'Normal', k: 1.4 }, { id: 'fast', label: 'Fast', k: 2.2 }] as const;
 type SpeedId = (typeof SPEEDS)[number]['id'];
 const SPEED_KEY = 'touchpad-speed-v1';
+const VIEW_KEY = 'touchpad-screen-v1';
 const MODS: { id: keyof Sticky; label: string }[] = [{ id: 'ctrl', label: 'Ctrl' }, { id: 'alt', label: 'Alt' }, { id: 'shift', label: 'Shift' }, { id: 'win', label: 'Win' }];
 const KEYS: { id: string; label: string; aria: string }[] = [
   { id: 'Esc', label: 'Esc', aria: 'Escape' }, { id: 'Tab', label: 'Tab', aria: 'Tab' }, { id: 'Backspace', label: '⌫', aria: 'Backspace' }, { id: 'Delete', label: 'Del', aria: 'Delete' },
@@ -31,9 +33,16 @@ function loadSpeed(): SpeedId {
   return 'normal';
 }
 
+function loadView(): PadView | null {
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    return v === 'near' || v === 'whole' ? v : null;
+  } catch { return null; }
+}
+
 @Component({
   selector: 'app-touchpad-page',
-  imports: [PageHead, HomeButton],
+  imports: [PageHead, HomeButton, PadScreen],
   host: { '[class.kbopen]': 'kbOpen()', '[style.--kb-bottom]': 'kbBottom()', '[attr.data-link]': 'conn.state()', '(keydown.escape)': 'speedOpen.set(false)' },
   template: `
     <app-page-head section="touchpad">
@@ -50,7 +59,17 @@ function loadSpeed(): SpeedId {
     </div>
     <div class="pad glass" role="group" aria-label="Touchpad. Drag to move the pointer."
       (pointerdown)="padDown($event)" (pointermove)="padMove($event)" (pointerup)="padUp($event)" (pointercancel)="padCancel($event)"
-      (contextmenu)="$event.preventDefault()"></div>
+      (contextmenu)="$event.preventDefault()">
+      @if (view(); as v) { <app-pad-screen [view]="v" /> }
+    </div>
+    <div class="see">
+      @if (view(); as v) {
+        <button class="chip" type="button" (click)="setView(v === 'near' ? 'whole' : 'near')">{{ v === 'near' ? 'Whole screen' : 'Close up' }}</button>
+        <button class="chip" type="button" (click)="setView(null)">Hide</button>
+      } @else {
+        <button class="chip" type="button" (click)="see()">See the screen</button>
+      }
+    </div>
     <div class="btns">
       @for (b of buttons; track b.id) {
         <button class="mb btn" [attr.aria-label]="b.label + ' mouse button'" (pointerdown)="btnDown($event, b.id)" (pointerup)="btnUp($event)" (pointercancel)="btnUp($event)" (lostpointercapture)="btnUp($event)"
@@ -83,7 +102,10 @@ function loadSpeed(): SpeedId {
     .speedbtn { flex: none; min-width: 72px; padding: 0 var(--s3); }
     .pop { position: absolute; z-index: 31; top: 56px; left: 0; right: 0; padding: var(--s3); border-radius: 20px; }
     .pop[hidden] { display: none; }
-    .pad { flex: 1 1 0; min-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border-radius: 20px; }
+    .pad { position: relative; flex: 1 1 0; min-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border-radius: 20px; }
+    .see { flex: none; display: flex; gap: var(--s2); margin-top: var(--s2); }
+    .see .chip { flex: 1; }
+    :host(.kbopen) .see { display: none; } /* the pad needs the room */
     .btns { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin-top: var(--s2); }
     .mb { min-height: 56px; font: 600 16px Barlow, sans-serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
     .speed { display: flex; gap: var(--s2); }
@@ -125,6 +147,10 @@ export class TouchpadPage {
   protected readonly lift = signal(0);
   protected readonly speedOpen = signal(false);
   protected readonly speedLabel = computed(() => SPEEDS.find((s) => s.id === this.speed())!.label);
+  private readonly picked = signal<PadView | null>(loadView());
+  private readonly tooOld = computed(() => this.conn.features()?.includes('follow') === false);
+  protected readonly view = computed(() => (this.tooOld() ? null : this.picked()));
+  private readonly padScreen = viewChild(PadScreen);
   private barY: number | null = null; // where a finger landed on the bar
   private pulled = false; // it travelled: the click after it isn't a press
   protected readonly kbBottom = computed(() => (this.lift() >= PHONE_KB_MIN ? `${this.lift()}px` : 'var(--sab, 0px)'));
@@ -217,6 +243,7 @@ export class TouchpadPage {
     try { (e.currentTarget as Element).releasePointerCapture?.(e.pointerId); } catch { /* already released */ }
   }
   private feed(type: 'down' | 'move' | 'up' | 'cancel', e: PointerEvent): void {
+    this.padScreen()?.used();
     this.curT = e.timeStamp;
     this.gestures.feed({ type, id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp });
   }
@@ -230,6 +257,7 @@ export class TouchpadPage {
   protected btnUp(e: PointerEvent): void { this.lift_(e.pointerId); }
   private press(owner: number, b: 'left' | 'right'): void {
     if (this.held.has(owner)) this.lift_(owner);
+    this.padScreen()?.used();
     this.batcher.flush();
     this.held.set(owner, b);
     this.conn.sendFast({ type: 'in', k: 'btn', b, down: true });
@@ -254,6 +282,16 @@ export class TouchpadPage {
     this.speed.set(id);
     this.speedOpen.set(false);
     try { localStorage.setItem(SPEED_KEY, id); } catch { /* not remembered */ }
+  }
+
+  // ---- the laptop's screen behind the pad ----
+  protected see(): void {
+    if (this.tooOld()) return this.session.say('Update Dashy on your laptop to see its screen here.', true);
+    this.setView('near');
+  }
+  protected setView(v: PadView | null): void {
+    this.picked.set(v);
+    try { if (v) localStorage.setItem(VIEW_KEY, v); else localStorage.removeItem(VIEW_KEY); } catch { /* not remembered */ }
   }
 
   // ---- keyboard ----
@@ -324,6 +362,7 @@ export class TouchpadPage {
   }
   /** Sends now, or behind a long paste that is still going out, so the order the user typed in is kept. */
   private send(cmd: string, args: Record<string, unknown>): void {
+    this.padScreen()?.used();
     const gen = this.gen;
     if (this.sendTail) this.chain(async () => { if (gen === this.gen) await this.session.run(cmd, args); });
     else void this.session.run(cmd, args);

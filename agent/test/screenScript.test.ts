@@ -43,7 +43,7 @@ test('screen script: an omitted screenId means the primary screen, a missing one
   assert.match(SCREEN_PS1, /if \(\$null -eq \$req\.screenId\)/);
   assert.match(SCREEN_PS1, /\$all\[\$i\]\.Primary/);
   assert.ok(SCREEN_PS1.indexOf("$stage = 'noscreen'") < SCREEN_PS1.indexOf("throw 'no such screen'"));
-  assert.ok(SCREEN_PS1.indexOf("throw 'no such screen'") < SCREEN_PS1.indexOf("$stage = 'capture'"));
+  assert.ok(SCREEN_PS1.indexOf("throw 'no such screen'") < SCREEN_PS1.lastIndexOf("$stage = 'capture'"));
 });
 
 test('screen script: the calls the capture needs', () => {
@@ -83,22 +83,21 @@ test('screen script: never upscales, and caps the encoded picture at 6 MB by re-
 });
 
 test('screen script: arguments come from stdin only, and the script text takes none', () => {
-  assert.match(SCREEN_PS1, /\[Console\]::In\.ReadToEnd\(\)/);
-  assert.match(SCREEN_PS1, /FromBase64String\(\$raw\)/);
+  assert.match(SCREEN_PS1, /while \(\$null -ne \(\$raw = \[Console\]::In\.ReadLine\(\)\)\)/);
+  assert.match(SCREEN_PS1, /FromBase64String\(\$raw\.Trim\(\)\)/);
   for (const bad of ['$args', '$env:', 'param(', '$MyInvocation', 'Read-Host', '$input']) assert.ok(!SCREEN_PS1.includes(bad), bad);
-  for (const key of ['op', 'screenId', 'maxSide', 'quality']) assert.ok(SCREEN_PS1.includes(`$req.${key}`), key);
+  for (const key of ['op', 'screenId', 'maxSide', 'quality', 'follow', 'near']) assert.ok(SCREEN_PS1.includes(`$req.${key}`), key);
   assert.ok(!SCREEN_PS1.includes('$req.screen '), 'the argument is screenId');
 });
 
-test('screen script: writes one UTF-8 line without a BOM, a fixed error word, and exits non-zero on failure', () => {
+test('screen script: writes one UTF-8 line without a BOM, a fixed error word, and ends when it cannot compile', () => {
   assert.match(SCREEN_PS1, /New-Object System\.Text\.UTF8Encoding \$false/);
   assert.match(SCREEN_PS1, /OpenStandardOutput\(\)/);
   assert.equal((SCREEN_PS1.match(/\$stdout\.Write\(/g) ?? []).length, 1, 'one writer');
-  assert.equal((SCREEN_PS1.match(/Write-Line [(']/g) ?? []).length, 3, 'list, peek, failure and nothing else');
+  assert.equal((SCREEN_PS1.match(/Write-Line [(']/g) ?? []).length, 4, 'list, peek, the two failures and nothing else');
   for (const bad of ['Write-Host', 'Write-Output', 'Write-Warning', 'Write-Verbose', '[Console]::Out', '[Console]::WriteLine', 'Out-Host']) assert.ok(!SCREEN_PS1.includes(bad), bad);
-  assert.match(SCREEN_PS1, /Write-Line \('\{"ok":false,"error":"capture failed","stage":"'[^\n]*\n\s*exit 1/);
+  assert.match(SCREEN_PS1, /"stage":"compile","type":"-"\}'\n\s*exit 1/);
   assert.match(SCREEN_PS1, /\{"ok":true,"jpeg":"data:image\/jpeg;base64,/);
-  assert.match(SCREEN_PS1, /\.Trim\(\)/);
 });
 
 test('screen script: no unused C# members (every declared member is referenced somewhere)', () => {
@@ -108,7 +107,7 @@ test('screen script: no unused C# members (every declared member is referenced s
     const uses = (SCREEN_PS1.match(new RegExp(`\\b${name}\\b`, 'g')) ?? []).length;
     assert.ok(uses >= 2, `${name} is declared but never used`);
   }
-  for (const f of ['Data', 'W', 'H']) assert.ok(SCREEN_PS1.includes(`$shot.${f}`), `Shot.${f} is read`);
+  for (const f of ['Data', 'W', 'H', 'X', 'Y']) assert.ok(SCREEN_PS1.includes(`$shot.${f}`), `Shot.${f} is read`);
 });
 
 test('screen script: C# stays within C# 5 (no interpolation, null-conditional, expression bodies, out var, nameof)', () => {

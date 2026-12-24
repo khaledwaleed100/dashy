@@ -14,7 +14,8 @@ import { WORKER_PS1 } from './winScript.ts';
 import { INPUT_PS1 } from './inputScript.ts';
 import { windowsInputSink } from './windowsInput.ts';
 import type { InputSink } from './input.ts';
-import si from 'systeminformation';
+import { siProcesses } from './si.ts';
+import { createNetRate, type NetRate } from './net.ts';
 import type { TaskSource } from './tasks.ts';
 import type { MixerSource } from './mixer.ts';
 import type { MixerApp, PowerMode } from './protocol.ts';
@@ -85,13 +86,13 @@ export function composePowerState(r: { holding?: unknown; screen?: unknown; mode
 }
 
 // ownVideo: the titles Media leaves out (see ownVideo.ts).
-export function windowsBackend(ownVideo: () => Promise<string[]> = async () => []): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource; input: InputSink; copies: CopySource; sample: () => Promise<unknown> } {
+export function windowsBackend(ownVideo: () => Promise<string[]> = async () => []): { controls: Controls; media: MediaSource; clipboard: ClipSource; tasks: TaskSource; mixer: MixerSource; power: PowerSource; input: InputSink; copies: CopySource; sample: () => Promise<unknown>; net: () => Promise<NetRate> } {
   const w = createWindowsWorker();
   return {
     input: windowsInputSink({ spawn: createInputWorker, owesRelease: true }), // starts only when the first input arrives
     // Reading is systeminformation (no helper work); ending is process.kill; only bringing to front uses the helper.
     tasks: windowsTaskSource({
-      processes: async () => (await si.processes()).list,
+      processes: async () => (await siProcesses()).list,
       focus: async (pids) => (await w.call('focus', undefined, { pids })) === true,
     }),
     power: {
@@ -127,6 +128,7 @@ export function windowsBackend(ownVideo: () => Promise<string[]> = async () => [
             try { resolve(parseBoost(out)); } catch (e) { reject(e); }
           })),
     },
+    net: createNetRate(() => w.call('net')),
     // Running programs for the no-window check: the same helper, one call a minute.
     sample: () => w.call('procs', undefined, undefined, 15_000),
     // Recent copies: looked at in memory, a picture crosses the pipe as base64.

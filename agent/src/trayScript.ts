@@ -245,7 +245,9 @@ public static class Tray {
     if (icon == null) return;
     if (line.StartsWith("icon ")) {
       try {
-        Icon own = Icon.ExtractAssociatedIcon(line.Substring(5));
+        string from = line.Substring(5);
+        // an .ico holds the exact size the taskbar wants, so nothing is scaled
+        Icon own = from.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) ? new Icon(from, SystemInformation.SmallIconSize) : Icon.ExtractAssociatedIcon(from);
         if (own != null) icon.Icon = own;
       } catch (Exception) { } // the plain Windows icon stays
     }

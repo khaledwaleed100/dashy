@@ -274,10 +274,11 @@ if (powerWatch) {
 recorder.start();
 hidden.start(); // only as the agent that owns the port
 // The icon beside the clock. Only now that this agent owns the port.
-const exe = join(resolve(agentDir, '..'), 'Dashy.exe');
+const exe = join(resolve(agentDir, '..'), 'Dashy.exe'), trayIcon = join(agentDir, 'src', 'tray.ico');
 const panel = createPanel({ api: uiApi, send: (line) => tray?.panel?.(line) ?? false, show: showWindow, say: (text) => { tray?.balloon(text); }, secret: () => config.token });
 tray = real ? createTray({
-  icon: existsSync(exe) ? exe : process.execPath,
+  // its own file, not Dashy.exe's: Windows can't replace the .exe in an update while Dashy runs, and the old icon would stay
+  icon: existsSync(trayIcon) ? trayIcon : existsSync(exe) ? exe : process.execPath,
   onCommand: (c) => (c === 'quit' ? quit() : showWindow(c === 'pair' ? 'phones' : undefined)),
   onBalloon: (tag) => void notices.click(tag).catch(() => {}),
   onPanel: (e) => {

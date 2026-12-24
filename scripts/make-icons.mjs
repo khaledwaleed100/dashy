@@ -75,4 +75,5 @@ for (const [d, [w, h]] of Object.entries(SPLASH)) await save(join(res, `drawable
 await save(join(root, 'docs/icon.png'), 512, 512, 0.6, 'square');
 await ico(join(root, 'app/public/favicon.ico'), [16, 32, 48]);
 await ico(join(root, 'agent/windows/Dashy.ico'), [16, 20, 24, 32, 40, 48, 64, 128, 256]);
+await ico(join(root, 'agent/src/tray.ico'), [16, 20, 24, 28, 32, 40, 48]); // beside the clock
 await browser.close();

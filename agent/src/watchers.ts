@@ -4,6 +4,7 @@ import { WebSocket } from 'ws';
 import type { Reading } from './collect.ts';
 import { createLiveness } from './liveness.ts';
 import type { Alert, ServerMsg, WatchStatus } from './protocol.ts';
+import { stamp } from './log.ts';
 
 const MAX_WATCHERS = 5, MAX_MESSAGES = 20, PER = 60_000;
 const HANDOFF = 1_000; // how long alert() waits for a watcher that isn't taking it
@@ -23,7 +24,7 @@ export function createWatchers(o: WatchOpts & { send: (ws: WebSocket, m: ServerM
   const watching = new Map<WebSocket, { device?: string; said: number[] }>(); // said: when its recent messages came
   const live = createLiveness(deadMs);
   const drop = (ws: WebSocket) => { watching.delete(ws); live.remove(ws); };
-  const complain = (what: string, e: unknown) => console.warn(`[${new Date().toLocaleTimeString()}] ${what}: ${(e as Error)?.message ?? e}`);
+  const complain = (what: string, e: unknown) => console.warn(`${stamp()} ${what}: ${(e as Error)?.message ?? e}`);
   const status = (): ServerMsg | null => {
     try { return { type: 'status', ...o.status() }; } catch (e) { complain('could not tell a watcher the status', e); return null; }
   };

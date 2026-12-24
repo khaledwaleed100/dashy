@@ -1,4 +1,5 @@
 import type { Reading } from './collect.ts';
+import { stamp } from './log.ts';
 
 // The one source of readings while the agent runs, phone or no phone. History and alerts subscribe to it.
 export type ReadingListener = (r: Reading, top: string | null) => unknown;
@@ -28,7 +29,7 @@ export function createRecorder(deps: Pick<RecorderDeps, 'light' | 'topProgram' |
   const complain = (who: unknown, what: string, e: unknown) => {
     if (complained.has(who)) return;
     complained.add(who);
-    console.warn(`[${new Date().toLocaleTimeString()}] ${what}: ${(e as Error)?.message ?? e}`);
+    console.warn(`${stamp()} ${what}: ${(e as Error)?.message ?? e}`);
   };
 
   // undefined when fn fails or takes too long: a hung reading must not stop the later ones
@@ -36,7 +37,7 @@ export function createRecorder(deps: Pick<RecorderDeps, 'light' | 'topProgram' |
     let abandoned = false;
     const limit = d.setTimer(() => {
       abandoned = true;
-      if (!hung.has(fn)) console.warn(`[${new Date().toLocaleTimeString()}] a reading did not answer in ${HANG / 1000} s and was skipped`);
+      if (!hung.has(fn)) console.warn(`${stamp()} a reading did not answer in ${HANG / 1000} s and was skipped`);
       hung.add(fn);
       resolve(undefined);
     }, HANG);

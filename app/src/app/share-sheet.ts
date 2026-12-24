@@ -6,6 +6,7 @@ import { Session } from './session';
 import { Sheet } from './sheet';
 import { OLD_LAPTOP, Transfers } from './transfers';
 import { onResume } from './watch';
+import { lacks } from './features';
 
 export const CONNECT_WAIT = 15_000;
 
@@ -110,8 +111,7 @@ export class ShareSheet {
 
   private async files(it: Extract<SharedItem, { kind: 'files' }>): Promise<void> {
     this.busy.set(true);
-    const features = this.session.conn.features();
-    if (features && !features.includes('xfer')) this.session.say(OLD_LAPTOP, true);
+    if (lacks(this.session.conn, 'xfer')) this.session.say(OLD_LAPTOP, true);
     else {
       void this.router.navigateByUrl('/files');
       await this.transfers.send(it.files);

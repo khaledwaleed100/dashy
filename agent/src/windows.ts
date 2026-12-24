@@ -22,6 +22,7 @@ import type { MixerApp, PowerMode } from './protocol.ts';
 import type { PowerSource } from './power.ts';
 import type { CopySource, Peek } from './recentCopies.ts';
 import { windowsTaskSource } from './windowsTasks.ts';
+import { POWERSHELL, psCommand, psFile } from './powershell.ts';
 
 // Where clipboard pictures live; the helper uses the same folder (%TEMP%\dashy-clips).
 export const CLIP_DIR = join(tmpdir(), 'dashy-clips');
@@ -30,14 +31,14 @@ export const CLIP_DIR = join(tmpdir(), 'dashy-clips');
 export function createWindowsWorker() {
   const file = join(tmpdir(), 'laptop-dashboard-worker.ps1');
   writeFileSync(file, '\uFEFF' + WORKER_PS1, 'utf8'); // BOM so Windows PowerShell reads it as UTF-8
-  return createWorker('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', file]);
+  return createWorker(POWERSHELL, psFile(file, true));
 }
 
 // The input helper is a second, separate process with its own script, so a mistake there can never break the shared helper above.
 export function createInputWorker() {
   const file = join(tmpdir(), 'laptop-dashboard-input.ps1');
   writeFileSync(file, '\uFEFF' + INPUT_PS1, 'utf8');
-  return createWorker('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file]);
+  return createWorker(POWERSHELL, psFile(file));
 }
 
 // A phone picture becomes a file in the temp folder plus a preview made by the helper.
@@ -123,7 +124,7 @@ export function windowsBackend(ownVideo: () => Promise<string[]> = async () => [
       cancelShutdown: () => w.call('cancelShutdown').then(() => {}),
       boost: () =>
         new Promise((resolve, reject) =>
-          execFile('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', boostScript(process.pid)], { timeout: 30_000, windowsHide: true }, (err, out) => {
+          execFile(POWERSHELL, psCommand(boostScript(process.pid)), { timeout: 30_000, windowsHide: true }, (err, out) => {
             if (err && !out) return reject(new Error('Boost took too long or could not start.'));
             try { resolve(parseBoost(out)); } catch (e) { reject(e); }
           })),

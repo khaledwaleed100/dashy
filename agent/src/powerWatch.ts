@@ -5,6 +5,8 @@
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { POWER_PS1 } from './powerWatchScript.ts';
 import type { SpawnFn } from './windowsScreen.ts';
+import { POWERSHELL, psCommand } from './powershell.ts';
+import { stamp } from './log.ts';
 
 export type PowerEvent = 'sleep' | 'resume' | 'shutdown';
 
@@ -19,7 +21,7 @@ export function createPowerWatch(o: {
   setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void;
 }) {
   const { spawn = nodeSpawn as SpawnFn, onEvent, now = Date.now } = o;
-  const log = o.log ?? ((m: string) => console.warn(`[${new Date().toLocaleTimeString()}] ${m}`));
+  const log = o.log ?? ((m: string) => console.warn(`${stamp()} ${m}`));
   const setTimer = o.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms).unref());
   const clearTimer = o.clearTimer ?? ((h: unknown) => clearTimeout(h as NodeJS.Timeout));
   let running = false, child: ChildProcess | undefined, timer: unknown, failures = 0, complained = false;
@@ -59,7 +61,7 @@ export function createPowerWatch(o: {
       timer = setTimer(launch, RETRY[Math.min(failures++, RETRY.length - 1)]);
     };
     try {
-      mine = child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', POWER_PS1],
+      mine = child = spawn(POWERSHELL, psCommand(POWER_PS1),
         { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     } catch {
       child = undefined;

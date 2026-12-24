@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, parse, relative } from 'node:path';
 import { isInside } from './fileNames.ts';
 import { XFER_MSG, type FileStore, type OutFile } from './xfer.ts';
+import { stamp } from './log.ts';
 
 // The real FileStore on Node `fs`. The hub deals only in sanitised NAMES and opaque handles; every path is built here,
 // from a name the hub got from sanitizeName or from this store's own listing, and re-checked with isInside.
@@ -166,7 +167,7 @@ export function nodeFileStore(o: { dir: string; own?: boolean; home?: string; ou
         try { if (now() - (await fs.lstat(p)).mtimeMs < staleAfterMs) continue; } catch { continue; } // recently written: maybe another agent's live transfer
         try { await fs.rm(p, { force: true }); } catch (er) { failed ??= er as Error; } // one undeletable file must not stop the sweep
       }
-      if (failed) { const t = now(); if (t - lastWarn > 600_000) { lastWarn = t; console.warn(`[${new Date().toLocaleTimeString()}] could not delete an old partial file: ${failed.message}`); } }
+      if (failed) { const t = now(); if (t - lastWarn > 600_000) { lastWarn = t; console.warn(`${stamp()} could not delete an old partial file: ${failed.message}`); } }
     }),
 
     // One listing shared by concurrent callers and kept for listTtlMs: file.read asks for it on every chunk.

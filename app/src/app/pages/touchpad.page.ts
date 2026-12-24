@@ -8,6 +8,8 @@ import { PadScreen, type PadView } from '../pad-screen';
 import { PageHead } from '../page-head';
 import { PhoneKeyboard } from '../phone-keyboard';
 import { Session } from '../session';
+import { lacks } from '../features';
+import { onPageVisible } from '../page-visible';
 
 const SPEEDS = [{ id: 'slow', label: 'Slow', k: 0.8 }, { id: 'normal', label: 'Normal', k: 1.4 }, { id: 'fast', label: 'Fast', k: 2.2 }] as const;
 type SpeedId = (typeof SPEEDS)[number]['id'];
@@ -148,7 +150,7 @@ export class TouchpadPage {
   protected readonly speedOpen = signal(false);
   protected readonly speedLabel = computed(() => SPEEDS.find((s) => s.id === this.speed())!.label);
   private readonly picked = signal<PadView | null>(loadView());
-  private readonly tooOld = computed(() => this.conn.features()?.includes('follow') === false);
+  private readonly tooOld = computed(() => lacks(this.conn, 'follow'));
   protected readonly view = computed(() => (this.tooOld() ? null : this.picked()));
   private readonly padScreen = viewChild(PadScreen);
   private barY: number | null = null; // where a finger landed on the bar
@@ -181,8 +183,7 @@ export class TouchpadPage {
 
   constructor() {
     inject(FastLink).use(inject(DestroyRef));
-    const onVis = () => { if (document.visibilityState === 'hidden') this.release(); };
-    document.addEventListener('visibilitychange', onVis);
+    onPageVisible((v) => { if (!v) this.release(); });
     const vv = window.visualViewport;
     const onVv = () => {
       if (!vv) return;
@@ -191,7 +192,6 @@ export class TouchpadPage {
     vv?.addEventListener('resize', onVv);
     vv?.addEventListener('scroll', onVv);
     inject(DestroyRef).onDestroy(() => {
-      document.removeEventListener('visibilitychange', onVis);
       vv?.removeEventListener('resize', onVv);
       vv?.removeEventListener('scroll', onVv);
       this.release();

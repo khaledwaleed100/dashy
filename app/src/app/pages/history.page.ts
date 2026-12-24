@@ -4,6 +4,7 @@ import { HistoryChart, type Series } from '../history-chart';
 import { busiest, parseHistory, when, type Day } from '../history-util';
 import { PageHead } from '../page-head';
 import { Session } from '../session';
+import { lacks } from '../features';
 
 type Hours = 1 | 6 | 24;
 
@@ -62,7 +63,7 @@ export class HistoryPage {
   private readonly day = signal<Day | null>(null);
   private readonly error = signal('');
   // an older laptop program records nothing
-  protected readonly old = computed(() => { const f = this.conn.features(); return !!f && !f.includes('history'); });
+  protected readonly old = computed(() => lacks(this.conn, 'history'));
 
   // The axis ends at the newest point, by the laptop's clock: the phone's may be wrong.
   protected readonly view = computed(() => {

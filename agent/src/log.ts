@@ -4,6 +4,9 @@ import { appendFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { format } from 'node:util';
 
+/** The time that opens a line in Dashy's window and log. */
+export const stamp = () => `[${new Date().toLocaleTimeString()}]`;
+
 const MAX = 1024 * 1024;
 const IPV4 = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
 

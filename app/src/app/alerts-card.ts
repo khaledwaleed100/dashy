@@ -3,6 +3,7 @@ import { CpuTempGuide } from './cpu-temp-guide';
 import type { AlertSettings } from './protocol';
 import { Session } from './session';
 import { Watch, onResume } from './watch';
+import { has, lacks } from './features';
 
 type Laptop = { settings: AlertSettings; cpuTemp: boolean; gpuTemp: boolean; normal: string[] };
 type Kind = keyof AlertSettings;
@@ -125,8 +126,8 @@ export class AlertsCard {
   // what became of the test alert; gone once the connection to the laptop changes
   protected readonly tested = linkedSignal({ source: () => this.watch.status()?.state, computation: () => '' });
   private readonly dragged = signal<Partial<Record<Limited, number>>>({});
-  protected readonly old = computed(() => this.conn.state() === 'online' && !!this.conn.features() && !this.conn.features()!.includes('alerts'));
-  private readonly ready = computed(() => this.conn.state() === 'online' && !!this.conn.features()?.includes('alerts'));
+  protected readonly old = computed(() => this.conn.state() === 'online' && lacks(this.conn, 'alerts'));
+  private readonly ready = computed(() => this.conn.state() === 'online' && has(this.conn, 'alerts'));
 
   private generation = 0; // a reply for an earlier laptop or connection is dropped
   private lastSet = 0;

@@ -10,6 +10,7 @@ import { Session } from '../session';
 import { Skeleton } from '../skeleton';
 import { statusOf } from '../status';
 import { Trace } from '../trace';
+import { has } from '../features';
 
 @Component({
   selector: 'app-stats-page',
@@ -88,7 +89,7 @@ export class StatsPage {
   protected readonly guide = signal(false);
   private readonly guidePrefs = inject(CpuGuidePrefs);
   // an old laptop program (no alerts either) can't say what is missing
-  protected readonly canSetUp = computed(() => !this.guidePrefs.hidden() && !!this.conn.features()?.includes('alerts'));
+  protected readonly canSetUp = computed(() => !this.guidePrefs.hidden() && has(this.conn, 'alerts'));
   protected readonly status = computed(() => { const s = this.conn.stats(); return s ? statusOf(s) : null; });
   protected readonly cpuHist = computed(() => this.conn.history().map((s) => s.cpu.load));
   protected readonly gpuHist = computed(() => (this.conn.stats()?.gpu ? this.conn.history().map((s) => s.gpu?.load ?? 0) : null));

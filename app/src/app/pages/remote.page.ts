@@ -2,6 +2,7 @@ import { Component, DestroyRef, effect, inject, signal, untracked } from '@angul
 import { FAST_LINK_NATIVE } from '../fast-link';
 import { PageHead } from '../page-head';
 import { Session } from '../session';
+import { onPageVisible } from '../page-visible';
 
 // The route and the file keep the old name "remote"; the owner reads "Slides".
 @Component({
@@ -34,14 +35,10 @@ export class RemotePage {
   private gone = false;
 
   constructor() {
-    const onVis = () => {
-      if (document.visibilityState === 'hidden') { this.release(); this.screenOn(false); } else void this.keepAwake();
-    };
-    document.addEventListener('visibilitychange', onVis);
+    onPageVisible((v) => { if (v) void this.keepAwake(); else { this.release(); this.screenOn(false); } });
     const resume = this.native?.app.addListener('resume', () => this.screenOn(true)); // a pause clears it without hiding the page
     inject(DestroyRef).onDestroy(() => {
       this.gone = true;
-      document.removeEventListener('visibilitychange', onVis);
       this.release();
       this.screenOn(false);
       void resume?.then((h) => h.remove()).catch(() => {});

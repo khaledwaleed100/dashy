@@ -10,6 +10,7 @@ import type { Xfer } from './xfer.ts';
 import { createMediaHub, noMedia, type MediaSource } from './mediaHub.ts';
 import { parseClientMsg, type Alert, type Cmd, type CmdArgs, type Lyrics, type NowPlaying, type ServerMsg, type Stats } from './protocol.ts';
 import { createWatchers, statusOf, type WatchOpts } from './watchers.ts';
+import { stamp } from './log.ts';
 
 export type ServerOpts = { port: number; info?: { name: string; version: string }; token: string; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub; heartbeat?: { pingMs?: number; deadMs?: number }; watch?: WatchOpts; xfer?: Xfer; phoneLink?: PhoneLink; filesHeartbeat?: { pingMs?: number; deadMs?: number } };
 
@@ -40,7 +41,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     const bytesOf = (ws: WebSocket): number => sockOf(ws)?.bytesRead ?? 0;
     const writtenOf = (ws: WebSocket): number => sockOf(ws)?.bytesWritten ?? 0;
     const held = new Map<WebSocket, Set<string>>(); // mouse buttons each signed-in socket pressed and has not let go
-    const releaseInput = () => { held.clear(); Promise.resolve().then(() => o.input!.release()).catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] input release failed: ${(e as Error).message}`)); };
+    const releaseInput = () => { held.clear(); Promise.resolve().then(() => o.input!.release()).catch((e) => console.warn(`${stamp()} input release failed: ${(e as Error).message}`)); };
     // Every message to a phone goes through ONE queue per socket, so frames never interleave. A message over FRAGMENT bytes is sent as
     // fragments, each from the previous one's send callback: pings and pongs travel between fragments (a healthy phone on a slow link
     // answers while a 16 MB clipboard picture is still arriving) and the liveness counters advance per fragment.
@@ -98,7 +99,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         const result = await Promise.race([work, new Promise<never>((_, rej) => { limit = setTimeout(() => rej(new Error('The laptop took too long to respond.')), fileLimit(msg.cmd)); limit.unref(); })]).finally(() => clearTimeout(limit));
         send(ws, { type: 'result', id: msg.id, ok: true, data: result });
       } catch (e) {
-        console.error(`[${new Date().toLocaleTimeString()}] ${msg.cmd} failed: ${(e as Error).message}`);
+        console.error(`${stamp()} ${msg.cmd} failed: ${(e as Error).message}`);
         send(ws, { type: 'result', id: msg.id, ok: false, error: (e as Error).message });
       }
     };
@@ -107,7 +108,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
 
     const hub = createMediaHub({ source: media, lyrics, emit: (m) => authed.forEach((ws) => send(ws, m)) });
     const clipFiles = o.clipFiles ?? memoryClipFiles().files; // picture files; in memory unless the laptop provides a temp folder
-    const clip = createClipboardHub({ source: clipboard, files: clipFiles, emit: (m) => authed.forEach((ws) => send(ws, m)), readTimeoutMs: o.clipReadTimeoutMs, log: (m) => console.warn(`[${new Date().toLocaleTimeString()}] ${m}`) });
+    const clip = createClipboardHub({ source: clipboard, files: clipFiles, emit: (m) => authed.forEach((ws) => send(ws, m)), readTimeoutMs: o.clipReadTimeoutMs, log: (m) => console.warn(`${stamp()} ${m}`) });
     const dispatch = o.dispatchFor ? o.dispatchFor(clip) : (o.dispatch ?? createDispatcher(fakeControls(), { clipboard: clip, input: o.input }));
     let clipBusy = false;
     const clipTick = setInterval(async () => {
@@ -189,7 +190,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
             ]);
             send(ws, { type: 'result', id: msg.id, ok: true, data: result });
           } catch (e) {
-            console.error(`[${new Date().toLocaleTimeString()}] ${msg.cmd} failed: ${(e as Error).message}`); // visible in the Dashy window for troubleshooting
+            console.error(`${stamp()} ${msg.cmd} failed: ${(e as Error).message}`); // visible in the Dashy window for troubleshooting
             send(ws, { type: 'result', id: msg.id, ok: false, error: (e as Error).message });
           }
           return;

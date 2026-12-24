@@ -1,5 +1,7 @@
 // A picture of one of the laptop's screens, for the phone's Screen and Touchpad pages. The capture itself is a Source (the real one runs
 // its own PowerShell, never the shared helper), so a slow or failing capture can never stall volume, music or the clipboard.
+import { stamp } from './log.ts';
+
 export type ScreenInfo = { id: number; name: string; w: number; h: number; primary: boolean };
 type Picture = { jpeg: string; w: number; h: number; pointer?: { x: number; y: number } }; // jpeg = data URL; pointer: in the picture's own pixels
 export type ScreenShot = Picture & { at: number };
@@ -30,7 +32,7 @@ export const posInt = (v: unknown): v is number => typeof v === 'number' && Numb
 export const word = (v: unknown, dflt: string) => (typeof v === 'string' && /^[A-Za-z0-9-]{1,60}$/.test(v) ? v : dflt);
 
 export function createScreen(o: { source: ScreenSource; now?: () => number; listTtlMs?: number; timeoutMs?: number; log?: (m: string) => void }): ScreenHub {
-  const { source, now = Date.now, listTtlMs = 5000, timeoutMs = 9500, log = (m: string) => console.warn(`[${new Date().toLocaleTimeString()}] ${m}`) } = o;
+  const { source, now = Date.now, listTtlMs = 5000, timeoutMs = 9500, log = (m: string) => console.warn(`${stamp()} ${m}`) } = o;
 
   // Every call into the source goes through one queue: the real source runs one process at a time and refuses a second.
   // Each call has its own limit, so a source that never answers cannot hold the queue forever.

@@ -2,6 +2,7 @@
 // flushed to disk, then renamed. Anything wrong with the file means a fresh start.
 import { readFileSync, statSync } from 'node:fs';
 import { open, rename } from 'node:fs/promises';
+import { stamp } from './log.ts';
 
 const MAX_BYTES = 64 * 1024; // 20 short alerts are a few KB
 const RETRY = [5_000, 30_000, 300_000]; // after a failed write; the last one repeats
@@ -29,7 +30,7 @@ export function fileAlertStore(path: string, setTimer: (fn: () => void, ms: numb
         waiting = true;
         setTimer(() => { waiting = false; void flush(); }, RETRY[Math.min(failed++, RETRY.length - 1)]);
       }
-      if (!complained) console.warn(`[${new Date().toLocaleTimeString()}] could not save what the alerts remember: ${(e as Error).message}`);
+      if (!complained) console.warn(`${stamp()} could not save what the alerts remember: ${(e as Error).message}`);
       complained = true;
     }
   };

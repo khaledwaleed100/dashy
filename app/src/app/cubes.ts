@@ -7,8 +7,6 @@ export const CUBE = 20;
 /** Cube size for a phone that drew a run too slowly. */
 export const SLOW_CUBE = 32;
 export const MAX_DPR = 2;
-/** The house's centre above the bottom of the page. */
-export const HOUSE_LIFT = 42;
 
 /** The pull of the standing house, and of the small one shown while the page is scrolled. */
 export const REST = 51;
@@ -21,8 +19,6 @@ export const PULL_LIMIT = 150;
 /** Pull gained per pixel of finger travel, and the travel still counted as a press. */
 export const DRAG_GAIN = 1.3;
 export const TAP_SLOP = 8;
-/** A page arrives from this many page heights of pull, down to REST. */
-export const ENTER_PULL = 1.3;
 /** Leaving aims this many page heights out, and counts as done this far short of its aim. */
 export const GONE_PULL = 1.5;
 export const GONE_SLACK = 60;

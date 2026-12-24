@@ -33,7 +33,7 @@ function rig(o: { store?: unknown; signs?: Record<string, Partial<Signature>>; o
     startup: async () => true, scan: async () => 'clean',
     store: { load: () => saved, save: (s) => { saved = JSON.parse(JSON.stringify(s)); } },
     alert: (name, text) => { if (o.on === false) return false; said.push({ name, text }); return true; },
-    now: () => t, cores: 4, totalMem: 16 * GB, windir: 'C:\\Windows', selfPid: 100,
+    cores: 4, totalMem: 16 * GB, windir: 'C:\\Windows', selfPid: 100,
   });
   const run = async (minutes: number) => { for (let i = 0; i < minutes; i++) { t += MIN; await hub.tick(); } };
   return { hub, run, said, asked, saved: () => saved as any, set: (s: Spec[]) => { specs = s; }, skip: (ms: number) => { t += ms; }, start: () => hub.tick() };
@@ -150,7 +150,7 @@ test('the alert engine: a new kind with the program name, on by default, its own
 
 test('the pretend laptop has a hidden program that gets said', async () => {
   let t = 0; const said: string[] = [];
-  const hub = createHidden({ ...fakeHiddenDeps(() => t), alert: (n) => (said.push(n), true), now: () => t });
+  const hub = createHidden({ ...fakeHiddenDeps(() => t), alert: (n) => (said.push(n), true) });
   for (let i = 0; i < 8; i++) { await hub.tick(); t += MIN; }
   assert.deepEqual(said, ['updater']);
 });
@@ -161,7 +161,7 @@ test('a program Windows does not let Dashy measure shows no numbers and teaches 
   const hub = createHidden({
     sample: async () => ({ at, procs: [{ pid: 9, ppid: 1, name: 'service', cpuMs: null, mem: null, path: null }], windows: [], gpu: null }),
     sign: async () => [], startup: async () => null, scan: async () => 'clean', store: { load: () => null, save: (s) => kept.push(s) },
-    alert: () => true, now: () => at, cores: 4, totalMem: 16 * GB, windir: 'C:\\Windows', selfPid: 100,
+    alert: () => true, cores: 4, totalMem: 16 * GB, windir: 'C:\\Windows', selfPid: 100,
   });
   for (let i = 0; i < 3; i++) { await hub.tick(); at += MIN; }
   const info = await hub.info('service');

@@ -6,6 +6,8 @@ import { SAVE_FILE, savedText } from '../save-file';
 import { Session } from '../session';
 import { Skeleton } from '../skeleton';
 import { createZoom, type Size, type View } from '../zoom';
+import { has } from '../features';
+import { onPageVisible } from '../page-visible';
 
 type Screen = { id: number; name: string; primary: boolean };
 type Shot = { jpeg: string; w: number; h: number; at: number; screenId: number | undefined };
@@ -88,7 +90,7 @@ export class ScreenPage {
   });
   protected readonly view = signal<View>({ scale: 1, x: 0, y: 0 });
   protected readonly size = signal<Size>({ w: 0, h: 0 });
-  private readonly visible = signal(typeof document === 'undefined' || document.visibilityState !== 'hidden');
+  private readonly visible = signal(document.visibilityState !== 'hidden');
   private readonly area = viewChild<ElementRef<HTMLElement>>('area');
 
   private readonly zoom = createZoom();
@@ -106,14 +108,9 @@ export class ScreenPage {
 
   constructor() {
     inject(FastLink).use(inject(DestroyRef));
-    const onVis = () => {
-      this.visible.set(document.visibilityState !== 'hidden');
-      if (document.visibilityState === 'hidden') { this.hides++; this.drop(); }
-    };
-    document.addEventListener('visibilitychange', onVis);
+    onPageVisible((v) => { this.visible.set(v); if (!v) { this.hides++; this.drop(); } });
     inject(DestroyRef).onDestroy(() => {
       this.gone = true;
-      document.removeEventListener('visibilitychange', onVis);
     });
 
     let pairing: string | null = null;
@@ -139,7 +136,7 @@ export class ScreenPage {
       if (!this.live() || !this.online() || !this.visible()) return;
       this.session.pairingId();
       if (this.busy()) return; // runs again when it finishes
-      const gap = this.conn.features()?.includes('follow') ? LIVE_MS : OLD_LIVE_MS;
+      const gap = has(this.conn, 'follow') ? LIVE_MS : OLD_LIVE_MS;
       const wait = Math.max(0, Math.min(gap, this.lastDone + gap - Date.now()));
       const timer = setTimeout(() => {
         const hides = this.hides;

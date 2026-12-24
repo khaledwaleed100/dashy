@@ -55,10 +55,11 @@ import type { ServerMsg } from './protocol.ts';
 import { createTray, type Tray } from './tray.ts';
 import { createPanel } from './panel.ts';
 import { createWindows, openWindow } from './ui/window.ts';
+import { stamp } from './log.ts';
 
 // One stray error must never take the whole agent down: log it in this window and keep serving.
-process.on('uncaughtException', (e) => console.error(`[${new Date().toLocaleTimeString()}] unexpected error:`, e));
-process.on('unhandledRejection', (e) => console.error(`[${new Date().toLocaleTimeString()}] unexpected error:`, e));
+process.on('uncaughtException', (e) => console.error(`${stamp()} unexpected error:`, e));
+process.on('unhandledRejection', (e) => console.error(`${stamp()} unexpected error:`, e));
 
 const agentDir = dirname(fileURLToPath(import.meta.url)) + '/..';
 // --startup: started by Windows at sign-in (see startup.ts), so files and the network may not be there yet, and nothing pops up.
@@ -306,7 +307,7 @@ outbox.clear().catch(() => {}); // copies left by an earlier run
 copies.set(config.recentCopies === true);
 // A Start-with-Windows shortcut from an older version starts the .bat: point it at Dashy.exe.
 if (real) void createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }).refresh().catch(() => {});
-fileStore.cleanStale().catch((e) => console.warn(`[${new Date().toLocaleTimeString()}] could not clean old partial files: ${(e as Error).message}`)); // never fatal
+fileStore.cleanStale().catch((e) => console.warn(`${stamp()} could not clean old partial files: ${(e as Error).message}`)); // never fatal
 } catch (e) {
   // Dashy is already open: bring its window up. Started by Windows, there is nothing to say or show.
   if ((e as Error).message === 'PORT_IN_USE' && await isDashyRunning(port, token)) {

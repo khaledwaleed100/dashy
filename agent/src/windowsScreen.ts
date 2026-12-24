@@ -7,6 +7,7 @@
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { CaptureError, JPEG_PREFIX, posInt, word, type ScreenInfo, type ScreenSource } from './screen.ts';
 import { SCREEN_PS1 } from './screenScript.ts';
+import { POWERSHELL, psCommand } from './powershell.ts';
 
 export type SpawnFn = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
 
@@ -46,7 +47,7 @@ export function windowsScreenSource(o: { spawn?: SpawnFn; timeoutMs?: number; ma
     try { c?.stdout?.destroy(); c?.kill('SIGKILL'); } catch { /* already gone */ }
   };
   const start = (): ChildProcess => {
-    const c = child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', SCREEN_PS1],
+    const c = child = spawn(POWERSHELL, psCommand(SCREEN_PS1),
       { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     chunks = []; size = 0;
     const gone = (stage: string) => {

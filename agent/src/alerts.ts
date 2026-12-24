@@ -1,6 +1,7 @@
 // Decides on the laptop when the phone should be told something. Pure: readings, events and time come in.
 import type { Reading } from './collect.ts';
 import type { Alert, AlertKind, AlertSettings } from './protocol.ts';
+import { stamp } from './log.ts';
 
 export type { Alert, AlertKind, AlertSettings };
 
@@ -148,7 +149,7 @@ export function createAlerts(deps: AlertDeps) {
       deps.saveState(structuredClone({ v: 1, savedAt: now(), ...s }));
       saved = json;
       savedAt = now();
-    } catch (e) { console.warn(`[${new Date().toLocaleTimeString()}] could not save what the alerts remember: ${(e as Error)?.message ?? e}`); }
+    } catch (e) { console.warn(`${stamp()} could not save what the alerts remember: ${(e as Error)?.message ?? e}`); }
   };
 
   const emit = (kind: AlertKind, title: string, text: string, name?: string) => {
@@ -156,7 +157,7 @@ export function createAlerts(deps: AlertDeps) {
     kept.push({ a, seen: mono() });
     if (kept.length > KEEP) kept.shift();
     for (const fn of listeners) {
-      try { fn(a); } catch (e) { console.warn(`[${new Date().toLocaleTimeString()}] could not send an alert: ${(e as Error)?.message ?? e}`); }
+      try { fn(a); } catch (e) { console.warn(`${stamp()} could not send an alert: ${(e as Error)?.message ?? e}`); }
     }
     persist();
   };
@@ -338,7 +339,7 @@ export function createAlerts(deps: AlertDeps) {
       try {
         deps.saveSettings(structuredClone(next));
       } catch (e) {
-        console.warn(`[${new Date().toLocaleTimeString()}] could not save the alert settings: ${(e as Error)?.message ?? e}`);
+        console.warn(`${stamp()} could not save the alert settings: ${(e as Error)?.message ?? e}`);
         throw new Error("Couldn't save the alert settings.");
       }
       const changed = KINDS.filter((k) => JSON.stringify(next[k]) !== JSON.stringify(settings[k]));

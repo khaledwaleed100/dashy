@@ -4,6 +4,8 @@ import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TRAY_PS1 } from './trayScript.ts';
 import type { SpawnFn } from './windowsScreen.ts';
+import { POWERSHELL, psCommand } from './powershell.ts';
+import { stamp } from './log.ts';
 
 export type PanelEvent = { kind: 'ready' | 'open' | 'closed' } | { kind: 'action'; action: string; id?: string };
 export type TrayCommand = 'open' | 'pair' | 'quit';
@@ -21,7 +23,7 @@ export function createTray(o: {
   setTimer?: (fn: () => void, ms: number) => unknown;
 }): Required<Tray> {
   const { spawn = nodeSpawn as SpawnFn, onCommand } = o;
-  const log = o.log ?? ((m: string) => console.warn(`[${new Date().toLocaleTimeString()}] ${m}`));
+  const log = o.log ?? ((m: string) => console.warn(`${stamp()} ${m}`));
   const setTimer = o.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms).unref());
   let running = false, ready = false, restarts = 0, child: ChildProcess | undefined;
   let widget: WidgetState | undefined; // kept, so a restarted helper shows it again
@@ -72,7 +74,7 @@ export function createTray(o: {
       setTimer(launch, AGAIN);
     };
     try {
-      mine = child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', TRAY_PS1],
+      mine = child = spawn(POWERSHELL, psCommand(TRAY_PS1, true),
         { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, DASHY_PANEL: PANEL_CS } });
     } catch {
       child = undefined;

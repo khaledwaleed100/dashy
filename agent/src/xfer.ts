@@ -6,6 +6,7 @@ import * as fs from 'node:fs/promises';
 import { basename } from 'node:path';
 import { sanitizeName, uniqueName } from './fileNames.ts';
 import type { ServerMsg } from './protocol.ts';
+import { stamp } from './log.ts';
 
 export const XFER_MSG = {
   unknown: "That transfer isn't running any more.",
@@ -111,7 +112,7 @@ export function createXfer(o: { store: FileStore; room(): Promise<Room>; push(de
   const changed: ((t: UiTransfer) => void)[] = [];
   const saved: ((e: { names: string[]; phone: string }) => void)[] = [];
   const quiet = (p: Promise<unknown>) => p.then(() => undefined, () => undefined);
-  const log = (e: unknown) => console.warn(`[${new Date().toLocaleTimeString()}] transfer: ${(e as NodeJS.ErrnoException)?.code ?? (e as Error)?.name ?? 'error'}`); // never the message: it can hold a file name
+  const log = (e: unknown) => console.warn(`${stamp()} transfer: ${(e as NodeJS.ErrnoException)?.code ?? (e as Error)?.name ?? 'error'}`); // never the message: it can hold a file name
 
   const isFinal = (f: Offer) => f.state !== 'asking' && f.state !== 'running';
   const open = () => [...offers.values()].filter((f) => !isFinal(f));

@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { CONNECTION, Session } from './session';
 import { PAIR_MESSAGES } from './pair-probe';
+import { parsePairing } from './pairing';
 
 const GOOD = '{"url":"ws://1.2.3.4:8787","token":"t"}';
 
@@ -30,16 +31,10 @@ describe('Session', () => {
     expect(conn.connect).not.toHaveBeenCalled();
   });
 
-  it('rejects an invalid code with the user-facing message', () => {
-    const s = setup().make();
-    expect(s.pairFromText('nope')).toBe(false);
-    expect(s.error()).toBe('That is not a valid pairing code.');
-  });
-
-  it('pairs from valid text and saves it', () => {
+  it('pairs and saves it', () => {
     const { conn, make } = setup();
     const s = make();
-    expect(s.pairFromText(GOOD)).toBe(true);
+    s.pairWith(parsePairing(GOOD)!);
     expect(JSON.parse(localStorage.getItem('pairing')!)).toEqual({ url: 'ws://1.2.3.4:8787', token: 't' });
     expect(conn.connect).toHaveBeenCalledWith({ url: 'ws://1.2.3.4:8787', token: 't' });
     expect(s.paired()).toBe(true);
@@ -48,7 +43,7 @@ describe('Session', () => {
   it('unpair disconnects and forgets', () => {
     const { conn, make } = setup();
     const s = make();
-    s.pairFromText(GOOD);
+    s.pairWith(parsePairing(GOOD)!);
     s.unpair();
     expect(s.paired()).toBe(false);
     expect(localStorage.getItem('pairing')).toBeNull();

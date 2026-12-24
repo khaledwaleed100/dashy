@@ -97,11 +97,12 @@ jobs:
           # fixed names only on a normal release: the README's "latest" links point at them
           if [ -z "$PRE" ]; then FILES+=(dashy.apk dashy-windows.zip); fi
           gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
-          **What's new in 0.14.1**
-          - This is 0.13 with the new icon. It replaces 0.14.0, which would not install on a phone.
-          - The new icon, Two clear screens: your laptop seen through your phone, with an orange D. It is on the phone, on the laptop and inside both.
-          - New icons inside the app and the laptop window, drawn the same way, in the colours of your theme.
-          - The icon beside the clock has its own file and looks sharper.
+          **What's new in 0.15.0**
+          - Touchpad: tap **See the screen** to see where you are moving from another room. A close-up follows the pointer, or see the whole screen.
+          - **Stay connected in the background**: one switch, also offered on Home, so your laptop still reaches your phone while you use other apps.
+          - Dashy keeps 3 PowerShell programs running instead of 7. One more starts for a while when a feature needs it.
+          - Live on the Screen page is quicker.
+          - Unused and repeated code removed.
 
           **Update the phone and the laptop, both.** Install the new `.apk` over the old app. On the laptop, quit Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired.
 
@@ -110,7 +111,7 @@ jobs:
           **Windows or your antivirus may warn you** because the app is new and unsigned: in "Windows protected your PC" click **More info**, then **Run anyway**. If your antivirus removes a file, allow the Dashy folder.
 
           **Limits**
-          - With Dashy closed on the phone, files, links and ringing need **Alerts on this phone** turned on.
+          - With Dashy closed on the phone, files, links and ringing need **Stay connected in the background** turned on.
           - Windows notifications have no Open button. Dropped files are copied first. The widget is a small card, not a Windows 11 widget.
           - "Total silence" or being off the Wi-Fi keeps ringing quiet. "Force stop", battery savers or a sleeping laptop stop a file.
           - Files over 4 GB don't fit on a FAT32 USB drive. Some cloud files must be saved on the phone before sharing.

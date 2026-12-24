@@ -1,5 +1,6 @@
-import { Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session } from './session';
+import { pageVisible } from './page-visible';
 
 export type PadView = 'near' | 'whole';
 type Shot = { jpeg: string; w: number; h: number; x: number; y: number };
@@ -39,7 +40,7 @@ export class PadScreen {
   protected readonly shot = signal<Shot | null>(null);
   protected readonly error = signal('');
   private readonly area = signal({ w: 0, h: 0 });
-  private readonly visible = signal(document.visibilityState !== 'hidden');
+  private readonly visible = pageVisible();
   protected readonly box = computed(() => {
     const s = this.shot(), a = this.area();
     if (!s) return { w: 0, h: 0 };
@@ -50,9 +51,6 @@ export class PadScreen {
   private hurry: (() => void) | null = null; // ends a resting wait
 
   constructor() {
-    const onVis = () => this.visible.set(document.visibilityState !== 'hidden');
-    document.addEventListener('visibilitychange', onVis);
-    inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', onVis));
     effect((onCleanup) => {
       if (typeof ResizeObserver === 'undefined') return;
       const ro = new ResizeObserver(() => this.measure());

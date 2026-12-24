@@ -132,13 +132,12 @@ test('worker script: keep awake and power mode ops use the execution state and o
   assert.ok(WORKER_PS1.includes('PowerGetEffectiveOverlayScheme') && WORKER_PS1.includes('PowerSetActiveOverlayScheme'));
   assert.ok(WORKER_PS1.includes('powrprof.dll'));
   for (const g of ['961cc777-2547-4f9d-8174-7d86181b8a7a', '00000000-0000-0000-0000-000000000000', 'ded574b5-45a0-4f42-8737-46345c09c238']) assert.ok(WORKER_PS1.toLowerCase().includes(g), g);
-  for (const op of ["'awake'", "'awakeGet'", "'powerMode'", "'powerModeSet'"]) assert.ok(WORKER_PS1.includes(op), op);
+  for (const op of ["'awake'", "'awakeGet'", "'powerModeSet'"]) assert.ok(WORKER_PS1.includes(op), op);
   assert.ok(WORKER_PS1.includes('ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x1, ES_DISPLAY_REQUIRED = 0x2'));
   assert.ok(WORKER_PS1.includes('f |= ES_SYSTEM_REQUIRED') && WORKER_PS1.includes('f |= ES_DISPLAY_REQUIRED'));
   assert.ok(!/SetThreadExecutionState\(f\) == 0/.test(WORKER_PS1), 'a 0 return is not a failure');
   assert.match(block('awake'), /\$script:awakeOn = /);
   assert.match(block('awake'), /\[Pwr\]::Hold\(/);
-  assert.match(block('powerMode'), /catch \{ \$data = \$null \}/);
   assert.match(block('powerModeSet'), /\$data\.mode = \$null/);
   // awake, awakeGet and powerModeSet all answer { holding, screen, mode } so the agent needs one call
   for (const op of ['awake', 'awakeGet', 'powerModeSet']) assert.match(block(op), /Get-PowerInfo/, op);

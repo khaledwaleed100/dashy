@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { open as openFile, rename, rm } from 'node:fs/promises';
 import type { Reading } from './collect.ts';
+import { stamp } from './log.ts';
 
 // The last 24 hours, one point a minute. t is the start of the minute (wall clock); points only ever go forward.
 export type Point = [t: number, cpu: number, cpuTemp: number | null, gpu: number | null, gpuTemp: number | null, ram: number, battery: number | null, top: string | null];
@@ -115,7 +116,7 @@ export function createHistory(d: { now: () => number; mono?: () => number; load?
         settle(d.now());
         return held ? undefined : d.save?.([...points, ...current()].slice(-MAX_POINTS));
       }).catch((e) => {
-        if (!warned) console.warn(`[${new Date().toLocaleTimeString()}] could not save the history: ${(e as Error).message}`);
+        if (!warned) console.warn(`${stamp()} could not save the history: ${(e as Error).message}`);
         warned = true;
       });
       return saving;
@@ -130,7 +131,7 @@ export function fileHistoryStore(path: string) {
     load(): unknown {
       try {
         if (statSync(path).size > MAX_FILE) {
-          console.warn(`[${new Date().toLocaleTimeString()}] the history file is over 5 MB and was not read`);
+          console.warn(`${stamp()} the history file is over 5 MB and was not read`);
           return null;
         }
         return JSON.parse(readFileSync(path, 'utf8'));

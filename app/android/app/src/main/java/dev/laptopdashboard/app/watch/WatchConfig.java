@@ -1,12 +1,8 @@
 package dev.laptopdashboard.app.watch;
 
-import java.io.ByteArrayOutputStream;
+import dev.laptopdashboard.app.net.PrivateFile;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -48,7 +44,7 @@ final class WatchConfig {
     /** Never fails: a missing or damaged file means alerts are off. */
     static synchronized WatchConfig load(File file) {
         try {
-            JSONObject o = new JSONObject(read(file));
+            JSONObject o = new JSONObject(PrivateFile.read(file));
             String device = text(o, "device"), url = text(o, "url"), token = text(o, "token");
             if (device.isEmpty() || !Boolean.TRUE.equals(o.opt("on")) || !valid(url, token)) return off(device, Boolean.TRUE.equals(o.opt("refused")));
             List<Long> seen = new ArrayList<>();
@@ -107,7 +103,6 @@ final class WatchConfig {
         return true;
     }
 
-    // Written whole, then renamed over, so a phone switched off half-way keeps the old file.
     private static void save(File file, WatchConfig c) throws IOException {
         JSONObject o = new JSONObject();
         try {
@@ -117,27 +112,7 @@ final class WatchConfig {
         } catch (JSONException e) {
             throw new IOException("settings");
         }
-        File tmp = new File(file.getPath() + ".tmp");
-        boolean saved = false;
-        try {
-            try (FileOutputStream out = new FileOutputStream(tmp)) {
-                out.write(o.toString().getBytes(StandardCharsets.UTF_8));
-                out.getFD().sync();
-            }
-            saved = tmp.renameTo(file);
-        } finally {
-            if (!saved) tmp.delete(); // it may hold the code
-        }
-        if (!saved) throw new IOException("rename");
-    }
-
-    private static String read(File file) throws IOException {
-        try (InputStream in = new FileInputStream(file)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[4096];
-            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        }
+        PrivateFile.write(file, o.toString());
     }
 
     private static String text(JSONObject o, String key) {

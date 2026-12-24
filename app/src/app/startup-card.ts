@@ -2,6 +2,7 @@ import { Component, DestroyRef, computed, effect, inject, signal, untracked } fr
 import type { StartupInfo } from './protocol';
 import { Session } from './session';
 import { onResume } from './watch';
+import { has, lacks } from './features';
 
 const WAIT = 14_000; // the laptop gives itself 12 s: its own message should arrive first
 
@@ -39,8 +40,8 @@ export class StartupCard {
   protected readonly pending = signal(false);
   protected readonly failed = signal(false);
   // the same release brought alerts and this, and only alerts is listed
-  protected readonly old = computed(() => this.conn.state() === 'online' && !!this.conn.features() && !this.conn.features()!.includes('alerts'));
-  private readonly ready = computed(() => this.conn.state() === 'online' && !!this.conn.features()?.includes('alerts'));
+  protected readonly old = computed(() => this.conn.state() === 'online' && lacks(this.conn, 'alerts'));
+  private readonly ready = computed(() => this.conn.state() === 'online' && has(this.conn, 'alerts'));
   private generation = 0; // a reply for an earlier laptop or connection is dropped
 
   constructor() {

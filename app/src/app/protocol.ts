@@ -46,9 +46,6 @@ export type PowerMode = 'efficiency' | 'balanced' | 'performance';
 /** Reply of `power.get`: `until` is the epoch ms the laptop may sleep again, null = until turned off. */
 export type PowerInfo = { keepAwake: boolean; screen: boolean; until: number | null; mode: PowerMode | null };
 
-/** One entry of `file.list`: a file in the laptop's "To phone" folder (`at` = modified time, epoch ms). */
-export type OutFile = { name: string; size: number; at: number };
-
 /** Reply of `sensors.get`: why there is or isn't a processor temperature. off: nothing answers, or it is something else. */
 export type LhmState = 'ok' | 'off' | 'locked' | 'no-temp';
 /** Reply of `startup.get` / `startup.set`. other: a Dashy in another folder is the one that starts with Windows. */

@@ -3,6 +3,7 @@
 // UNVERIFIED on real hardware: written from the Get-StartApps / System.Drawing docs, not run here.
 import { execFile, spawn } from 'node:child_process';
 import type { AppEntry, AppSource } from './apps.ts';
+import { POWERSHELL, psCommand } from './powershell.ts';
 
 export type RunPs = (script: string, timeoutMs: number, input?: string) => Promise<string>;
 
@@ -123,7 +124,7 @@ const isFilePath = (id: string) => /^[A-Za-z]:\\/.test(id) || /^\{[0-9A-Fa-f]{8}
 // powershell.exe in its own process; `input` goes to stdin, which is then closed.
 export const runPowerShell = (script: string, timeoutMs: number, input?: string, exec: typeof execFile = execFile): Promise<string> =>
   new Promise((resolve, reject) => {
-    const c = exec('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+    const c = exec(POWERSHELL, psCommand(script),
       { timeout: timeoutMs, windowsHide: true, maxBuffer: 32 * 1024 * 1024 },
       (err, out) => (err ? reject(err) : resolve(String(out))));
     c.stdin?.on('error', () => {});

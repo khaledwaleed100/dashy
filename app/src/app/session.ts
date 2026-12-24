@@ -66,13 +66,6 @@ export class Session {
     }
   }
 
-  pairFromText(text: string): boolean {
-    const p = parsePairing(text.trim());
-    if (!p) { this.error.set('That is not a valid pairing code.'); return false; }
-    this.pairWith(p);
-    return true;
-  }
-
   pairWith(p: Pairing, name: string | null = null): void {
     // another laptop: nothing queued or running may reach it
     if (this.pairingId() && this.pairingId() !== p.token) this.tellFiles((f) => f.clearPairing());

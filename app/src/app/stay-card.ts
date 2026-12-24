@@ -1,6 +1,7 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { CONNECTION } from './session';
 import { Watch, onResume } from './watch';
+import { has } from './features';
 
 const HIDDEN = 'stay-hidden-'; // + the step that was put away
 
@@ -38,7 +39,7 @@ export class StayCard {
   private readonly hidden = signal<string[]>(['on', 'battery'].filter((s) => { try { return localStorage.getItem(HIDDEN + s) !== null; } catch { return false; } }));
   protected readonly step = computed<'on' | 'battery' | null>(() => {
     const s = this.watch.status();
-    if (!s || !this.conn.features()?.includes('watch')) return null;
+    if (!s || !has(this.conn, 'watch')) return null;
     const want = s.state === 'off' || s.state === 'stopped' ? 'on' : this.watch.on() && !s.batteryUnrestricted ? 'battery' : null;
     return want && !this.hidden().includes(want) ? want : null;
   });

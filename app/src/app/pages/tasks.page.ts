@@ -8,6 +8,7 @@ import type { TaskGroup } from '../protocol';
 import { ScrollFade } from '../scroll-fade';
 import { Session } from '../session';
 import { filterTasks, sortTasks, type TaskSort } from '../tasks-util';
+import { has } from '../features';
 
 @Component({
   selector: 'app-tasks-page',
@@ -84,7 +85,7 @@ export class TasksPage {
   protected readonly query = signal('');
   private readonly all = signal<TaskGroup[]>([]);
   protected readonly loaded = signal(false);
-  protected readonly checks = computed(() => !!this.conn.features()?.includes('hidden'));
+  protected readonly checks = computed(() => has(this.conn, 'hidden'));
   protected readonly noWindow = signal(false);
   protected readonly details = signal<string | null>(null);
   protected readonly canEnd = computed(() => this.all().find((t) => t.name.toLowerCase() === this.details()?.toLowerCase())?.canEnd === true);

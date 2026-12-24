@@ -1,13 +1,9 @@
 package dev.laptopdashboard.app.files;
 
 import android.content.Context;
-import java.io.ByteArrayOutputStream;
+import dev.laptopdashboard.app.net.PrivateFile;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -38,11 +34,8 @@ public final class Pairing {
 
     /** Never fails: a missing or damaged file means not paired. */
     static synchronized Pairing load(File file) {
-        try (InputStream in = new FileInputStream(file)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] b = new byte[4096];
-            for (int n; (n = in.read(b)) > 0 && out.size() < 65_536; ) out.write(b, 0, n);
-            JSONObject o = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+        try {
+            JSONObject o = new JSONObject(PrivateFile.read(file));
             return new Pairing(text(o, "url"), text(o, "token"), text(o, "name"), text(o, "device"));
         } catch (IOException | JSONException e) {
             return new Pairing("", "", "", "");
@@ -66,23 +59,12 @@ public final class Pairing {
         }
     }
 
-    // Written whole, then renamed over, so a phone switched off half-way keeps the old file.
     private static void write(File file, Pairing p) throws IOException {
-        File tmp = new File(file.getPath() + ".tmp");
-        boolean saved = false;
         try {
-            try (FileOutputStream out = new FileOutputStream(tmp)) {
-                JSONObject o = new JSONObject().put("url", p.url).put("token", p.token).put("name", p.name).put("device", p.device);
-                out.write(o.toString().getBytes(StandardCharsets.UTF_8));
-                out.getFD().sync();
-            }
-            saved = tmp.renameTo(file);
+            PrivateFile.write(file, new JSONObject().put("url", p.url).put("token", p.token).put("name", p.name).put("device", p.device).toString());
         } catch (JSONException e) {
             throw new IOException("settings");
-        } finally {
-            if (!saved) tmp.delete(); // it may hold the code
         }
-        if (!saved) throw new IOException("rename");
     }
 
     private static String text(JSONObject o, String key) {

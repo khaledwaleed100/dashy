@@ -20,6 +20,7 @@ import type { Outbox } from '../outbox.ts';
 import type { PhoneLink, RingState } from '../phoneLink.ts';
 import type { Copy, createRecentCopies } from '../recentCopies.ts';
 import { fileSource, MAX_FILES, type FileStore, type UiRoom, type UiTransfer, type Xfer } from '../xfer.ts';
+import { stamp } from '../log.ts';
 
 export type UiState = {
   closeWindow?: true; // another window has taken over, or Dashy is quitting
@@ -190,7 +191,7 @@ export function createUiApi(d: UiApiDeps) {
       d.config.token = token;
       try { d.save(d.config); } catch (e) {
         d.config.token = was;
-        console.warn(`[${new Date().toLocaleTimeString()}] could not save a new pairing code: ${(e as NodeJS.ErrnoException).code ?? 'unknown error'}`);
+        console.warn(`${stamp()} could not save a new pairing code: ${(e as NodeJS.ErrnoException).code ?? 'unknown error'}`);
         throw new Error("Couldn't save the new code.");
       }
       d.rekey(token);

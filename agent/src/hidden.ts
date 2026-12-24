@@ -26,14 +26,12 @@ export type HiddenDeps = {
   scan(path: string): Promise<ScanResult>;
   store?: { load(): unknown; save(state: unknown): void };
   alert(name: string, text: string): boolean; // false: not sent (switched off)
-  now?: () => number;
   cores: number; totalMem: number; windir: string; selfPid?: number;
 };
 
 const EVERY = 60_000, GAP = 150_000, FOR = 5 * 60_000, JITTER = 1_000, DAY = 86_400_000;
 const LIMIT = { cpu: 25, gpu: 40, mem: 15 } as const; // percent of the whole processor, of the graphics card, of all memory
 const METRICS = ['cpu', 'gpu', 'mem'] as const;
-type Metric = (typeof METRICS)[number];
 const KNOWN_DAYS = 3, TIMES = 2, A_DAY = 3, MAX_PROGRAMS = 300, MAX_OK = 100, WEIGHT = 1440, SIGN_BATCH = 40, MAX_SEEN = 600;
 
 const stripExe = (n: string) => n.replace(/\.exe$/i, '');
@@ -105,7 +103,6 @@ const isOk = (r: unknown): r is Ok => isObject(r) && typeof r.key === 'string' &
 const list = (v: unknown) => (Array.isArray(v) ? v : []);
 
 export function createHidden(d: HiddenDeps) {
-  const now = d.now ?? Date.now;
   const selfPid = d.selfPid ?? process.pid;
   const loaded = d.store?.load();
   const file = isObject(loaded) ? loaded : {};

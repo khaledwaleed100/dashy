@@ -1,13 +1,10 @@
+// Browsers refuse remote debugging on their default profile, so the agent uses its own profile folder per browser;
+// signing in to Google there once is remembered.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { findBrowsers } from './browsers.ts';
 import { connectCdp, type Cdp } from './cdp.ts';
-
-// UNVERIFIED on a real Windows laptop. Browsers refuse remote debugging on their default profile,
-// so the agent uses its own profile folder per browser; signing in to Google there once is remembered.
-export const findBrowser = (): string | null => findBrowsers(existsSync, process.env)[0]?.exe ?? null;
 
 async function pageSocket(port: number): Promise<string | null> {
   try {

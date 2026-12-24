@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { formatBytes } from '../bytes';
 import { EXTRAS_PLUGIN } from '../native/extras';
 import { FILES_PLUGIN, type PhoneTransfer, type Picked } from '../native/files';
@@ -7,6 +7,8 @@ import { savedText } from '../save-file';
 import { Session } from '../session';
 import { MAX_SAVE, ToPhone, type Download } from '../to-phone';
 import { OLD_LAPTOP, Transfers, laptopRoom, type Room } from '../transfers';
+import { lacks } from '../features';
+import { pageVisible } from '../page-visible';
 
 type Entry = { name: string; size: number };
 type Row = Entry & { dl: Download | undefined; orphan: boolean };
@@ -118,13 +120,13 @@ export class FilesPage {
   protected readonly oldText = OLD_LAPTOP;
   protected readonly fmt = formatBytes;
   protected readonly online = computed(() => this.conn.state() === 'online');
-  protected readonly old = computed(() => this.online() && this.conn.features()?.includes('xfer') === false);
+  protected readonly old = computed(() => this.online() && lacks(this.conn, 'xfer'));
   protected readonly busy = signal(false);
   protected readonly room = signal<Room | null>(null);
   protected readonly list = signal<Entry[]>([]);
   protected readonly loaded = signal(false);
   protected readonly listed = signal(true); // false after a first failed file.list (an old agent), until one succeeds
-  private readonly visible = signal(typeof document === 'undefined' || document.visibilityState !== 'hidden');
+  private readonly visible = pageVisible();
   private readonly ended = computed(() => this.transfers.list().filter((t) => !RUNNING.includes(t.state)).map((t) => t.id).join());
   protected readonly cleared = computed(() => !!this.ended());
 
@@ -139,9 +141,6 @@ export class FilesPage {
   protected readonly finished = computed(() => this.toPhone.downloads().some((d) => this.isFinal(d.state)));
 
   constructor() {
-    const onVis = () => this.visible.set(document.visibilityState !== 'hidden');
-    document.addEventListener('visibilitychange', onVis);
-    inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', onVis));
     let pairing: string | null = null;
     effect(() => {
       const id = this.session.pairingId();

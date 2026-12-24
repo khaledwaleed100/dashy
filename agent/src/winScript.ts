@@ -405,7 +405,6 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'mixerMute'  { try { $data = [Mix]::Mute([string]$r.app) } catch { $data = $null } }
       'awake'      { [Pwr]::Hold([bool]$r.on, [bool]$r.screen); $script:awakeOn = [bool]$r.on; $script:awakeScreen = ([bool]$r.on -and [bool]$r.screen); $data = Get-PowerInfo }
       'awakeGet'   { $data = Get-PowerInfo }
-      'powerMode'  { try { $data = Get-PowerMode } catch { $data = $null } }
       'powerModeSet' {
         # same shape as awakeGet; mode is the value read back, $null when Windows refused
         try { [Pwr]::SetOverlay([Guid]$PowerGuids[[string]$r.mode]); $data = Get-PowerInfo } catch { $data = Get-PowerInfo; $data.mode = $null }

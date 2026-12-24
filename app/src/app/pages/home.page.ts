@@ -9,6 +9,7 @@ import { StayCard } from '../stay-card';
 import { iconQueue } from '../icon-queue';
 import { DISCORD, QUICK_MAX, QuickActions, discordButton } from '../quick-actions';
 import { dropIndex } from '../quick-reorder';
+import { lacks } from '../features';
 
 const UPDATE = 'Update Dashy on your laptop to use this.';
 const SETUP_KEY = 'discord-setup-v1';
@@ -210,8 +211,7 @@ export class HomePage {
 
   /** A laptop whose Dashy can't press these keys yet. Unknown (not connected) isn't "old". */
   private tooOld(): boolean {
-    const f = this.conn.features();
-    if (!f || f.includes('discord')) return false;
+    if (!lacks(this.conn, 'discord')) return false;
     this.session.say(UPDATE, true);
     return true;
   }

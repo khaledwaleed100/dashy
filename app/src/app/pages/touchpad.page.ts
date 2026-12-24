@@ -4,17 +4,15 @@ import { createGestures, type PadAction } from '../gestures';
 import { chunkText, createSticky, type Sticky } from '../keyboard-keys';
 import { createBatcher } from '../move-batcher';
 import { HomeButton } from '../home-button';
-import { PadScreen, type PadView } from '../pad-screen';
+import { PadScreen } from '../pad-screen';
 import { PageHead } from '../page-head';
 import { PhoneKeyboard } from '../phone-keyboard';
 import { Session } from '../session';
-import { lacks } from '../features';
-import { onPageVisible } from '../page-visible';
+import { mediaQuery, onPageVisible } from '../page-visible';
 
 const SPEEDS = [{ id: 'slow', label: 'Slow', k: 0.8 }, { id: 'normal', label: 'Normal', k: 1.4 }, { id: 'fast', label: 'Fast', k: 2.2 }] as const;
 type SpeedId = (typeof SPEEDS)[number]['id'];
 const SPEED_KEY = 'touchpad-speed-v1';
-const VIEW_KEY = 'touchpad-screen-v1';
 const MODS: { id: keyof Sticky; label: string }[] = [{ id: 'ctrl', label: 'Ctrl' }, { id: 'alt', label: 'Alt' }, { id: 'shift', label: 'Shift' }, { id: 'win', label: 'Win' }];
 const KEYS: { id: string; label: string; aria: string }[] = [
   { id: 'Esc', label: 'Esc', aria: 'Escape' }, { id: 'Tab', label: 'Tab', aria: 'Tab' }, { id: 'Backspace', label: '⌫', aria: 'Backspace' }, { id: 'Delete', label: 'Del', aria: 'Delete' },
@@ -35,17 +33,12 @@ function loadSpeed(): SpeedId {
   return 'normal';
 }
 
-function loadView(): PadView | null {
-  try {
-    const v = localStorage.getItem(VIEW_KEY);
-    return v === 'near' || v === 'whole' ? v : null;
-  } catch { return null; }
-}
+const SIDEWAYS = '(orientation: landscape) and (min-width: 560px)'; // also in app.scss; the width: an upright phone with its keyboard up can be wider than high
 
 @Component({
   selector: 'app-touchpad-page',
   imports: [PageHead, HomeButton, PadScreen],
-  host: { '[class.kbopen]': 'kbOpen()', '[style.--kb-bottom]': 'kbBottom()', '[attr.data-link]': 'conn.state()', '(keydown.escape)': 'speedOpen.set(false)' },
+  host: { '[class.wide]': 'wide()', '[class.kbopen]': 'kbOpen()', '[style.--kb-bottom]': 'kbBottom()', '[attr.data-link]': 'conn.state()', '(keydown.escape)': 'speedOpen.set(false)' },
   template: `
     <app-page-head section="touchpad">
       <button class="chip speedbtn" [attr.aria-expanded]="speedOpen()" [attr.aria-label]="'Pointer speed: ' + speedLabel()" (click)="speedOpen.set(!speedOpen())">{{ speedLabel() }}</button>
@@ -61,17 +54,9 @@ function loadView(): PadView | null {
     </div>
     <div class="pad glass" role="group" aria-label="Touchpad. Drag to move the pointer."
       (pointerdown)="padDown($event)" (pointermove)="padMove($event)" (pointerup)="padUp($event)" (pointercancel)="padCancel($event)"
-      (contextmenu)="$event.preventDefault()">
-      @if (view(); as v) { <app-pad-screen [view]="v" /> }
-    </div>
-    <div class="see">
-      @if (view(); as v) {
-        <button class="chip" type="button" (click)="setView(v === 'near' ? 'whole' : 'near')">{{ v === 'near' ? 'Whole screen' : 'Close up' }}</button>
-        <button class="chip" type="button" (click)="setView(null)">Hide</button>
-      } @else {
-        <button class="chip" type="button" (click)="see()">See the screen</button>
-      }
-    </div>
+      (contextmenu)="$event.preventDefault()"></div>
+    @if (wide()) { <app-pad-screen /> }
+    @else { <p class="hint turn">Turn your phone sideways to see the laptop's screen. If it doesn't turn, switch on Auto-rotate.</p> }
     <div class="btns">
       @for (b of buttons; track b.id) {
         <button class="mb btn" [attr.aria-label]="b.label + ' mouse button'" (pointerdown)="btnDown($event, b.id)" (pointerup)="btnUp($event)" (pointercancel)="btnUp($event)" (lostpointercapture)="btnUp($event)"
@@ -85,7 +70,7 @@ function loadView(): PadView | null {
           (input)="typed($event)" (compositionstart)="composing = true" (blur)="composing = false" (compositionend)="composed($event)" (keydown)="fieldKey($event)"></textarea>
       }
       <button class="k kbtoggle" [class.kbhide]="kbOpen()" [attr.aria-expanded]="kbOpen()" [attr.aria-label]="kbOpen() ? 'Hide keyboard' : null"
-        (pointerdown)="barDown($event)" (pointerup)="barUp($event)" (click)="barClick($event)" (contextmenu)="$event.preventDefault()">{{ kbOpen() ? 'Hide' : 'Keyboard, pull up' }}</button>
+        (pointerdown)="barDown($event)" (pointerup)="barUp($event)" (click)="barClick($event)" (contextmenu)="$event.preventDefault()">{{ kbOpen() ? 'Hide' : wide() ? 'Keyboard' : 'Keyboard, pull up' }}</button>
       @if (kbOpen()) {
         <div class="keys" (mousedown)="$event.preventDefault()">
           @for (m of mods; track m.id) {
@@ -104,10 +89,9 @@ function loadView(): PadView | null {
     .speedbtn { flex: none; min-width: 72px; padding: 0 var(--s3); }
     .pop { position: absolute; z-index: 31; top: 56px; left: 0; right: 0; padding: var(--s3); border-radius: 20px; }
     .pop[hidden] { display: none; }
-    .pad { position: relative; flex: 1 1 0; min-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border-radius: 20px; }
-    .see { flex: none; display: flex; gap: var(--s2); margin-top: var(--s2); }
-    .see .chip { flex: 1; }
-    :host(.kbopen) .see { display: none; } /* the pad needs the room */
+    .pad { flex: 1 1 0; min-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border-radius: 20px; }
+    .turn { flex: none; margin: var(--s2) 0 0; font-size: 14px; text-align: center; }
+    :host(.kbopen) .turn { display: none; } /* the pad needs the room */
     .btns { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin-top: var(--s2); }
     .mb { min-height: 56px; font: 600 16px Barlow, sans-serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
     .speed { display: flex; gap: var(--s2); }
@@ -135,7 +119,21 @@ function loadView(): PadView | null {
     .k { min-height: var(--tap); border-radius: 14px; border: 1px solid var(--glass-border); background: var(--glass); color: var(--text); font: 600 15px Barlow, sans-serif; cursor: pointer; touch-action: manipulation;
       &.on { background: var(--glass-strong); border-color: var(--mint); }
       &:active { background: var(--glass-strong); }
-      &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } }`,
+      &:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; } }
+    /* sideways: the laptop's screen on the left, everything else on the right; with the keyboard open it takes the bottom */
+    :host(.wide) { display: grid; grid-template: 'screen head head' auto 'screen pad pad' minmax(0, 1fr) 'screen btns kb' auto / minmax(0, 1.8fr) minmax(144px, .66fr) minmax(72px, .33fr); column-gap: var(--s2); padding-bottom: calc(var(--s2) + var(--sab)); box-sizing: border-box;
+      app-pad-screen { grid-area: screen; }
+      app-page-head { grid-area: head; margin-bottom: var(--s2); }
+      .pad { grid-area: pad; }
+      .btns { grid-area: btns; }
+      .mb { min-height: var(--tap); }
+      .kb { grid-area: kb; margin: 0; }
+      .kb:not(.open) { margin-top: var(--s2); padding: 0; border-width: 1px; border-radius: 16px; .grip { display: none; } .kbtoggle { padding: 0; font-size: 14px; } }
+      .pop { left: auto; width: min(100%, 300px); } }
+    :host(.wide) ::ng-deep app-page-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* no room; still read out */
+    :host(.wide.kbopen) { grid-template-areas: 'screen pad pad' 'kb kb kb'; grid-template-rows: minmax(0, 1fr) auto; padding-bottom: 0;
+      app-page-head, .btns { display: none; }
+      .kb { margin-top: var(--s2); } }`,
 })
 export class TouchpadPage {
   private readonly session = inject(Session);
@@ -149,9 +147,7 @@ export class TouchpadPage {
   protected readonly lift = signal(0);
   protected readonly speedOpen = signal(false);
   protected readonly speedLabel = computed(() => SPEEDS.find((s) => s.id === this.speed())!.label);
-  private readonly picked = signal<PadView | null>(loadView());
-  private readonly tooOld = computed(() => lacks(this.conn, 'follow'));
-  protected readonly view = computed(() => (this.tooOld() ? null : this.picked()));
+  protected readonly wide = mediaQuery(SIDEWAYS);
   private readonly padScreen = viewChild(PadScreen);
   private barY: number | null = null; // where a finger landed on the bar
   private pulled = false; // it travelled: the click after it isn't a press
@@ -282,16 +278,6 @@ export class TouchpadPage {
     this.speed.set(id);
     this.speedOpen.set(false);
     try { localStorage.setItem(SPEED_KEY, id); } catch { /* not remembered */ }
-  }
-
-  // ---- the laptop's screen behind the pad ----
-  protected see(): void {
-    if (this.tooOld()) return this.session.say('Update Dashy on your laptop to see its screen here.', true);
-    this.setView('near');
-  }
-  protected setView(v: PadView | null): void {
-    this.picked.set(v);
-    try { if (v) localStorage.setItem(VIEW_KEY, v); else localStorage.removeItem(VIEW_KEY); } catch { /* not remembered */ }
   }
 
   // ---- keyboard ----

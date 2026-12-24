@@ -18,5 +18,5 @@ for await (const line of createInterface({ input: process.stdin })) {
   else if (mode === 'okfalse') say({ ok: false, error: 'capture failed' });
   else if (mode === 'badjpeg') say({ ok: true, jpeg: 'data:image/png;base64,AAAA', w: 10, h: 10 });
   else if (req.op === 'list') say({ ok: true, screens: mode === 'one' ? { id: 0, name: 'Screen 1', w: 1920, h: 1080, primary: true } : [{ id: 0, name: 'Screen 1', w: 1920, h: 1080, primary: true }, { id: 1, name: 'Screen 2', w: 2560, h: 1440, primary: false }, { id: -1, name: 'bad', w: 1, h: 1 }, { id: 2, w: 0, h: 1 }] });
-  else say({ ok: true, jpeg: JPEG, w: req.maxSide, h: (req.screenId ?? 0) + 1, quality: req.quality, ...(req.follow ? { px: Math.round((req.near ?? 0) * 100), py: 7 } : {}) });
+  else say({ ok: true, jpeg: JPEG, w: req.maxSide, h: (req.screenId ?? 0) + 1, quality: req.quality, ...(req.follow ? { px: 80, py: 7 } : {}) });
 }

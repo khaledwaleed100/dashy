@@ -13,3 +13,11 @@ export function pageVisible(): Signal<boolean> {
   onPageVisible((v) => visible.set(v));
   return visible;
 }
+
+/** Whether a CSS media query holds, kept up to date. */
+export function mediaQuery(query: string): Signal<boolean> {
+  const m = window.matchMedia?.(query), hit = signal(!!m?.matches), tell = () => hit.set(!!m?.matches);
+  m?.addEventListener?.('change', tell);
+  inject(DestroyRef).onDestroy(() => m?.removeEventListener?.('change', tell));
+  return hit;
+}

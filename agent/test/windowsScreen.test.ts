@@ -86,7 +86,7 @@ test('the process is closed after a quiet while, and the next call starts anothe
 
 test('following the pointer: the ask reaches the process and its place comes back', async () => {
   const h = harness('ok');
-  assert.deepEqual((await h.source.peek({ screenId: undefined, maxSide: 800, quality: 50, follow: true, near: 0.8 })).pointer, { x: 80, y: 7 });
+  assert.deepEqual((await h.source.peek({ screenId: undefined, maxSide: 800, quality: 50, follow: true })).pointer, { x: 80, y: 7 });
   assert.equal((await h.source.peek({ screenId: undefined, maxSide: 800, quality: 50 })).pointer, undefined);
 });
 

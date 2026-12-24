@@ -17,6 +17,8 @@ h1, .brand { margin: 0; font: 600 26px/1 Barlow, sans-serif; letter-spacing: -.0
 
 /* The Touchpad has no app header and never scrolls: it is exactly one screen high. */
 .page.fit { display: flex; flex-direction: column; box-sizing: border-box; height: 100dvh; overflow: hidden; padding-top: calc(var(--s2) + var(--sat)); padding-bottom: 0; }
+/* Sideways it shows the laptop's screen too (SIDEWAYS in touchpad.page.ts), clear of the camera hole at either end. */
+@media (orientation: landscape) and (min-width: 560px) { .page.fit { max-width: none; padding-inline: calc(var(--page-x) + var(--sal)) calc(var(--page-x) + var(--sar)); } }
 
 /* Home over the page that is leaving, seen only through the hole home-button.ts cuts: nothing until then. */
 .behind { position: fixed; inset: 0; z-index: 40; overflow: hidden; contain: strict; will-change: transform; clip-path: polygon(0 0, 0 0, 0 0); }

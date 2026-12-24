@@ -232,6 +232,26 @@ async function checkTouchInput(browser, base, pairing, fail) {
   };
   const padPt = async (page, dx = 0, dy = 0) => { const b = await page.locator('.pad').boundingBox(); return { x: b.x + b.width / 2 + dx, y: b.y + b.height / 2 + dy }; };
 
+  // (0) sideways: the laptop's screen beside the pad, all in view, and the pad still moves the pointer
+  await scenario('sideways', async ({ page, cdp, vp }) => {
+    await page.locator('app-pad-screen img').waitFor({ timeout: 8000 }).catch(() => fail(route, 'sideways', 'no picture of the laptop beside the pad'));
+    const box = async (s) => page.locator(s).first().boundingBox();
+    const screen = await box('app-pad-screen'), pad = await box('.pad'), bar = await box('.kbtoggle');
+    if (screen.x + screen.width > pad.x) fail(route, 'sideways', 'the picture and the pad overlap');
+    if (pad.height < 80 || bar.y + bar.height > vp.height + 0.5) fail(route, 'sideways', `the pad is ${pad.height} px high, the keyboard bar ends at ${bar.y + bar.height} of ${vp.height}`);
+    const p = await padPt(page, -40);
+    await dragTouch(cdp, p, { x: p.x + 80, y: p.y }, 8, 80);
+    await touch(cdp, 'touchEnd', []);
+    await sleep(400);
+    if (sum(readLog(), 'move', 1) < 60) fail(route, 'sideways', 'a drag on the pad did not move the pointer');
+    clearLog();
+    const q = { x: screen.x + 100, y: screen.y + 100 };
+    await dragTouch(cdp, q, { x: q.x + 80, y: q.y }, 8, 40);
+    await touch(cdp, 'touchEnd', []);
+    await sleep(400);
+    if (readLog().length) fail(route, 'sideways', 'a finger on the picture did something on the laptop');
+  }, { width: 800, height: 336 });
+
   // (a) one finger drag of ~120 px: summed moves are roughly 120 x the Normal speed (1.4), within 25 %
   await scenario('drag-moves', async ({ page, cdp }) => {
     const c = await padPt(page);

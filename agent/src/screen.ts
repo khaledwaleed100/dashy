@@ -5,8 +5,8 @@ import { stamp } from './log.ts';
 export type ScreenInfo = { id: number; name: string; w: number; h: number; primary: boolean };
 type Picture = { jpeg: string; w: number; h: number; pointer?: { x: number; y: number } }; // jpeg = data URL; pointer: in the picture's own pixels
 export type ScreenShot = Picture & { at: number };
-// follow: the screen the pointer is on, whatever screenId says; near (width / height): only a piece of that shape around the pointer
-export type PeekAsk = { screenId: number | undefined; maxSide: number; quality: number; follow?: true; near?: number };
+// follow: the screen the pointer is on, whatever screenId says
+export type PeekAsk = { screenId: number | undefined; maxSide: number; quality: number; follow?: true };
 export type ScreenSource = {
   list(): Promise<ScreenInfo[]>;
   // screenId undefined = the primary screen. An id that does not exist is a CaptureError with stage 'noscreen'.
@@ -80,8 +80,7 @@ export function createScreen(o: { source: ScreenSource; now?: () => number; list
       const maxSide = clamp(a.maxSide, 400, 2000, 1400), quality = clamp(a.quality, 40, 90, 70);
       const given = a.screenId;
       if (given !== undefined && !(typeof given === 'number' && Number.isInteger(given) && given >= 0)) return Promise.reject(new Error('Which screen?'));
-      const shape = typeof a.near === 'number' && a.near > 0 ? Math.min(3, Math.max(0.3, a.near)) : undefined;
-      const ask: PeekAsk = { screenId: given, maxSide, quality, ...(a.follow === true ? { follow: true, ...(shape ? { near: shape } : {}) } : {}) };
+      const ask: PeekAsk = { screenId: given, maxSide, quality, ...(a.follow === true ? { follow: true } : {}) };
       const key = JSON.stringify(ask);
       const shared = running.get(key);
       if (shared) return shared;
@@ -112,7 +111,7 @@ const FAKE_SCREENS: ScreenInfo[] = [
 export function fakeScreenSource(): ScreenSource {
   return {
     async list() { return FAKE_SCREENS.map((s) => ({ ...s })); },
-    async peek({ screenId: asked, maxSide, quality, follow, near }) {
+    async peek({ screenId: asked, maxSide, quality, follow }) {
       const screenId = asked ?? 0;
       const s = FAKE_SCREENS.find((x) => x.id === screenId);
       if (!s) throw new CaptureError('noscreen');
@@ -121,7 +120,7 @@ export function fakeScreenSource(): ScreenSource {
       const com = Buffer.alloc(4 + text.length);
       com.writeUInt16BE(0xfffe, 0); com.writeUInt16BE(2 + text.length, 2); text.copy(com, 4);
       const jpeg = Buffer.concat([PIXEL.subarray(0, 2), com, PIXEL.subarray(2)]);
-      const w = Math.max(1, Math.round(s.w * k)), h = near ? Math.max(1, Math.round(w / near)) : Math.max(1, Math.round(s.h * k));
+      const w = Math.max(1, Math.round(s.w * k)), h = Math.max(1, Math.round(s.h * k));
       return { jpeg: JPEG_PREFIX + jpeg.toString('base64'), w, h, ...(follow ? { pointer: { x: Math.round(w / 2), y: Math.round(h / 2) } } : {}) };
     },
   };

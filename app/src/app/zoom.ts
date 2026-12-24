@@ -19,6 +19,8 @@ export interface Zoom {
   clear(): void;
   /** A new picture: back to fit. */
   reset(box: Size, content: Size): void;
+  /** Zoomed in: moves the least that brings this point of the picture (0 to 1 each way) a quarter of the box inside the edges. */
+  reveal(x: number, y: number): void;
   /** The box changed size: keep the zoom and the centre point, stay inside the edges. */
   setBox(box: Size): void;
 }
@@ -98,6 +100,13 @@ export function createZoom(o: { min?: number; max?: number } = {}): Zoom {
       box = { ...b }; content = { ...c };
       v = { scale: 1, x: 0, y: 0 };
       last = null;
+      clamp();
+    },
+    reveal(x, y) {
+      if (v.scale <= 1.01) return;
+      const f = fitted();
+      const into = (at: number, room: number) => Math.max(0, room / 4 - at) - Math.max(0, at - (room * 3) / 4);
+      v = { scale: v.scale, x: v.x + into(v.x + x * f.w * v.scale, box.w), y: v.y + into(v.y + y * f.h * v.scale, box.h) };
       clamp();
     },
     setBox(b) {

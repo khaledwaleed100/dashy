@@ -86,7 +86,7 @@ test('screen script: arguments come from stdin only, and the script text takes n
   assert.match(SCREEN_PS1, /while \(\$null -ne \(\$raw = \[Console\]::In\.ReadLine\(\)\)\)/);
   assert.match(SCREEN_PS1, /FromBase64String\(\$raw\.Trim\(\)\)/);
   for (const bad of ['$args', '$env:', 'param(', '$MyInvocation', 'Read-Host', '$input']) assert.ok(!SCREEN_PS1.includes(bad), bad);
-  for (const key of ['op', 'screenId', 'maxSide', 'quality', 'follow', 'near']) assert.ok(SCREEN_PS1.includes(`$req.${key}`), key);
+  for (const key of ['op', 'screenId', 'maxSide', 'quality', 'follow']) assert.ok(SCREEN_PS1.includes(`$req.${key}`), key);
   assert.ok(!SCREEN_PS1.includes('$req.screen '), 'the argument is screenId');
 });
 

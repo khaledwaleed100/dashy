@@ -1,11 +1,10 @@
 // Screen capture for Windows: its OWN PowerShell (see windowsScreen.ts), never the shared helper, so a compile error
 // or a hang here can only disable the pictures. It stays while pictures are being asked for. Each request is ONE line on
-// stdin, base64 JSON { op, screenId, follow, near, maxSide, quality }, and each answer one UTF-8 JSON line (no BOM) on stdout:
+// stdin, base64 JSON { op, screenId, follow, maxSide, quality }, and each answer one UTF-8 JSON line (no BOM) on stdout:
 // { ok, screens } for list, { ok, jpeg, w, h } for peek (with px, py when following: where the pointer is in the picture),
 // or { ok:false, error:'capture failed', stage, type }: stage is compile/request/list/noscreen/capture/encode and type the exception
 // type name, never message text (which can hold paths). The agent logs them in its own window; nothing from here reaches the phone.
 // An omitted screenId means the primary screen; one that does not exist is stage noscreen. follow: the screen the pointer is on;
-// near (width / height): only a piece of that shape around the pointer.
 // UNVERIFIED on real hardware: written from the documented System.Drawing / user32 APIs, not run here.
 // The C# targets Windows PowerShell 5.1 (C# 5): no dollar signs or backticks inside it, and the closing quote-at sits at column 0.
 // The process is made DPI-aware (per-monitor v2, else system) BEFORE any screen API is touched, so sizes are real pixels.
@@ -56,21 +55,11 @@ public static class ScreenCap {
   // The encoded picture never exceeds 6 000 000 bytes (8 000 000 as base64): quality drops until it fits.
   const int MaxBytes = 6000000;
 
-  // How much of the screen's height the piece around the pointer shows.
-  const double Piece = 0.55;
-
-  // The screen the pointer is on, or a piece of it around the pointer, with the pointer's place in the picture.
-  public static Shot Follow(double near, int maxSide, int quality) {
+  // The screen the pointer is on, with the pointer's place in the picture.
+  public static Shot Follow(int maxSide, int quality) {
     Stage = "capture";
     Point p = Cursor.Position;
     Rectangle r = Screen.FromPoint(p).Bounds;
-    if (near > 0) {
-      int h = (int)Math.Round(r.Height * Piece), w = (int)Math.Round(h * near);
-      if (w > r.Width) { w = r.Width; h = Math.Min(r.Height, (int)Math.Round(w / near)); }
-      r = new Rectangle(
-        Math.Max(r.Left, Math.Min(r.Right - w, p.X - w / 2)),
-        Math.Max(r.Top, Math.Min(r.Bottom - h, p.Y - h / 2)), w, h);
-    }
     Shot s = Capture(r.X, r.Y, r.Width, r.Height, maxSide, quality);
     s.X = (int)Math.Round((p.X - r.X) * (double)s.W / r.Width);
     s.Y = (int)Math.Round((p.Y - r.Y) * (double)s.H / r.Height);
@@ -171,7 +160,7 @@ while ($null -ne ($raw = [Console]::In.ReadLine())) {
       $where = ''
       if ($req.follow) {
         $stage = 'capture'
-        try { $shot = [ScreenCap]::Follow([double]$req.near, $maxSide, $quality) }
+        try { $shot = [ScreenCap]::Follow($maxSide, $quality) }
         catch { $stage = [ScreenCap]::Stage; throw }
         $where = ',"px":' + $shot.X + ',"py":' + $shot.Y
       } else {

@@ -5,7 +5,7 @@ import { FastLink } from '../fast-link';
 import { SAVE_FILE, savedText } from '../save-file';
 import { Session } from '../session';
 import { Skeleton } from '../skeleton';
-import { createZoom, type Size, type View } from '../zoom';
+import { ZoomPane } from '../zoom-pane';
 import { has } from '../features';
 import { onPageVisible } from '../page-visible';
 
@@ -29,11 +29,11 @@ const FAILED = "Couldn't capture the screen. The laptop may be locked.";
         }
       </div>
     }
-    <div #area class="area glass" [class.has]="shot()" [class.dim]="loading()" [style.--ar]="ratio()" (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up($event)" (pointercancel)="cancel($event)"
+    <div #area class="area glass" [class.has]="shot()" [class.dim]="loading()" [style.--ar]="ratio()" (pointerdown)="shot() && pane.down($event)" (pointermove)="pane.move($event)" (pointerup)="pane.up($event)" (pointercancel)="pane.cancel($event)"
       (contextmenu)="$event.preventDefault()">
       @if (shot(); as s) {
-        <img [src]="s.jpeg" alt="Your laptop's screen" draggable="false" [style.width.px]="size().w" [style.height.px]="size().h"
-          [style.transform]="'translate(' + view().x + 'px, ' + view().y + 'px) scale(' + view().scale + ')'" />
+        <img [src]="s.jpeg" alt="Your laptop's screen" draggable="false" [style.width.px]="pane.size().w" [style.height.px]="pane.size().h"
+          [style.transform]="'translate(' + pane.view().x + 'px, ' + pane.view().y + 'px) scale(' + pane.view().scale + ')'" />
       } @else if (busy()) {
         <app-skeleton class="sk" [rows]="5" />
       } @else {
@@ -88,13 +88,10 @@ export class ScreenPage {
     const of = all.find((x) => (s.screenId === undefined ? x.primary : x.id === s.screenId));
     return of ? ` on ${of.name}` : '';
   });
-  protected readonly view = signal<View>({ scale: 1, x: 0, y: 0 });
-  protected readonly size = signal<Size>({ w: 0, h: 0 });
+  protected readonly pane = new ZoomPane(() => this.area()?.nativeElement);
   private readonly visible = signal(document.visibilityState !== 'hidden');
   private readonly area = viewChild<ElementRef<HTMLElement>>('area');
 
-  private readonly zoom = createZoom();
-  private readonly fingers = new Set<number>();
   private current: Promise<void> | null = null; // the one screen.peek that may be on its way
   private again = false; // another screen was chosen while it was on its way
   private gen = 0; // bumped when a picture on its way is no longer wanted (another screen or laptop)
@@ -108,7 +105,7 @@ export class ScreenPage {
 
   constructor() {
     inject(FastLink).use(inject(DestroyRef));
-    onPageVisible((v) => { this.visible.set(v); if (!v) { this.hides++; this.drop(); } });
+    onPageVisible((v) => { this.visible.set(v); if (!v) { this.hides++; this.pane.drop(); } });
     inject(DestroyRef).onDestroy(() => {
       this.gone = true;
     });
@@ -148,7 +145,7 @@ export class ScreenPage {
     effect((onCleanup) => {
       const el = this.area()?.nativeElement;
       if (!el || typeof ResizeObserver === 'undefined') return;
-      const ro = new ResizeObserver(() => { this.zoom.setBox({ w: el.clientWidth, h: el.clientHeight }); this.sync(); });
+      const ro = new ResizeObserver(() => this.pane.measure());
       ro.observe(el);
       onCleanup(() => ro.disconnect());
     });
@@ -227,43 +224,8 @@ export class ScreenPage {
     this.shot.set(next);
     if (prev && !this.rezoom && prev.w === next.w && prev.h === next.h) return;
     this.rezoom = false;
-    const el = this.area()?.nativeElement;
-    el?.style.setProperty('--ar', String(next.w / next.h)); // the area takes the new shape before it is measured
-    this.zoom.reset({ w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 }, next);
-    this.sync();
-  }
-
-  private sync(): void {
-    this.view.set(this.zoom.view());
-    this.size.set(this.zoom.fitted());
-  }
-
-  protected down(e: PointerEvent): void {
-    if (!this.shot()) return;
-    e.preventDefault();
-    if (e.isPrimary && this.fingers.size > 0) this.drop(); // a primary touch means every tracked id is stale (a lost lift)
-    this.fingers.add(e.pointerId);
-    try { (e.currentTarget as Element).setPointerCapture?.(e.pointerId); } catch { /* not capturable: events still arrive over the picture */ }
-    this.zoom.pointerDown(this.point(e));
-    this.sync();
-  }
-  protected move(e: PointerEvent): void {
-    if (!this.fingers.has(e.pointerId)) return;
-    this.zoom.pointerMove(this.point(e));
-    this.sync();
-  }
-  protected up(e: PointerEvent): void {
-    if (!this.fingers.delete(e.pointerId)) return;
-    this.zoom.pointerUp(this.point(e));
-    this.sync();
-  }
-  protected cancel(e: PointerEvent): void { // never lostpointercapture: it also fires after every normal up
-    if (this.fingers.delete(e.pointerId)) this.zoom.pointerCancel(this.point(e));
-  }
-  private drop(): void { this.fingers.clear(); this.zoom.clear(); }
-  private point(e: PointerEvent): { id: number; x: number; y: number; t: number } {
-    const r = this.area()?.nativeElement.getBoundingClientRect();
-    return { id: e.pointerId, x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0), t: e.timeStamp };
+    this.area()?.nativeElement.style.setProperty('--ar', String(next.w / next.h)); // the area takes the new shape before it is measured
+    this.pane.reset(next);
   }
 
   protected async save(): Promise<void> {

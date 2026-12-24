@@ -15,6 +15,7 @@ describe('TouchpadPage', () => {
   let log: string[]; // ONE timeline for send and sendFast
 
   beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })); // held upright
     localStorage.clear();
     vi.useFakeTimers();
     state.set('online');
@@ -408,14 +409,14 @@ describe('TouchpadPage', () => {
     });
   });
 
-  it('only the pad has touch-action none; targets are reachable and the pad shows no program text', () => {
+  it('only the pad (and the picture beside it) has touch-action none; targets are reachable and the pad shows no program text', () => {
     const { el, pad } = render();
     expect(pad.textContent!.trim()).toBe('');
     expect(pad.classList.contains('pad')).toBe(true);
     const own = (document.head.textContent ?? '') + [...document.querySelectorAll('style')].map((s) => s.textContent).join('');
     const rules = own.split('}').filter((r) => r.includes('touch-action: none'));
     expect(rules.length).toBeGreaterThan(0);
-    expect(rules.every((r) => r.includes('.pad'))).toBe(true);
+    expect(rules.every((r) => r.includes('.pad') || r.includes('overflow: hidden'))).toBe(true);
     expect(el.querySelector('.pad ~ *')).not.toBeNull();
   });
 
@@ -714,34 +715,48 @@ describe('TouchpadPage', () => {
     });
   });
 
-  describe("the laptop's screen behind the pad", () => {
-    const pill = (el: HTMLElement, name: string) => [...el.querySelectorAll<HTMLElement>('.see button')].find((b) => b.textContent!.trim() === name);
-    const pic = () => ({ jpeg: 'data:image/jpeg;base64,AAAA', w: 400, h: 200, pointer: { x: 100, y: 50 }, at: 1 });
-    beforeEach(() => { features.set(['follow']); send.mockImplementation(async (cmd: string) => { log.push(cmd); return cmd === 'screen.peek' ? pic() : {}; }); });
+  describe("sideways, the laptop's screen beside the pad", () => {
+    let sideways = false, turned: () => void = () => {};
+    const turn = (on: boolean) => { sideways = on; turned(); };
+    const pic = (x = 100) => ({ jpeg: 'data:image/jpeg;base64,AAAA', w: 400, h: 200, pointer: { x, y: 50 }, at: 1 });
+    beforeEach(() => {
+      sideways = true; features.set(['follow']);
+      vi.stubGlobal('matchMedia', () => ({ get matches() { return sideways; }, addEventListener: (_: string, fn: () => void) => { turned = fn; }, removeEventListener: () => {} }));
+      send.mockImplementation(async (cmd: string) => { log.push(cmd); return cmd === 'screen.peek' ? pic() : {}; });
+    });
+    afterEach(() => vi.unstubAllGlobals());
 
-    it('is off until asked for, follows the pointer, and is remembered', async () => {
+    it('upright there is only a note; turned, the picture and pointer show beside the pad; turned back, it stops', async () => {
+      sideways = false;
       const { f, el } = render();
       await tick();
+      expect(el.querySelector('.turn')!.textContent).toContain('sideways');
       expect(calls('screen.peek').length).toBe(0);
-      pill(el, 'See the screen')!.click(); f.detectChanges();
+      const pad = el.querySelector('.pad');
+      turn(true); f.detectChanges();
       await tick(); f.detectChanges();
       expect(calls('screen.peek')[0]).toMatchObject({ follow: true });
-      expect(el.querySelector<HTMLImageElement>('.pad img')!.src).toContain('AAAA');
-      const ptr = el.querySelector<SVGElement>('.ptr')!;
-      expect([ptr.style.left, ptr.style.top]).toEqual(['25%', '25%']);
-      expect(localStorage.getItem('touchpad-screen-v1')).toBe('near');
-      pill(el, 'Whole screen')!.click(); f.detectChanges();
-      expect(localStorage.getItem('touchpad-screen-v1')).toBe('whole');
-      pill(el, 'Hide')!.click(); f.detectChanges();
-      await vi.advanceTimersByTimeAsync(3000);
+      expect(el.querySelector('.turn')).toBeNull();
+      expect(el.querySelector<HTMLImageElement>('app-pad-screen img')!.src).toContain('AAAA');
+      expect(el.querySelector('app-pad-screen .ptr')).not.toBeNull();
+      expect(el.querySelector('.pad')).toBe(pad); // the same pad: a finger on it is not lost
+      turn(false); f.detectChanges();
       const n = calls('screen.peek').length;
       await vi.advanceTimersByTimeAsync(3000);
       expect(calls('screen.peek').length).toBe(n);
-      expect(el.querySelector('.pad img')).toBeNull();
+      f.destroy();
+    });
+    it('touching the picture never moves the pointer', async () => {
+      const { f, el } = render();
+      await tick(); f.detectChanges();
+      sendFast.mockClear();
+      const p = el.querySelector<HTMLElement>('app-pad-screen')!;
+      fire(p, 'pointerdown', { x: 5, y: 5, t: 20_000 }); fire(p, 'pointermove', { x: 60, y: 60, t: 20_050 }); fire(p, 'pointerup', { x: 60, y: 60, t: 20_100 });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(sendFast).not.toHaveBeenCalled();
       f.destroy();
     });
     it('rests when the pad is left alone and hurries when it is touched; never two pictures at once', async () => {
-      localStorage.setItem('touchpad-screen-v1', 'near');
       const { f, pad } = render();
       await vi.advanceTimersByTimeAsync(6000);
       const rested = calls('screen.peek').length;
@@ -761,19 +776,18 @@ describe('TouchpadPage', () => {
       f.destroy();
     });
     it('says why there is no picture and tries again; an older laptop program is never asked', async () => {
-      localStorage.setItem('touchpad-screen-v1', 'near');
       send.mockImplementation((cmd: string) => (cmd === 'screen.peek' ? Promise.reject(new Error('The laptop may be locked.')) : Promise.resolve({})));
       const { f, el } = render();
       await tick(); f.detectChanges();
-      expect(el.querySelector('.pad .say')!.textContent).toContain('may be locked');
+      const say = () => el.querySelector('app-pad-screen .say')!.textContent;
+      expect(say()).toContain('may be locked');
       const n = calls('screen.peek').length;
       await vi.advanceTimersByTimeAsync(2100);
       expect(calls('screen.peek').length).toBe(n + 1);
       features.set([]); f.detectChanges();
       await vi.advanceTimersByTimeAsync(5000);
       expect(calls('screen.peek').length).toBe(n + 1);
-      pill(el, 'See the screen')!.click();
-      expect(TestBed.inject(Session).notice()?.text).toContain('Update Dashy on your laptop');
+      expect(say()).toContain('Update Dashy on your laptop');
       f.destroy();
     });
   });

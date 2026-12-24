@@ -98,7 +98,7 @@ jobs:
           if [ -z "$PRE" ]; then FILES+=(dashy.apk dashy-windows.zip); fi
           gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
           **What's new in 0.15.0**
-          - Touchpad: tap **See the screen** to see where you are moving from another room. A close-up follows the pointer, or see the whole screen.
+          - Touchpad: turn your phone **sideways** to see the laptop's screen beside the pad, from any room. Pinch it to zoom; the view follows the pointer.
           - **Stay connected in the background**: one switch, also offered on Home, so your laptop still reaches your phone while you use other apps.
           - Dashy keeps 3 PowerShell programs running instead of 7. One more starts for a while when a feature needs it.
           - Live on the Screen page is quicker.

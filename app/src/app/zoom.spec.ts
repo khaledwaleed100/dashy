@@ -178,4 +178,19 @@ describe('createZoom', () => {
     pinch(z, 0, 0, 40, 80);
     expect(Object.values(z.view()).every(Number.isFinite)).toBe(true);
   });
+
+  it('reveal() brings a point into view when zoomed in, moves nothing already well inside, and stays inside the edges', () => {
+    const z = make();
+    z.reveal(1, 1);
+    expect(z.view().scale).toBe(1);
+    pinch(z, 100, 80, 40, 80);
+    const at = () => ({ x: z.view().x + 0.7 * z.fitted().w * 2, y: z.view().y + 0.5 * z.fitted().h * 2 });
+    z.reveal(0.7, 0.5);
+    expect(at().x).toBeLessThanOrEqual(225.001);
+    const v = z.view();
+    z.reveal(0.7, 0.5);
+    expect(z.view()).toEqual(v);
+    z.reveal(1, 1);
+    expect(z.view().x + z.fitted().w * 2).toBeGreaterThanOrEqual(299.999);
+  });
 });

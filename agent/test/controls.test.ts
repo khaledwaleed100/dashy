@@ -118,7 +118,7 @@ test('dispatcher: screen.list and screen.peek pass their arguments to the hub (s
   assert.deepEqual(await d('screen.list'), [{ id: 0, name: 'Screen 1', w: 1, h: 1, primary: true }]);
   await d('screen.peek', { screenId: 1, maxSide: 800, quality: 55, screen: true } as any);
   await d('screen.peek');
-  assert.deepEqual(seen, [{ screenId: 1, maxSide: 800, quality: 55, follow: undefined, near: undefined }, { screenId: undefined, maxSide: undefined, quality: undefined, follow: undefined, near: undefined }]);
+  assert.deepEqual(seen, [{ screenId: 1, maxSide: 800, quality: 55, follow: undefined }, { screenId: undefined, maxSide: undefined, quality: undefined, follow: undefined }]);
 });
 
 test('dispatcher: bad screen.peek arguments are refused by the real hub with "Which screen?"', async () => {

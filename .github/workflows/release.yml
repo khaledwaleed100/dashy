@@ -97,12 +97,11 @@ jobs:
           # fixed names only on a normal release: the README's "latest" links point at them
           if [ -z "$PRE" ]; then FILES+=(dashy.apk dashy-windows.zip); fi
           gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
-          **What's new in 0.14**
-          - A new icon, Two clear screens: your laptop seen through your phone, with an orange D. It is on the phone, on the laptop and inside both.
+          **What's new in 0.14.1**
+          - This is 0.13 with the new icon. It replaces 0.14.0, which would not install on a phone.
+          - The new icon, Two clear screens: your laptop seen through your phone, with an orange D. It is on the phone, on the laptop and inside both.
           - New icons inside the app and the laptop window, drawn the same way, in the colours of your theme.
-          - The phone's opening screen now shows Dashy's own icon.
-
-          Windows may show the old icon for a while; restarting the laptop refreshes it.
+          - The icon beside the clock has its own file and looks sharper.
 
           **Update the phone and the laptop, both.** Install the new `.apk` over the old app. On the laptop, quit Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired.
 

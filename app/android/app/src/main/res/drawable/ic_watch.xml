@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status bar icon: Dashy's laptop and phone with the D. Android uses only its shape. -->
+<!-- Status bar icon: a laptop. Android uses only its shape. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M8.77,5.83h-4.67a1.64,1.64 0,0 0,-1.64 1.64v7.75a1.64,1.64 0,0 0,1.64 1.64h4.67M2.62,19.07h6.15" />
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12.99,2.26h5.90a2.67,2.67 0,0 1,2.67 2.67v14.14a2.67,2.67 0,0 1,-2.67 2.67h-5.90a2.67,2.67 0,0 1,-2.67 -2.67v-14.14a2.67,2.67 0,0 1,2.67 -2.67z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M12.66,7.59h1.02a4.33,4.33 0,0 1,0 8.65h-1.02z" />
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,5h16v11H4z M6,7v7h12V7z M2,17h20v2H2z"
+        android:fillType="evenOdd" />
 </vector>

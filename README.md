@@ -2,20 +2,18 @@
 
 Your Windows laptop on your Android phone. See its speed, memory, battery and temperatures; control the sound, brightness, music, YouTube and running programs; use the phone as a touchpad and keyboard; and send files, links and copied text both ways. It works over your home Wi‑Fi, with no account.
 
-**Newest version: 0.15.1 (test build).** See [What's new](#whats-new).
+**Newest version: 0.15.1.** See [What's new](#whats-new).
 
 ## Install (about 2 minutes)
 
-Open the [**Releases page**](https://github.com/khaledwaleed100/dashy/releases) and take both files from the version at the top:
-
-| | File | What to do |
+| | Download | What to do |
 |---|---|---|
-| **1. Phone** | `dashy-v….apk` | Open it on your Android phone and install. If asked, allow "Install unknown apps" for your browser or Files app. |
-| **2. Laptop** | `dashy-windows-v….zip` | Unzip it somewhere you can write files (Desktop or Documents), then double-click **Start Dashy.bat**. |
+| **1. Phone** | [**dashy.apk**](https://github.com/khaledwaleed100/dashy/releases/latest/download/dashy.apk) | Open it on your Android phone and install. If asked, allow "Install unknown apps" for your browser or Files app. |
+| **2. Laptop** | [**dashy-windows.zip**](https://github.com/khaledwaleed100/dashy/releases/latest/download/dashy-windows.zip) | Unzip it somewhere you can write files (Desktop or Documents), then double-click **Start Dashy.bat**. |
 
-Nothing else to install: the laptop download includes everything it needs. Every version since 0.5 is a test build, marked **Pre-release**. The last normal release is the much older 0.1.3, so skip GitHub's **Latest** label for now.
+Nothing else to install: the laptop download includes everything it needs. All versions are on the [Releases page](https://github.com/khaledwaleed100/dashy/releases). Test builds are there too, marked **Pre-release**, with the version in their file names.
 
-> The repository is currently private, so the page asks you to sign in to GitHub first. It works for anyone once the repository is public.
+> The repository is currently private, so these links ask you to sign in to GitHub first. They work for anyone once the repository is public.
 
 ## Pair your phone with your laptop (once)
 
@@ -78,22 +76,22 @@ Search or paste a link in the YouTube tab; it opens in your chosen browser on th
 
 ## What's new
 
-Update the phone **and** the laptop each time. The versions marked "test build" are on the [Releases page](https://github.com/khaledwaleed100/dashy/releases) as **Pre-release**.
+Update the phone **and** the laptop each time. Versions 0.5.0 to 0.15.0 were test builds, so 0.15.1 is the first normal release with everything below.
 
 | Version | What it added |
 |---|---|
-| **0.15.1** (test build) | **Copy** on every row of the laptop's **Copies** page. A screenshot that Windows copies twice is listed once. This README brought up to date. |
-| **0.15.0** (test build) | Turn the phone sideways on the **Touchpad** to see the laptop's screen beside the pad, with zoom. **Stay connected in the background**. 3 PowerShell programs at rest instead of 7. Quicker **Live** on Screen. |
-| **0.14.0, 0.14.1** (test builds) | The new icon and new icons inside the app and the laptop window. 0.14.1 replaces 0.14.0, which would not install. |
-| **0.13.0** (test build) | The new laptop window with both devices side by side, and the small panel by the clock with **Quit**. Discord mute and deafen. A check on programs with no window. |
-| **0.12.0** (test build) | Files of any size both ways, asked first. Share from any app, links and text both ways, paper scans, **Ring my phone**, **Copies**, window colours and photo, and the desktop widget. |
-| **0.11.0** (test build) | One **Home** button in place of the bar. **History**, **Alerts**, start with Windows, and a guide for the CPU temperature. |
-| **0.10.0** (test build) | **Screen** (see the laptop's screen) and **Files**. |
-| **0.9.0** (test build) | **Touchpad**, keyboard and **Slides**. |
-| **0.8.0** (test build) | **Sound by app**, **Keep awake** and **Power mode**. |
-| **0.7.0** (test build) | **Tasks**, **Apps** and **Quick actions**. |
-| **0.6.0, 0.6.1** (test builds) | Guided pairing, a choice of browser and sign-in for YouTube, full pictures in the shared clipboard. 0.6.1 fixes scrolling by touch. |
-| **0.5.0** (test build) | The new look: Home with cards, themes and your own photo as background. |
+| **0.15.1** | **Copy** on every row of the laptop's **Copies** page. A screenshot that Windows copies twice is listed once. This README brought up to date. |
+| **0.15.0** | Turn the phone sideways on the **Touchpad** to see the laptop's screen beside the pad, with zoom. **Stay connected in the background**. 3 PowerShell programs at rest instead of 7. Quicker **Live** on Screen. |
+| **0.14.0, 0.14.1** | The new icon and new icons inside the app and the laptop window. 0.14.1 replaces 0.14.0, which would not install. |
+| **0.13.0** | The new laptop window with both devices side by side, and the small panel by the clock with **Quit**. Discord mute and deafen. A check on programs with no window. |
+| **0.12.0** | Files of any size both ways, asked first. Share from any app, links and text both ways, paper scans, **Ring my phone**, **Copies**, window colours and photo, and the desktop widget. |
+| **0.11.0** | One **Home** button in place of the bar. **History**, **Alerts**, start with Windows, and a guide for the CPU temperature. |
+| **0.10.0** | **Screen** (see the laptop's screen) and **Files**. |
+| **0.9.0** | **Touchpad**, keyboard and **Slides**. |
+| **0.8.0** | **Sound by app**, **Keep awake** and **Power mode**. |
+| **0.7.0** | **Tasks**, **Apps** and **Quick actions**. |
+| **0.6.0, 0.6.1** | Guided pairing, a choice of browser and sign-in for YouTube, full pictures in the shared clipboard. 0.6.1 fixes scrolling by touch. |
+| **0.5.0** | The new look: Home with cards, themes and your own photo as background. |
 | **0.1.0 to 0.1.3** | The first versions: stats, sound, brightness, media with lyrics, the YouTube remote and the shared clipboard. |
 
 ## For developers

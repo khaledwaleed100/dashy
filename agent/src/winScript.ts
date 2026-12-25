@@ -496,7 +496,9 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
             $img = [Windows.Forms.Clipboard]::GetImage()
             try {
               $png = New-Object System.IO.MemoryStream
-              $img.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+              # plain colours and one resolution: the same picture copied again gives the same bytes
+              $flat = $img.Clone((New-Object System.Drawing.Rectangle(0, 0, $img.Width, $img.Height)), [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+              try { $flat.SetResolution(96, 96); $flat.Save($png, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $flat.Dispose() }
               if ($png.Length -le 6291456) {
                 $small = New-Object System.IO.MemoryStream
                 Save-Scaled $img $small 200 75

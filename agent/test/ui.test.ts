@@ -41,7 +41,8 @@ function setup(over: Partial<UiApiDeps> = {}) {
   const picked: { files: string[]; folder: string | null } = { files: [], folder: null };
   let seq = 0, peek: Peek = { kind: 'none' };
   const copy = (p: Peek) => { peek = p; seq++; };
-  const copies = createRecentCopies({ source: { seq: async () => seq, peek: async () => peek }, everyMs: 10 });
+  const putBack: unknown[] = [];
+  const copies = createRecentCopies({ source: { seq: async () => seq, peek: async () => peek, put: async (c) => { putBack.push(c.kind === 'text' ? c.text : c.png); } }, everyMs: 10 });
   const deps: UiApiDeps = {
     xfer, link, outbox: createOutbox(join(agentDir, 'outbox')), store, copies, photo: createPhoto(agentDir), usualDir,
     picker: { files: async () => picked.files, folder: async () => picked.folder }, widget: () => done.push('widget'),
@@ -57,7 +58,7 @@ function setup(over: Partial<UiApiDeps> = {}) {
   };
   // a phone that can do these things
   const phone = (kind: 'app' | 'watch', can: string[]) => link.join({}, { kind, can, device: 'd1' });
-  return { agentDir, filesDir, config, deps, ran, done, pushed, picked, copy, phone, xfer, link, store, api: createUiApi(deps) };
+  return { putBack, agentDir, filesDir, config, deps, ran, done, pushed, picked, copy, phone, xfer, link, store, api: createUiApi(deps) };
 }
 
 async function started(over: Partial<UiApiDeps> = {}) {
@@ -291,7 +292,7 @@ test('state tells a window to close, and a window can say goodbye', async () => 
 });
 
 const NEW_POSTS = ['send/pick', 'send/drop', 'send/drop/done', 'send/drop/cancel', 'transfers/answer', 'transfers/cancel', 'transfers/clear', 'link', 'ring',
-  'clips/on', 'clips/send', 'clips/remove', 'clips/clear', 'folder/pick', 'folder/reset', 'look', 'photo/remove', 'widget'];
+  'clips/on', 'clips/send', 'clips/copy', 'clips/remove', 'clips/clear', 'folder/pick', 'folder/reset', 'look', 'photo/remove', 'widget'];
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 
 test('every new route refuses no key, a wrong Host and a foreign Origin, PUT included', async () => {
@@ -407,6 +408,9 @@ test('recent copies: on and off is saved; send, remove, clear', async () => {
   assert.equal((await s.post('/api/clips/send', { id: items[0].id })).ok, true);
   assert.equal((await s.state()).transfers[0].files[0].name, 'Copied picture.png');
   assert.equal((await s.post('/api/clips/send', { id: 'nope' })).ok, false);
+  assert.equal((await s.post('/api/clips/copy', { id: items[1].id })).ok, true);
+  assert.equal(s.putBack.at(-1), 'https://example.com/' + 'a'.repeat(400), 'whole, not the shortened text on show');
+  assert.equal((await s.post('/api/clips/copy', { id: 'nope' })).ok, false);
   await s.post('/api/clips/remove', { id: items[0].id });
   assert.equal((await s.state()).clips.items.length, 1);
   await s.post('/api/clips/clear');

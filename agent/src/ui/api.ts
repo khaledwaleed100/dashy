@@ -170,6 +170,7 @@ export function createUiApi(d: UiApiDeps) {
       must('files');
       d.xfer.offerOut([{ name: 'Copied picture.png', size: c.png.length, read: async (at, length) => c.png.subarray(at, at + length), close: async () => {} }]);
     },
+    '/api/clips/copy': (b) => d.copies.copy(str(b.id)),
     '/api/clips/remove': (b) => d.copies.remove(str(b.id)),
     '/api/clips/clear': () => d.copies.clear(),
     '/api/folder/pick': async () => {

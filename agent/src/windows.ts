@@ -57,6 +57,17 @@ export async function importPicture(w: Pick<Worker, 'call'>, dataUrl: string): P
   }
 }
 
+// A picture goes through a file, gone again at once: the helper can't take one that long in a line.
+export async function putCopy(w: Pick<Worker, 'call'>, c: Parameters<CopySource['put']>[0]): Promise<void> {
+  if (c.kind === 'text') { await w.call('clipSetText', undefined, { text: c.text }); return; }
+  const file = join(CLIP_DIR, `${randomUUID()}.png`);
+  try {
+    await mkdir(CLIP_DIR, { recursive: true });
+    await writeFile(file, c.png);
+    await w.call('clipSetImageFile', undefined, { file }, 10_000);
+  } finally { await rm(file, { force: true }).catch(() => {}); }
+}
+
 // PowerShell turns a one-item list into a bare object and an empty one into nothing. null means the audio API failed
 // (could not start, or every session errored) and stays null so the phone hides the card; no sound playing is an empty list.
 export function normaliseMixer(r: unknown): MixerApp[] | null {
@@ -136,6 +147,7 @@ export function windowsBackend(ownVideo: () => Promise<string[]> = async () => [
     copies: {
       seq: async () => Number(await w.call('clipSeq')),
       peek: async () => parsePeek(await w.call('clipPeek', undefined, undefined, 10_000)),
+      put: (c) => putCopy(w, c),
     },
     // Pictures are files in the temp folder; only paths cross the helper's pipe.
     clipboard: {

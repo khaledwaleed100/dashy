@@ -115,7 +115,7 @@ function fakeCopies(): CopySource {
     { kind: 'image', png: Buffer.from(picture, 'base64'), preview: `data:image/png;base64,${picture}` },
   ] as const;
   let seq = 0;
-  return { seq: async () => (seq = Math.min(seq + 1, made.length + 1)), peek: async () => made[seq - 2] ?? { kind: 'none' } };
+  return { seq: async () => (seq = Math.min(seq + 1, made.length + 1)), peek: async () => made[seq - 2] ?? { kind: 'none' }, put: async () => { console.log('[fake] copied again'); } };
 }
 let server: Awaited<ReturnType<typeof startServer>>;
 let saveHistory: () => Promise<void> = async () => {}; // a second launch that never gets the port must not write

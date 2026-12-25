@@ -97,6 +97,11 @@ jobs:
           # fixed names only on a normal release: the README's "latest" links point at them
           if [ -z "$PRE" ]; then FILES+=(dashy.apk dashy-windows.zip); fi
           gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
+          **What's new in 0.15.1**
+          - Copies (in the laptop window): a **Copy** button on every row puts it back on the laptop's clipboard, whole.
+          - A screenshot that Windows copies twice is listed once.
+          - The README is up to date, with a list of what each version added.
+
           **What's new in 0.15.0**
           - Touchpad: turn your phone **sideways** to see the laptop's screen beside the pad, from any room. Pinch it to zoom; the view follows the pointer.
           - **Stay connected in the background**: one switch, also offered on Home, so your laptop still reaches your phone while you use other apps.

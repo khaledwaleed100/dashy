@@ -748,7 +748,8 @@ function clip(c) {
   text.setAttribute('dir', 'auto');
   body.append(text, img, make('span', 'at'));
   const out = press('Send to phone', async () => { if (await post('clips/send', { id: c.id })) toast('Sent to your phone'); poll(); }, 'send');
-  li.append(body, out, press('Remove', () => post('clips/remove', { id: c.id }).then(poll), 'remove'));
+  const again = press('Copy', async () => { if (await post('clips/copy', { id: c.id })) toast('Copied. Paste it with Ctrl+V.'); }, 'again');
+  li.append(body, again, out, press('Remove', () => post('clips/remove', { id: c.id }).then(poll), 'remove'));
   return li;
 }
 

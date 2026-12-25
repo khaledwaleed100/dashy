@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { importPicture } from '../src/windows.ts';
+import { importPicture, putCopy } from '../src/windows.ts';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 
@@ -54,4 +54,16 @@ test('windowsBackend exposes an input sink built on INPUT_PS1 and a separate wor
   const fn = src.slice(src.indexOf('export function createInputWorker'), src.indexOf('// A phone picture'));
   assert.ok(fn.includes('INPUT_PS1') && !fn.includes('WORKER_PS1'));
   assert.ok(fn.includes('laptop-dashboard-input.ps1'), 'its own script file');
+});
+
+test('putCopy: text goes straight to the clipboard; a picture through a file that is gone afterwards, also after a failure', async () => {
+  const seen: unknown[] = [];
+  let there = false, file = '';
+  const w = (fail: boolean) => ({ call: async (op: string, _l?: number, x?: Record<string, unknown>) => { seen.push(op); file = String(x?.file ?? ''); there = !!file && existsSync(file); if (fail) throw new Error('busy'); return null; } });
+  await putCopy(w(false), { kind: 'text', text: 'a' });
+  await putCopy(w(false), { kind: 'image', png: Buffer.from('png'), preview: '' });
+  assert.deepEqual(seen, ['clipSetText', 'clipSetImageFile']);
+  assert.ok(there && !existsSync(file));
+  await assert.rejects(putCopy(w(true), { kind: 'image', png: Buffer.from('png'), preview: '' }));
+  assert.ok(there && !existsSync(file));
 });

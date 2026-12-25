@@ -211,10 +211,11 @@ test('window page: copies are text, links send, the look is applied and remember
   assert.ok(p.$('clips').textContent.includes('<img src=x>'));
   assert.equal(p.$('clips').querySelectorAll('img:not([hidden])').length, 0);
   p.fire(p.button('Send to phone', p.$('clips')), 'click');
+  p.fire(p.button('Copy', p.$('clips')), 'click');
   p.$('link').value = 'https://example.com';
   p.fire(p.$('link-form'), 'submit');
   await tick();
-  assert.deepEqual(p.calls, [['clips/send', { id: 'c1' }], ['link', { url: 'https://example.com' }]]);
+  assert.deepEqual(p.calls, [['clips/send', { id: 'c1' }], ['clips/copy', { id: 'c1' }], ['link', { url: 'https://example.com' }]]);
   const root = p.document.documentElement as any;
   assert.deepEqual([root.getAttribute('data-theme'), root.getAttribute('data-mode')], ['violet', 'light']);
   assert.equal(JSON.parse(p.store['dashy-look']).theme, 'violet');

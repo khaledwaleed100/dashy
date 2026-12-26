@@ -35,11 +35,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import dev.laptopdashboard.app.net.SecureSocket;
 import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
-import okhttp3.WebSocket;
-import okhttp3.WebSocketListener;
 
 /**
  * Listens to the laptop while the app is closed and shows its alerts. Watcher decides; this class only carries it out.
@@ -73,7 +70,7 @@ public class WatchService extends Service {
     private final Map<Long, Network> nets = new LinkedHashMap<>();
     private OkHttpClient client;
     private Watcher watcher;
-    private WebSocket socket;
+    private SecureSocket socket;
     private String url = "", name = "";
     private volatile String token = ""; // read elsewhere
     private int startId;
@@ -338,8 +335,8 @@ public class WatchService extends Service {
                     .build();
             }
             WatchConfig saved = WatchConfig.load(file(this));
-            String hello = new Protocol.Hello(token, saved.device, saved.last, Build.MODEL).json();
-            socket = c.newWebSocket(new Request.Builder().url(url).build(), new Listener(owner, conn, hello));
+            String hello = new Protocol.Hello(saved.device, saved.last, Build.MODEL).json();
+            socket = SecureSocket.open(c, url, token, new Listener(owner, conn, hello));
         } catch (RuntimeException e) { // an address OkHttp can't use
             Log.w(TAG, "could not connect: " + e.getClass().getSimpleName());
             handler.post(() -> {
@@ -356,7 +353,7 @@ public class WatchService extends Service {
     }
 
     /** OkHttp calls this on its own threads: it passes everything on to the worker. */
-    private final class Listener extends WebSocketListener {
+    private final class Listener implements SecureSocket.Listener {
 
         private final Watcher owner;
         private final int conn;
@@ -377,12 +374,12 @@ public class WatchService extends Service {
         }
 
         @Override
-        public void onOpen(WebSocket ws, Response response) {
+        public void onOpen(SecureSocket ws) {
             ws.send(hello);
         }
 
         @Override
-        public void onMessage(WebSocket ws, String raw) {
+        public void onMessage(SecureSocket ws, String raw) {
             Protocol.Message m = Protocol.parse(raw);
             if (m instanceof Protocol.Alert || m instanceof Protocol.Push) {
                 // the phone may be asleep but for this network packet: keep it awake until it has been dealt with
@@ -408,12 +405,12 @@ public class WatchService extends Service {
         }
 
         @Override
-        public void onClosing(WebSocket ws, int code, String reason) {
+        public void onClosing(SecureSocket ws, int code, String reason) {
             pass(() -> owner.closed(conn, code, reason, now()));
         }
 
         @Override
-        public void onFailure(WebSocket ws, Throwable t, Response response) {
+        public void onFailure(SecureSocket ws, Throwable t) {
             pass(() -> {
                 Log.i(TAG, "connection ended: " + t.getClass().getSimpleName());
                 owner.failed(conn, now());

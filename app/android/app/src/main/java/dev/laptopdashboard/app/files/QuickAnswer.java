@@ -5,10 +5,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import dev.laptopdashboard.app.net.LaptopNet;
+import dev.laptopdashboard.app.net.SecureSocket;
 import java.util.concurrent.atomic.AtomicBoolean;
-import okhttp3.Response;
-import okhttp3.WebSocket;
-import okhttp3.WebSocketListener;
 import org.json.JSONObject;
 
 /** One command over a short "files" connection of its own, without a service. */
@@ -26,7 +24,7 @@ public final class QuickAnswer {
             done.run();
             return;
         }
-        WebSocket[] socket = new WebSocket[1];
+        SecureSocket[] socket = new SecureSocket[1];
         Handler main = new Handler(Looper.getMainLooper());
         Runnable end = () -> {
             if (!over.compareAndSet(false, true)) return;
@@ -37,15 +35,15 @@ public final class QuickAnswer {
         };
         try {
             synchronized (socket) {
-                socket[0] = LaptopNet.open(context, pairing.url, new WebSocketListener() {
+                socket[0] = LaptopNet.open(context, pairing.url, pairing.token, new SecureSocket.Listener() {
                     @Override
-                    public void onOpen(WebSocket ws, Response response) {
+                    public void onOpen(SecureSocket ws) {
                         // its own device name, so that a running transfer's connection is not replaced
-                        ws.send(Wire.hello(pairing.token, pairing.device + (cmd.equals("xfer.answer") ? "-answer" : "-quick"), Build.MODEL));
+                        ws.send(Wire.hello(pairing.device + (cmd.equals("xfer.answer") ? "-answer" : "-quick"), Build.MODEL));
                     }
 
                     @Override
-                    public void onMessage(WebSocket ws, String raw) {
+                    public void onMessage(SecureSocket ws, String raw) {
                         JSONObject m = Wire.parse(raw);
                         if (m == null) return;
                         if ("ready".equals(m.opt("type"))) {
@@ -57,12 +55,12 @@ public final class QuickAnswer {
                     }
 
                     @Override
-                    public void onClosing(WebSocket ws, int code, String reason) {
+                    public void onClosing(SecureSocket ws, int code, String reason) {
                         end.run();
                     }
 
                     @Override
-                    public void onFailure(WebSocket ws, Throwable t, Response response) {
+                    public void onFailure(SecureSocket ws, Throwable t) {
                         end.run();
                     }
                 });

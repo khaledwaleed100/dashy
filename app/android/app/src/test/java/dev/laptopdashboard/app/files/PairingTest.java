@@ -12,17 +12,19 @@ public class PairingTest {
 
     @Rule public final TemporaryFolder tmp = new TemporaryFolder();
 
+    private static final String CODE = "0123456789ab:" + String.join("", java.util.Collections.nCopies(64, "c"));
+
     @Test
     public void savesLoadsAndForgets() throws Exception {
         File f = new File(tmp.getRoot(), "files.json");
         assertFalse(Pairing.load(f).paired());
-        Pairing.save(f, "ws://192.168.1.2:8765", "secret-code", "LAPTOP");
+        Pairing.save(f, "ws://192.168.1.2:8765", CODE, "LAPTOP");
         Pairing p = Pairing.load(f);
         assertTrue(p.paired());
         assertEquals("LAPTOP", p.name);
-        assertEquals("secret-code", p.token);
+        assertEquals(CODE, p.token);
         assertFalse(p.device.isEmpty());
-        assertFalse(p.toString().contains("secret-code"));
+        assertFalse(p.toString().contains(CODE));
         assertFalse(p.toString().contains("192.168"));
         Pairing.clear(f);
         assertFalse(Pairing.load(f).paired());

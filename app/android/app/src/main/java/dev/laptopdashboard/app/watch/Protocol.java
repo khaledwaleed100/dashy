@@ -28,17 +28,16 @@ final class Protocol {
 
     static final class Hello {
 
-        private final String token, device, name; // name: the phone's model
+        private final String device, name; // name: the phone's model
         private final Long since;
 
         /** since: the last alert number seen, or null on the first connection. */
-        Hello(String token, String device, Long since) {
-            this(token, device, since, "");
+        Hello(String device, Long since) {
+            this(device, since, "");
         }
 
-        Hello(String token, String device, Long since, String name) {
+        Hello(String device, Long since, String name) {
             this.name = clean(name, 40);
-            this.token = token;
             this.device = device;
             this.since = since;
         }
@@ -46,7 +45,7 @@ final class Protocol {
         String json() {
             try {
                 JSONObject o = new JSONObject();
-                o.put("type", "hello").put("token", token).put("role", "watch").put("device", device);
+                o.put("type", "hello").put("role", "watch").put("device", device);
                 o.put("name", name).put("can", new JSONArray().put("xfer").put("link").put("sent").put("ring"));
                 if (since != null) o.put("since", since.longValue());
                 return o.toString();

@@ -8,9 +8,6 @@ import java.net.Proxy;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.WebSocket;
-import okhttp3.WebSocketListener;
 
 /** The way to the laptop: over Wi-Fi or Ethernet, never mobile data, no proxy, no redirects (as WatchService). */
 public final class LaptopNet {
@@ -19,8 +16,8 @@ public final class LaptopNet {
 
     private LaptopNet() {}
 
-    /** Throws a RuntimeException for an address OkHttp can't use. */
-    public static WebSocket open(Context context, String url, WebSocketListener listener) {
+    /** Throws a RuntimeException for an address OkHttp can't use, or a credential that isn't one. */
+    public static SecureSocket open(Context context, String url, String credential, SecureSocket.Listener listener) {
         ConnectivityManager connectivity = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
         OkHttpClient c = base();
         Network network = local(connectivity);
@@ -32,7 +29,7 @@ public final class LaptopNet {
                 .dns(host -> Arrays.asList(network.getAllByName(host)))
                 .build();
         }
-        return c.newWebSocket(new Request.Builder().url(url).build(), listener);
+        return SecureSocket.open(c, url, credential, listener);
     }
 
     private static synchronized OkHttpClient base() {

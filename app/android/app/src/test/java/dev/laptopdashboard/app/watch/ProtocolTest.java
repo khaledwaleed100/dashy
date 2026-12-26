@@ -21,27 +21,27 @@ public class ProtocolTest {
 
     @Test
     public void helloCarriesEverythingEscaped() throws Exception {
-        JSONObject o = new JSONObject(new Protocol.Hello("a\"b\\c\n", "dev-1", 42L).json());
+        JSONObject o = new JSONObject(new Protocol.Hello("de\"v\\c\n", 42L).json());
         assertEquals("hello", o.getString("type"));
         assertEquals("watch", o.getString("role"));
-        assertEquals("a\"b\\c\n", o.getString("token"));
-        assertEquals("dev-1", o.getString("device"));
+        assertFalse("the key is never sent", o.has("token"));
+        assertEquals("de\"v\\c\n", o.getString("device"));
         assertEquals(42L, o.getLong("since"));
     }
 
     @Test
     public void firstHelloLeavesSinceOut() throws Exception {
-        assertFalse(new JSONObject(new Protocol.Hello("t", "d", null).json()).has("since"));
+        assertFalse(new JSONObject(new Protocol.Hello("d", null).json()).has("since"));
     }
 
     @Test
     public void sinceIsAWholeNumberEvenWhenLarge() {
-        assertTrue(new Protocol.Hello("t", "d", 1797000000123L).json().contains("1797000000123"));
+        assertTrue(new Protocol.Hello("d", 1797000000123L).json().contains("1797000000123"));
     }
 
     @Test
-    public void helloNeverPrintsTheToken() {
-        assertFalse(new Protocol.Hello("s3cret", "d", null).toString().contains("s3cret"));
+    public void helloNeverPrintsTheDevice() {
+        assertFalse(new Protocol.Hello("s3cret", null).toString().contains("s3cret"));
     }
 
     @Test
@@ -150,7 +150,7 @@ public class ProtocolTest {
 
     @Test
     public void helloSaysWhatThisPhoneIsAndCanDo() throws Exception {
-        JSONObject o = new JSONObject(new Protocol.Hello("t", "d", null, repeat("m", 50) + "\n").json());
+        JSONObject o = new JSONObject(new Protocol.Hello("d", null, repeat("m", 50) + "\n").json());
         assertEquals(40, o.getString("name").length());
         assertEquals("[\"xfer\",\"link\",\"sent\",\"ring\"]", o.getJSONArray("can").toString());
     }

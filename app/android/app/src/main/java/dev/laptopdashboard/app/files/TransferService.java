@@ -25,6 +25,7 @@ import android.util.Log;
 import dev.laptopdashboard.app.MainActivity;
 import dev.laptopdashboard.app.R;
 import dev.laptopdashboard.app.net.LaptopNet;
+import dev.laptopdashboard.app.net.SecureSocket;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -33,9 +34,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import okhttp3.Response;
-import okhttp3.WebSocket;
-import okhttp3.WebSocketListener;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -120,26 +118,26 @@ public class TransferService extends Service {
         TransferEngine.Net net = events -> {
             Pairing pairing = Pairing.load(app);
             if (!pairing.paired()) return null;
-            String hello = Wire.hello(pairing.token, pairing.device, Build.MODEL);
+            String hello = Wire.hello(pairing.device, Build.MODEL);
             try {
-                WebSocket ws = LaptopNet.open(app, pairing.url, new WebSocketListener() {
+                SecureSocket ws = LaptopNet.open(app, pairing.url, pairing.token, new SecureSocket.Listener() {
                     @Override
-                    public void onOpen(WebSocket socket, Response response) {
+                    public void onOpen(SecureSocket socket) {
                         socket.send(hello);
                     }
 
                     @Override
-                    public void onMessage(WebSocket socket, String raw) {
+                    public void onMessage(SecureSocket socket, String raw) {
                         hub.post(() -> events.message(raw));
                     }
 
                     @Override
-                    public void onClosing(WebSocket socket, int code, String reason) {
+                    public void onClosing(SecureSocket socket, int code, String reason) {
                         hub.post(() -> events.closed(code, reason));
                     }
 
                     @Override
-                    public void onFailure(WebSocket socket, Throwable t, Response response) {
+                    public void onFailure(SecureSocket socket, Throwable t) {
                         Log.i(TAG, "connection ended: " + t.getClass().getSimpleName());
                         hub.post(() -> events.closed(1006, ""));
                     }

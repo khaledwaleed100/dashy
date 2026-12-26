@@ -9,7 +9,7 @@ public class WireTest {
 
     @Test
     public void helloAsksForTheFilesRole() throws Exception {
-        JSONObject o = new JSONObject(Wire.hello("secret", "dev1", "Pixel\n" + "x".repeat(80)));
+        JSONObject o = new JSONObject(Wire.hello("dev1", "Pixel\n" + "x".repeat(80)));
         assertEquals("files", o.getString("role"));
         assertEquals("dev1", o.getString("device"));
         assertEquals(40, o.getString("name").length());

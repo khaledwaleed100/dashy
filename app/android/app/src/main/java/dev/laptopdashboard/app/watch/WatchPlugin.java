@@ -39,7 +39,7 @@ public class WatchPlugin extends Plugin {
 
     @PluginMethod
     public void start(PluginCall call) {
-        String url = call.getString("url"), token = call.getString("token");
+        String url = call.getString("url"), token = call.getString("id") + ":" + call.getString("key");
         if (!WatchConfig.valid(url, token)) {
             call.reject("Pair with your laptop first.");
             return;

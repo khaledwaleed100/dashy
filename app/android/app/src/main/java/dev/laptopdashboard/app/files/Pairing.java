@@ -2,6 +2,7 @@ package dev.laptopdashboard.app.files;
 
 import android.content.Context;
 import dev.laptopdashboard.app.net.PrivateFile;
+import dev.laptopdashboard.app.net.SecureSocket;
 import java.io.File;
 import java.io.IOException;
 import java.util.UUID;
@@ -21,7 +22,7 @@ public final class Pairing {
     }
 
     public boolean paired() {
-        return url.startsWith("ws://") && url.length() > 5 && !token.isEmpty();
+        return url.startsWith("ws://") && url.length() > 5 && SecureSocket.isCredential(token); // "id:key"
     }
 
     static File file(Context context) {

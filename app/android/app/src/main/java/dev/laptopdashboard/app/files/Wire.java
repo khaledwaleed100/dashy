@@ -24,9 +24,9 @@ final class Wire {
 
     private Wire() {}
 
-    static String hello(String token, String device, String name) {
+    static String hello(String device, String name) {
         try {
-            return new JSONObject().put("type", "hello").put("token", token).put("role", "files").put("device", device)
+            return new JSONObject().put("type", "hello").put("role", "files").put("device", device)
                 .put("name", clean(name, 40)).put("can", new JSONArray().put("xfer")).toString();
         } catch (JSONException e) {
             throw new IllegalStateException("hello");

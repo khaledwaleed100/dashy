@@ -2,6 +2,7 @@ package dev.laptopdashboard.app.files;
 
 import static org.junit.Assert.*;
 
+import dev.laptopdashboard.app.net.SecureSocket;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -29,8 +30,6 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
-import okhttp3.WebSocket;
-import okhttp3.WebSocketListener;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Assume;
@@ -48,7 +47,7 @@ public class LiveAgentTest {
     private final OkHttpClient http = new OkHttpClient.Builder().proxy(Proxy.NO_PROXY).readTimeout(120, TimeUnit.SECONDS).build();
     private final ScheduledExecutorService thread = Executors.newSingleThreadScheduledExecutor(); // the engine's one thread
     private final LinkedBlockingQueue<JSONObject> pushed = new LinkedBlockingQueue<>(); // to the app connection
-    private volatile WebSocket filer; // the engine's connection, to be cut
+    private volatile SecureSocket filer; // the engine's connection, to be cut
     private volatile int opened;
 
     private File dir, received, phone;
@@ -65,18 +64,18 @@ public class LiveAgentTest {
         phone.mkdirs();
         JSONObject config = new JSONObject(read(new File(dir, "config.json")));
         JSONObject window = new JSONObject(read(new File(dir, "ui.json")));
-        token = config.getString("token");
         ws = "ws://127.0.0.1:" + config.getInt("port");
+        token = enrol(config.getString("pairSecret"));
         key = window.getString("key");
         ui = "http://127.0.0.1:" + window.getInt("port");
         engine = engine();
 
         // sent while only the background watcher is there: the app, opened later, still gets it
-        WebSocket watcher = socket(new JSONObject().put("type", "hello").put("token", token).put("role", "watch").put("device", "live-phone")
+        SecureSocket watcher = socket(new JSONObject().put("type", "hello").put("role", "watch").put("device", "live-phone")
             .put("name", MODEL).put("can", new JSONArray().put("xfer").put("link").put("sent").put("ring")), new LinkedBlockingQueue<>());
         until("the watcher is in", () -> state().optJSONObject("can").optBoolean("link"));
         api("/api/link", new JSONObject().put("url", "https://example.com/a?x=1|2&y={3}"));
-        WebSocket app = socket(new JSONObject().put("type", "hello").put("token", token).put("name", MODEL)
+        SecureSocket app = socket(new JSONObject().put("type", "hello").put("name", MODEL)
             .put("can", new JSONArray().put("xfer").put("link").put("sent")), pushed);
         JSONObject link = next("sent");
         String opens = Links.parse(link.getString("url"));
@@ -199,25 +198,25 @@ public class LiveAgentTest {
 
     private TransferEngine engine() {
         TransferEngine.Net net = events -> {
-            WebSocket s = http.newWebSocket(new Request.Builder().url(ws).build(), new WebSocketListener() {
+            SecureSocket s = SecureSocket.open(http, ws, token, new SecureSocket.Listener() {
                 @Override
-                public void onOpen(WebSocket socket, Response response) {
+                public void onOpen(SecureSocket socket) {
                     opened++;
-                    socket.send(Wire.hello(token, "live-phone", MODEL));
+                    socket.send(Wire.hello("live-phone", MODEL));
                 }
 
                 @Override
-                public void onMessage(WebSocket socket, String raw) {
+                public void onMessage(SecureSocket socket, String raw) {
                     thread.execute(() -> events.message(raw));
                 }
 
                 @Override
-                public void onClosing(WebSocket socket, int code, String reason) {
+                public void onClosing(SecureSocket socket, int code, String reason) {
                     thread.execute(() -> events.closed(code, reason));
                 }
 
                 @Override
-                public void onFailure(WebSocket socket, Throwable t, Response response) {
+                public void onFailure(SecureSocket socket, Throwable t) {
                     thread.execute(() -> events.closed(1006, ""));
                 }
             });
@@ -308,15 +307,36 @@ public class LiveAgentTest {
 
     // ---- the app connection and the window ----
 
-    private WebSocket socket(JSONObject hello, LinkedBlockingQueue<JSONObject> into) {
-        return http.newWebSocket(new Request.Builder().url(ws).build(), new WebSocketListener() {
+    /** Joins as a new phone does with the QR code, and returns the key it is given. */
+    private String enrol(String secret) throws Exception {
+        LinkedBlockingQueue<String> got = new LinkedBlockingQueue<>();
+        SecureSocket s = SecureSocket.open(http, ws, "pair:" + secret, new SecureSocket.Listener() {
             @Override
-            public void onOpen(WebSocket socket, Response response) {
+            public void onOpen(SecureSocket socket) {
+                socket.send("{\"type\":\"hello\",\"can\":[\"key\"]}");
+            }
+
+            @Override
+            public void onMessage(SecureSocket socket, String raw) {
+                JSONObject o = Wire.parse(raw);
+                if (o != null && "key".equals(o.opt("type"))) got.add(o.optString("id") + ":" + o.optString("key"));
+            }
+        });
+        String credential = got.poll(30, TimeUnit.SECONDS);
+        assertNotNull("the laptop gives the phone its own key", credential);
+        s.close(1000, null);
+        return credential;
+    }
+
+    private SecureSocket socket(JSONObject hello, LinkedBlockingQueue<JSONObject> into) {
+        return SecureSocket.open(http, ws, token, new SecureSocket.Listener() {
+            @Override
+            public void onOpen(SecureSocket socket) {
                 socket.send(hello.toString());
             }
 
             @Override
-            public void onMessage(WebSocket socket, String raw) {
+            public void onMessage(SecureSocket socket, String raw) {
                 JSONObject o = Wire.parse(raw);
                 if (o != null && Arrays.asList("offer", "sent", "result").contains(o.optString("type"))) into.add(o);
             }

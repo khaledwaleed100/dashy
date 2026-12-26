@@ -1,6 +1,7 @@
 package dev.laptopdashboard.app.watch;
 
 import dev.laptopdashboard.app.net.PrivateFile;
+import dev.laptopdashboard.app.net.SecureSocket;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -38,7 +39,7 @@ final class WatchConfig {
     }
 
     static boolean valid(String url, String token) {
-        return url != null && url.startsWith("ws://") && url.length() > 5 && token != null && !token.isEmpty();
+        return url != null && url.startsWith("ws://") && url.length() > 5 && SecureSocket.isCredential(token); // "id:key"
     }
 
     /** Never fails: a missing or damaged file means alerts are off. */

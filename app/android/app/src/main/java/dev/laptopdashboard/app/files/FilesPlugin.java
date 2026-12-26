@@ -74,7 +74,7 @@ public class FilesPlugin extends Plugin {
 
     @PluginMethod
     public void setPairing(PluginCall call) {
-        String url = call.getString("url"), token = call.getString("token"), name = call.getString("name", "");
+        String url = call.getString("url"), token = call.getString("id") + ":" + call.getString("key"), name = call.getString("name", "");
         TransferService.run(getContext(), engine -> {
             Pairing old = Pairing.load(getContext());
             if (old.paired() && !old.token.equals(token)) forget(engine);

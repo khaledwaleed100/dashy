@@ -26,6 +26,7 @@ ANDROID="$(get org/robolectric android-all 16-robolectric-13921718)" # Android 1
 OKHTTP="$(get com/squareup/okhttp3 okhttp 4.12.0)"
 OKIO="$(get com/squareup/okio okio-jvm 3.6.0)"
 KOTLIN="$(get org/jetbrains/kotlin kotlin-stdlib 1.8.21)"
+TINK="$(get com/google/crypto/tink tink-android 1.20.0)"
 
 MAIN=app/src/main/java/dev/laptopdashboard/app
 TESTS=app/src/test/java/dev/laptopdashboard/app
@@ -40,9 +41,9 @@ mkdir -p "$OUT/app" "$OUT/tests" "$OUT/gen/dev/laptopdashboard/app"
 # test-stubs/ stands in for Capacitor and androidx, which are not on Maven Central. The Android jar has no java.*, so
 # those classes come from the desktop: check by hand that a java.* class or method you add exists on Android 7.
 find "$MAIN" "$OUT/gen" test-stubs -name '*.java' -print0 | xargs -0 \
-  javac -Xlint:unchecked -Werror -proc:none -encoding UTF-8 -d "$OUT/app" -cp "$ANDROID:$OKHTTP:$OKIO:$KOTLIN"
+  javac -Xlint:unchecked -Werror -proc:none -encoding UTF-8 -d "$OUT/app" -cp "$ANDROID:$OKHTTP:$OKIO:$KOTLIN:$TINK"
 echo "All of the app's Java compiles against Android 16."
-javac -Xlint:unchecked -Werror -proc:none -encoding UTF-8 -d "$OUT/tests" -cp "$OUT/app:$ANDROID:$JUNIT:$HAMCREST:$OKHTTP:$OKIO:$KOTLIN" "$TESTS"/*/*.java
+javac -Xlint:unchecked -Werror -proc:none -encoding UTF-8 -d "$OUT/tests" -cp "$OUT/app:$ANDROID:$JUNIT:$HAMCREST:$OKHTTP:$OKIO:$KOTLIN:$TINK" "$TESTS"/*/*.java
 echo "The tests compile against Android 16."
 
 CLASSES="$(cd "$TESTS" && for t in */*Test.java; do t="${t%.java}"; printf 'dev.laptopdashboard.app.%s ' "${t/\//.}"; done)"
@@ -50,7 +51,7 @@ CLASSES="$(cd "$TESTS" && for t in */*Test.java; do t="${t%.java}"; printf 'dev.
 for json in "$JSON" "$ANDROID"; do
   echo "tests with org.json from $(basename "$json")"
   # shellcheck disable=SC2086 # one word per class
-  java -cp "$OUT/app:$OUT/tests:$JUNIT:$HAMCREST:$json:$OKHTTP:$OKIO:$KOTLIN" org.junit.runner.JUnitCore $CLASSES
+  java -cp "$OUT/app:$OUT/tests:$JUNIT:$HAMCREST:$json:$OKHTTP:$OKIO:$KOTLIN:$TINK" org.junit.runner.JUnitCore $CLASSES
 done
 
 # The joined-up check: the real laptop program with stand-ins for Windows (FAKE=1), in a folder of its own.
@@ -75,5 +76,5 @@ for _ in $(seq 100); do [ -s "$LIVE/agent/ui.json" ] && break; sleep 0.1; done
 # the test reads the program's settings and puts its files in one folder
 ln -s agent/config.json "$LIVE/config.json"; ln -s agent/ui.json "$LIVE/ui.json"; ln -s agent/outbox "$LIVE/outbox"
 echo "joined-up check against the laptop program"
-DASHY_LIVE_DIR="$LIVE" java -cp "$OUT/app:$OUT/tests:$JUNIT:$HAMCREST:$JSON:$OKHTTP:$OKIO:$KOTLIN" org.junit.runner.JUnitCore \
+DASHY_LIVE_DIR="$LIVE" java -cp "$OUT/app:$OUT/tests:$JUNIT:$HAMCREST:$JSON:$OKHTTP:$OKIO:$KOTLIN:$TINK" org.junit.runner.JUnitCore \
   dev.laptopdashboard.app.files.LiveAgentTest || { tail -30 "$LIVE/agent.log"; exit 1; }

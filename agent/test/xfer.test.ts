@@ -1,5 +1,4 @@
 import { test } from 'node:test';
-import { keys } from './client.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, utimesSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

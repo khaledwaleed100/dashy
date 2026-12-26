@@ -1,5 +1,4 @@
 // Random days, with restarts, against a second, plainer implementation of the alert table.
-import { keys } from './client.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAlerts } from '../src/alerts.ts';

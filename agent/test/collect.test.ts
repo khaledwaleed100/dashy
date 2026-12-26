@@ -1,5 +1,4 @@
 import { test } from 'node:test';
-import { keys } from './client.ts';
 import assert from 'node:assert/strict';
 import { createCollector, type CollectorDeps } from '../src/collect.ts';
 

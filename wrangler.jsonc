@@ -1,0 +1,6 @@
+// The website on Cloudflare: plain files, no code on the server yet.
+{
+  "name": "dashy",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./website" }
+}

@@ -1,28 +1,31 @@
 import { test } from 'node:test';
+import { Phone, keys } from './client.ts';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { COMMAND_TIMEOUTS_MS, startServer } from '../src/server.ts';
 import { parseClientMsg } from '../src/protocol.ts';
 
-const opts = { port: 0, token: 'secret', intervalMs: 20, helloTimeoutMs: 200 };
+const opts = { port: 0, keys: keys('secret'), intervalMs: 20, helloTimeoutMs: 200 };
 
-function open(port: number): Promise<{ ws: WebSocket; msgs: any[]; closed: Promise<void> }> {
+function open(port: number, token = 'secret'): Promise<{ ws: WebSocket; msgs: any[]; closed: Promise<void> }> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    const ws = new Phone(`ws://127.0.0.1:${port}`, token);
     const msgs: any[] = [];
     ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
     const closed = new Promise<void>((r) => ws.on('close', () => r()));
     ws.on('open', () => resolve({ ws, msgs, closed }));
+    ws.on('close', () => resolve({ ws, msgs, closed })); // refused at the handshake
     ws.on('error', reject);
   });
 }
-function openMute(port: number): ReturnType<typeof open> { // a phone whose Wi-Fi died: it never answers a ping
+function openMute(port: number, token = 'secret'): ReturnType<typeof open> { // a phone whose Wi-Fi died: it never answers a ping
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}`, { autoPong: false });
+    const ws = new Phone(`ws://127.0.0.1:${port}`, token, { autoPong: false });
     const msgs: any[] = [];
     ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
     const closed = new Promise<void>((r) => ws.on('close', () => r()));
     ws.on('open', () => resolve({ ws, msgs, closed }));
+    ws.on('close', () => resolve({ ws, msgs, closed })); // refused at the handshake
     ws.on('error', reject);
   });
 }
@@ -40,7 +43,7 @@ test('valid token receives ready then >=2 stats', async () => {
 
 test('wrong token: closed, no stats', async () => {
   const s = await startServer(opts);
-  const c = await open(s.port);
+  const c = await open(s.port, 'nope');
   c.ws.send(JSON.stringify({ type: 'hello', token: 'nope' }));
   await c.closed;
   assert.equal(c.msgs.length, 0);
@@ -74,10 +77,10 @@ test('used port rejects with PORT_IN_USE', async () => {
 });
 
 test('parseClientMsg', () => {
-  assert.deepEqual(parseClientMsg('{"type":"hello","token":"a"}'), { type: 'hello', token: 'a' });
+  assert.deepEqual(parseClientMsg('{"type":"hello","token":"a"}'), { type: 'hello' });
   assert.equal(parseClientMsg('{'), null);
   assert.equal(parseClientMsg('{"type":"x"}'), null);
-  assert.equal(parseClientMsg('{"type":"hello","token":5}'), null);
+  assert.equal(parseClientMsg('{"type":5}'), null);
 });
 
 test('ready carries the laptop name and version', async () => {
@@ -92,7 +95,7 @@ test('ready carries the laptop name and version', async () => {
 test('phones() counts logged-in phones only', async () => {
   const s = await startServer(opts);
   assert.equal(s.phones(), 0);
-  const bad = await open(s.port);
+  const bad = await open(s.port, 'nope');
   bad.ws.send(JSON.stringify({ type: 'hello', token: 'nope' }));
   await bad.closed;
   assert.equal(s.phones(), 0);
@@ -494,8 +497,8 @@ test('server: a slow screen.peek is not cut off at the normal limit, is cut off 
 // C1 (fix): a phone that stops reading during a big reply is dropped even though our own pings/stats keep queueing.
 async function stallRig(mode: 'stall' | 'idle' | 'slow', size: number, rate = 0) {
   const frame = mode === 'slow' ? 350_000 : size; // slow: many 350 KB frames one after another
-  const s = await startServer({ port: 0, token: 'secret', intervalMs: 100, heartbeat: { pingMs: 200, deadMs: 1500 }, dispatch: async () => 'x'.repeat(frame) });
-  const ws = new WebSocket(`ws://127.0.0.1:${s.port}`, { maxPayload: 1e9, autoPong: false });
+  const s = await startServer({ port: 0, keys: keys('secret'), intervalMs: 100, heartbeat: { pingMs: 200, deadMs: 1500 }, dispatch: async () => 'x'.repeat(frame) });
+  const ws = new Phone(`ws://127.0.0.1:${s.port}`, 'secret', { maxPayload: 1e9, autoPong: false });
   ws.on('error', () => {});
   await new Promise((r) => ws.on('open', r));
   ws.send(JSON.stringify({ type: 'hello', token: 'secret' }));

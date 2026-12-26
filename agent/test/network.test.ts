@@ -21,5 +21,5 @@ test('falls back to 10.x then 172.16/12; none -> null', () => {
   assert.equal(pickLanAddress({}), null);
 });
 test('pairingPayload', () => {
-  assert.deepEqual(JSON.parse(pairingPayload('192.168.1.23', 8787, 'abc')), { url: 'ws://192.168.1.23:8787', token: 'abc' });
+  assert.deepEqual(JSON.parse(pairingPayload('192.168.1.23', 8787, 'abc')), { v: 2, url: 'ws://192.168.1.23:8787', secret: 'abc' });
 });

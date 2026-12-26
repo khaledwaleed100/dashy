@@ -5,6 +5,8 @@ import type { Config } from './config.ts';
 
 const MAX_PHONES = 8;
 
+export const localKey = (token: string) => createHash('sha256').update(`dashy local${token}`).digest();
+
 export type Keyring = {
   psk(id: string): Buffer | null; // the 32-byte key for 'pair', 'local' or a phone's id
   enrol(): { id: string; key: string };
@@ -22,7 +24,7 @@ export function createKeyring(config: Config, save: () => void): Keyring {
   return {
     psk(id) {
       if (id === 'pair') return Buffer.from(config.pairSecret, 'hex');
-      if (id === 'local') return createHash('sha256').update(`dashy local${config.token}`).digest(); // for this computer only: server.ts sees to that
+      if (id === 'local') return localKey(config.token); // for this computer only: server.ts sees to that
       const phone = config.phones.find((p) => p.id === id);
       return phone ? Buffer.from(phone.key, 'hex') : null;
     },

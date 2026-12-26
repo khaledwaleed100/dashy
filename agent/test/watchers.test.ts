@@ -25,7 +25,7 @@ test('status: an old reading (the laptop slept, or the clock jumped) is not pass
 
 test('hello: watch fields are kept only when valid', () => {
   const hello = (extra: object) => parseClientMsg(JSON.stringify({ type: 'hello', token: 'a', ...extra }));
-  const plain = { type: 'hello', token: 'a' };
+  const plain = { type: 'hello' };
   assert.deepEqual(hello({ role: 'watch', since: 7, device: 'abc' }), { ...plain, role: 'watch', since: 7, device: 'abc' });
   assert.deepEqual(hello({ role: 'watch', since: 0 }), { ...plain, role: 'watch', since: 0 });
   assert.deepEqual(hello({ role: 'phone' }), plain);

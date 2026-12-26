@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { Phone, keys } from './client.ts';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -160,13 +161,13 @@ test('waiting for the network: tried every 5 s, given up after 5 minutes', async
 });
 
 test('already running: true only for a Dashy that accepts our code', async () => {
-  const server = await startServer({ port: 0, token: 'right', watch: { missed: () => [], status: () => ({ cpu: null, temp: null, battery: null, plugged: null }) } });
+  const server = await startServer({ port: 0, keys: keys('right'), watch: { missed: () => [], status: () => ({ cpu: null, temp: null, battery: null, plugged: null }) } });
   assert.equal(await isDashyRunning(server.port, 'right'), true);
   assert.equal(server.phones(), 0, 'not counted as a phone');
   const full = [];
   const { WebSocket } = await import('ws');
   for (let i = 0; i < 5; i++) {
-    const w = new WebSocket(`ws://127.0.0.1:${server.port}`);
+    const w = new Phone(`ws://127.0.0.1:${server.port}`, 'right');
     await new Promise((r) => w.on('open', r));
     w.send(JSON.stringify({ type: 'hello', token: 'right', role: 'watch' }));
     await new Promise((r) => w.once('message', r));

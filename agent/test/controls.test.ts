@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { Phone, keys } from './client.ts';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { createDispatcher, fakeControls } from '../src/controls.ts';
@@ -41,7 +42,7 @@ test('gpu.reset and pc.sleep have a cooldown', async () => {
 });
 
 const open = (port: number) => new Promise<{ ws: WebSocket; msgs: any[]; closed: Promise<void> }>((resolve, reject) => {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`); const msgs: any[] = [];
+  const ws = new Phone(`ws://127.0.0.1:${port}`, 't'); const msgs: any[] = [];
   ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
   const closed = new Promise<void>((r) => ws.on('close', () => r()));
   ws.on('open', () => resolve({ ws, msgs, closed })); ws.on('error', reject);
@@ -50,7 +51,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test('server: authed client gets results; failures come back as ok:false; server survives', async () => {
   const dispatch = createDispatcher({ ...fakeControls(), lock: async () => { throw new Error('boom'); } });
-  const s = await startServer({ port: 0, token: 't', intervalMs: 1000, dispatch });
+  const s = await startServer({ port: 0, keys: keys('t'), intervalMs: 1000, dispatch });
   const c = await open(s.port);
   c.ws.send(JSON.stringify({ type: 'hello', token: 't' }));
   c.ws.send(JSON.stringify({ type: 'cmd', id: 1, cmd: 'volume.set', args: { level: 33 } }));
@@ -67,7 +68,7 @@ test('server: authed client gets results; failures come back as ok:false; server
 });
 
 test('server: a command before hello closes the socket', async () => {
-  const s = await startServer({ port: 0, token: 't', intervalMs: 1000 });
+  const s = await startServer({ port: 0, keys: keys('t'), intervalMs: 1000 });
   const c = await open(s.port);
   c.ws.send(JSON.stringify({ type: 'cmd', id: 1, cmd: 'pc.lock' }));
   await c.closed;

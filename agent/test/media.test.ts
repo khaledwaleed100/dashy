@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { Phone, keys } from './client.ts';
 import assert from 'node:assert/strict';
 import { parseLrc } from '../src/lrc.ts';
 import { createLyricsFetcher } from '../src/lyrics.ts';
@@ -64,7 +65,7 @@ import WebSocket from 'ws';
 import { startServer } from '../src/server.ts';
 
 const join = (port: number) => new Promise<any[]>((resolve) => {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`); const msgs: any[] = [];
+  const ws = new Phone(`ws://127.0.0.1:${port}`, 't'); const msgs: any[] = [];
   ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
   ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', token: 't' })));
   setTimeout(() => { ws.close(); resolve(msgs); }, 350);
@@ -72,7 +73,7 @@ const join = (port: number) => new Promise<any[]>((resolve) => {
 
 test('server: clients receive nowPlaying, art and lyrics; a late joiner gets them immediately', async () => {
   const s = await startServer({
-    port: 0, token: 't', intervalMs: 50,
+    port: 0, keys: keys('t'), intervalMs: 50,
     media: { read: async () => track, art: async () => 'data:img' },
     lyrics: async () => ({ synced: true, lines: [{ t: 1, text: 'Hi' }] }),
   });

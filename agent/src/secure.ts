@@ -28,13 +28,13 @@ export function records(message: Buffer): Buffer[] {
 }
 
 // One per connection: what is half-received goes when the connection does.
-export function createJoiner(max: number): (record: Buffer) => Buffer | null {
+export function createJoiner(max: number | (() => number)): (record: Buffer) => Buffer | null {
   let parts: Buffer[] = [], size = 0;
   return (record) => {
     const flag = record[0];
     if (flag !== 0 && flag !== 1) throw new Error('bad record');
     size += record.length - 1;
-    if (size > max) throw new Error('message too large');
+    if (size > (typeof max === 'number' ? max : max())) throw new Error('message too large');
     parts.push(record.subarray(1));
     if (flag === 1) return null;
     const whole = Buffer.concat(parts);

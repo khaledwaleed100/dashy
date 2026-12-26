@@ -1,5 +1,6 @@
 // What the laptop's window can see and do. The HTTP side, and who may call it, is in server.ts.
 import { randomBytes } from 'node:crypto';
+import type { Keyring } from '../phones.ts';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
@@ -44,7 +45,8 @@ export type UiState = {
 export type UiApiDeps = {
   version: string; name: string; ip: string;
   config: Config; save(c: Config): void; // save throws when it couldn't
-  rekey(token: string): void;
+  keys: Keyring;
+  rekey(): void; // cut everyone off: the keys have just been replaced
   phones(): number;
   phoneName?(): string;
   reading(): Reading | null;
@@ -104,7 +106,7 @@ export function createUiApi(d: UiApiDeps) {
   };
 
   const code = async () => {
-    const payload = pairingPayload(d.ip, d.config.port, d.config.token);
+    const payload = pairingPayload(d.ip, d.config.port, d.config.pairSecret);
     return { svg: await QRCode.toString(payload, { type: 'svg', margin: 2, color: { dark: '#04100c', light: '#ffffff' } }), code: payload };
   };
 
@@ -188,14 +190,11 @@ export function createUiApi(d: UiApiDeps) {
     '/api/widget': (b) => { keep({ widget: { ...d.config.widget, on: on(b.on) } }); d.widget(); },
     '/api/code': code,
     '/api/new-code': () => {
-      const was = d.config.token, token = randomBytes(16).toString('hex');
-      d.config.token = token;
-      try { d.save(d.config); } catch (e) {
-        d.config.token = was;
+      try { d.keys.reset(); } catch (e) {
         console.warn(`${stamp()} could not save a new pairing code: ${(e as NodeJS.ErrnoException).code ?? 'unknown error'}`);
         throw new Error("Couldn't save the new code.");
       }
-      d.rekey(token);
+      d.rekey();
       return code();
     },
     '/api/files/open': (b) => d.files.open(b.id),

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { Phone, keys } from './client.ts';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { startServer } from '../src/server.ts';
@@ -23,9 +24,9 @@ for (const [mb, rate] of [[10, 1_000_000], [13, 1_600_000]] as const) {
     const { createHash } = await import('node:crypto');
     const big = Array.from({ length: mb * 1000 }, (_, i) => `${i % 10}`.repeat(1000)).join('');
     const hash = createHash('sha256').update(big).digest('hex');
-    const s = await startServer({ port: 0, token: 'secret', intervalMs: 300, heartbeat: { pingMs: 500, deadMs: 3000 }, dispatch: async () => big });
+    const s = await startServer({ port: 0, keys: keys('secret'), intervalMs: 300, heartbeat: { pingMs: 500, deadMs: 3000 }, dispatch: async () => big });
     const px = await throttledPhone(s.port, rate);
-    const ws = new WebSocket(`ws://127.0.0.1:${px.port}`, { maxPayload: 1e9 }); // answers pings by itself
+    const ws = new Phone(`ws://127.0.0.1:${px.port}`, 'secret', { maxPayload: 1e9 }); // answers pings by itself
     const seen: string[] = []; let got = '';
     ws.on('error', () => {});
     ws.on('message', (d) => { const m = JSON.parse(d.toString()); if (m.type === 'result') { got = createHash('sha256').update(m.data).digest('hex'); seen.push('result'); } else if (m.type === 'stats' && got) seen.push('stats-after'); });
@@ -44,9 +45,9 @@ for (const [mb, rate] of [[10, 1_000_000], [13, 1_600_000]] as const) {
 }
 
 test('queue cap: a stalled phone flooded with 16 MB replies is terminated by the 64 MB cap (not by liveness); another phone is unaffected', async () => {
-  const s = await startServer({ port: 0, token: 'secret', intervalMs: 1000, heartbeat: { pingMs: 1000, deadMs: 600_000 }, dispatch: async () => 'x'.repeat(16_000_000) });
+  const s = await startServer({ port: 0, keys: keys('secret'), intervalMs: 1000, heartbeat: { pingMs: 1000, deadMs: 600_000 }, dispatch: async () => 'x'.repeat(16_000_000) });
   const login = async (autoPong: boolean) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${s.port}`, { maxPayload: 1e9, autoPong });
+    const ws = new Phone(`ws://127.0.0.1:${s.port}`, 'secret', { maxPayload: 1e9, autoPong });
     ws.on('error', () => {});
     await new Promise((r) => ws.on('open', r));
     ws.send(JSON.stringify({ type: 'hello', token: 'secret' }));

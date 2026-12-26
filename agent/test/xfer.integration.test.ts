@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { keys } from './client.ts';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -18,7 +19,7 @@ test('300 MB each way, 4 on their way at once, the connection cut 5 times', { ti
   const store = nodeFileStore({ dir: join(root, 'Dashy') });
   let server: Awaited<ReturnType<typeof startServer>>;
   const xfer = createXfer({ store, room: () => store.room(), push: (d, m) => server.toFiles(d, m), announce: () => {} });
-  server = await startServer({ port: 0, token: 'tok', xfer, dispatchFor: (clipboard) => createDispatcher(fakeControls(), { clipboard }) });
+  server = await startServer({ port: 0, keys: keys('tok'), xfer, dispatchFor: (clipboard) => createDispatcher(fakeControls(), { clipboard }) });
   const before = process.memoryUsage().rss;
   let peak = before;
   const watch = setInterval(() => { peak = Math.max(peak, process.memoryUsage().rss); }, 100);

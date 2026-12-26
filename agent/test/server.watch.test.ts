@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { Phone, keys } from './client.ts';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { startServer, type ServerOpts } from '../src/server.ts';
@@ -17,12 +18,13 @@ const STATUS = { cpu: 7, temp: 55, battery: 80, plugged: true };
 const alert = (id: number): Alert => ({ id, at: 1, kind: 'test', title: 't', text: `n${id}` });
 
 type Client = { ws: WebSocket; msgs: any[]; closed: Promise<{ code: number; reason: string }> };
-function open(port: number, o: WebSocket.ClientOptions = {}): Promise<Client> {
+function open(port: number, token = 'secret', o: WebSocket.ClientOptions = {}): Promise<Client> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}`, { maxPayload: 1e9, ...o });
+    const ws = new Phone(`ws://127.0.0.1:${port}`, token, { maxPayload: 1e9, ...o });
     const msgs: any[] = [];
     ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
     const closed = new Promise<{ code: number; reason: string }>((r) => ws.on('close', (code, reason) => r({ code, reason: reason.toString() })));
+    ws.on('close', () => resolve({ ws, msgs, closed })); // refused at the handshake
     ws.on('open', () => resolve({ ws, msgs, closed }));
     ws.on('error', reject);
   });
@@ -30,9 +32,9 @@ function open(port: number, o: WebSocket.ClientOptions = {}): Promise<Client> {
 
 async function rig(o: Partial<ServerOpts> = {}, watch: Partial<NonNullable<ServerOpts['watch']>> = {}) {
   const log: Alert[] = [];
-  const s = await startServer({ port: 0, token: 'secret', intervalMs: 20, ...o, watch: { missed: (since) => log.filter((a) => a.id > since), status: () => STATUS, ...watch } });
+  const s = await startServer({ port: 0, keys: keys('secret'), intervalMs: 20, ...o, watch: { missed: (since) => log.filter((a) => a.id > since), status: () => STATUS, ...watch } });
   const login = async (hello: object = {}, ws: WebSocket.ClientOptions = {}) => {
-    const c = await open(s.port, ws);
+    const c = await open(s.port, 'secret', ws);
     c.ws.send(JSON.stringify({ type: 'hello', token: 'secret', ...hello }));
     await until(() => c.msgs.length > 0 || c.ws.readyState !== WebSocket.OPEN);
     return c;
@@ -92,7 +94,7 @@ test('ready lists the features for an ordinary phone too, and any other role is 
 });
 
 test('a server with nothing to watch lists no features, and still never treats a watcher as a phone', async () => {
-  const s = await startServer({ port: 0, token: 'secret', intervalMs: 20 });
+  const s = await startServer({ port: 0, keys: keys('secret'), intervalMs: 20 });
   const c = await open(s.port);
   c.ws.send(JSON.stringify({ type: 'hello', token: 'secret', role: 'watch' }));
   await until(() => c.msgs.length >= 2);
@@ -155,7 +157,7 @@ test('commands and input from a watcher are ignored without a reply; more than 2
 
 test('login: a wrong token closes with 1008, and a hello over 4 KB is refused', async () => {
   const r = await rig();
-  const bad = await open(r.s.port);
+  const bad = await open(r.s.port, 'nope');
   bad.ws.send(JSON.stringify({ type: 'hello', token: 'nope', role: 'watch', since: 0 }));
   assert.deepEqual(await bad.closed, { code: 1008, reason: 'unauthorized' });
   const big = await open(r.s.port);

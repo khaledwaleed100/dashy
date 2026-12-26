@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { Phone, keys } from './client.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
@@ -10,6 +11,7 @@ import { askToShow, startUiServer } from '../src/ui/server.ts';
 import { createReceived, FILES_PS1 } from '../src/ui/files.ts';
 import { loadOrCreateConfig, saveConfig } from '../src/config.ts';
 import { startServer } from '../src/server.ts';
+import { createKeyring } from '../src/phones.ts';
 import { createAlerts } from '../src/alerts.ts';
 import { fakeStartup } from '../src/startup.ts';
 import { fakeYouTube } from '../src/fakeYouTube.ts';
@@ -46,7 +48,7 @@ function setup(over: Partial<UiApiDeps> = {}) {
   const deps: UiApiDeps = {
     xfer, link, outbox: createOutbox(join(agentDir, 'outbox')), store, copies, photo: createPhoto(agentDir), usualDir,
     picker: { files: async () => picked.files, folder: async () => picked.folder }, widget: () => done.push('widget'),
-    version: '1.2.3', name: 'PC', ip: '192.168.1.5', config, save: write, rekey: (t) => done.push(`rekey ${t}`),
+    version: '1.2.3', name: 'PC', ip: '192.168.1.5', config, save: write, keys: createKeyring(config, () => deps.save(config)), rekey: () => done.push('rekey'),
     phones: () => 2,
     reading: () => ({ t: Date.now(), cpu: 5, cpuTemp: 50, gpu: null, gpuTemp: null, ram: 40, battery: { percent: 80, plugged: true } }),
     history: { get: () => ({ step: 240_000, points: [[1000, 5, 55, null, null, 40, 80, null]] }) },
@@ -197,16 +199,19 @@ test('new code: saved, old token refused, new accepted, browser and alerts kept;
   let fail = false, phone: Awaited<ReturnType<typeof startServer>>;
   const released: number[] = [];
   const base = setup();
+  let ring!: ReturnType<typeof createKeyring>; // the window and the server share it
   const s = setup({
     save: (c) => { if (fail) throw new Error('disk full at /secret/path'); saveConfig(base.agentDir, c); },
-    config: base.config, rekey: (t) => phone.rekey(t),
+    config: base.config, rekey: () => phone.rekey(),
   });
+  ring = createKeyring(base.config, () => { if (fail) throw new Error('disk full at /secret/path'); saveConfig(base.agentDir, base.config); });
+  s.deps.keys = ring;
   base.config.browser = 'edge';
   base.config.alerts = base.deps.alerts.set({ low: { limit: 30 } });
   const old = base.config.token;
-  phone = await startServer({ port: 0, token: old, intervalMs: 20, input: { fast() {}, release: async () => { released.push(1); } } as never, watch: { missed: () => [], status: () => ({ cpu: null, temp: null, battery: null, plugged: null }) } });
+  phone = await startServer({ port: 0, keys: ring, intervalMs: 20, input: { fast() {}, release: async () => { released.push(1); } } as never, watch: { missed: () => [], status: () => ({ cpu: null, temp: null, battery: null, plugged: null }) } });
   const connect = (token: string, role?: string) => new Promise<{ ready: boolean; ws: WebSocket; closed: Promise<void> }>((resolve) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${phone.port}`);
+    const ws = new Phone(`ws://127.0.0.1:${phone.port}`, token);
     const closed = new Promise<void>((r) => ws.on('close', () => r()));
     ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', token, role })));
     ws.once('message', () => resolve({ ready: true, ws, closed }));
@@ -229,7 +234,7 @@ test('new code: saved, old token refused, new accepted, browser and alerts kept;
   assert.notEqual(saved.token, old);
   assert.equal(saved.browser, 'edge');
   assert.equal(saved.alerts!.low.limit, 30);
-  assert.deepEqual(JSON.parse(r.code), { url: 'ws://192.168.1.5:8787', token: saved.token });
+  assert.deepEqual(JSON.parse(r.code), { v: 2, url: 'ws://192.168.1.5:8787', secret: saved.pairSecret });
   assert.match(r.svg, /^<svg/);
   assert.equal((await connect(old)).ready, false);
   const fresh = await connect(saved.token);

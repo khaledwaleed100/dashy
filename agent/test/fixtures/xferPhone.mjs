@@ -2,6 +2,7 @@
 // It uploads SIZE bytes, then downloads the offer the parent names, cutting its connection 5 times each way.
 import { createHash, randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
+import { Phone } from '../client.ts';
 
 const [port, size] = process.argv.slice(2).map(Number);
 const CHUNK = 262_144, BLOCK = 4 * 1024 * 1024, STEP = 40 * 1024 * 1024;
@@ -9,7 +10,7 @@ const block = randomBytes(BLOCK); // the file is this block over and over, with 
 const piece = (off) => { const b = Buffer.from(block.subarray(off % BLOCK, (off % BLOCK) + CHUNK)); b.writeUInt32LE(off / CHUNK, 0); return b; };
 
 const connect = () => new Promise((resolve, reject) => {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  const ws = new Phone(`ws://127.0.0.1:${port}`, 'tok');
   const waiting = new Map();
   let n = 0;
   const call = (cmd, args) => new Promise((res, rej) => { const id = ++n; waiting.set(id, { res, rej }); ws.send(JSON.stringify({ type: 'cmd', id, cmd, args })); });
@@ -22,7 +23,7 @@ const connect = () => new Promise((resolve, reject) => {
   });
   ws.on('close', () => waiting.forEach((w) => w.rej(new Error('cut'))));
   ws.on('error', reject);
-  ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', token: 'tok', role: 'files', device: 'd1', can: ['xfer'] })));
+  ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', role: 'files', device: 'd1', can: ['xfer'] })));
 });
 const next = (type) => new Promise((r) => { const on = (m) => { if (m.type === type) { process.off('message', on); r(m); } }; process.on('message', on); });
 const four = (at) => [0, 1, 2, 3].map((i) => at + i * CHUNK).filter((o) => o < size);

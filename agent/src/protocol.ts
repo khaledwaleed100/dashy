@@ -56,7 +56,7 @@ export type YtState = { title: string; playing: boolean; ended: boolean; positio
 export type ControlsState = { volume: number; muted: boolean; brightness: number | null };
 
 export type ClientMsg =
-  | { type: 'hello'; token: string; role?: 'watch' | 'files'; since?: number; device?: string; name?: string; can?: string[] } // since = the last alert number seen; device = the phone's random id
+  | { type: 'hello'; role?: 'watch' | 'files'; since?: number; device?: string; name?: string; can?: string[] } // since = the last alert number seen; device = the phone's random id
   | { type: 'cmd'; id: number; cmd: Cmd; args?: CmdArgs }
   | InMsg;
 export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number;
@@ -86,6 +86,7 @@ export type ServerMsg =
   | { type: 'offerEnd'; offerId: string }
   | { type: 'sent'; id: string; kind: 'link'; url: string } | { type: 'sent'; id: string; kind: 'text' }
   | { type: 'ring'; id: string; seconds: number } | { type: 'ringStop'; id: string }
+  | { type: 'key'; id: string; key: string } // to a phone that came in with the QR code: its own key from now on
   | { type: 'result'; id: number; ok: boolean; data?: unknown; error?: string };
 
 export function parseClientMsg(raw: string, maxLen = 4096): ClientMsg | null {
@@ -93,9 +94,9 @@ export function parseClientMsg(raw: string, maxLen = 4096): ClientMsg | null {
   try {
     const m = JSON.parse(raw);
     if (!m || typeof m !== 'object') return null;
-    if (m.type === 'hello' && typeof m.token === 'string') {
+    if (m.type === 'hello') {
       return {
-        type: 'hello', token: m.token,
+        type: 'hello',
         ...(m.role === 'watch' || m.role === 'files' ? { role: m.role as 'watch' | 'files' } : {}),
         ...(typeof m.name === 'string' && m.name ? { name: m.name.slice(0, 40).replace(/[\uD800-\uDBFF]$/, '') } : {}),
         ...(Array.isArray(m.can) ? { can: (m.can as unknown[]).filter((x): x is string => typeof x === 'string' && x.length <= 20).slice(0, 10) } : {}),

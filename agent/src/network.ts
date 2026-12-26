@@ -29,5 +29,6 @@ export async function waitForAddress(o: {
   }
 }
 
-export const pairingPayload = (ip: string, port: number, token: string) =>
-  JSON.stringify({ url: `ws://${ip}:${port}`, token });
+// What the QR code holds. v2: the link is encrypted, so an app from before can't read it and says so.
+export const pairingPayload = (ip: string, port: number, secret: string) =>
+  JSON.stringify({ v: 2, url: `ws://${ip}:${port}`, secret });

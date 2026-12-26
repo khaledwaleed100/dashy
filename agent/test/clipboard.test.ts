@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { Phone, keys } from './client.ts';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { createClipboardHub, createFakeClipboard } from '../src/clipboard.ts';
@@ -174,7 +175,7 @@ test('hub: a read that never settles does not stop later polls from returning', 
   assert.equal(reads, 1, 'no second read piles up behind the stuck one');
   assert.match(await first, /took too long/);
 
-  const s = await startServer({ port: 0, token: 't', intervalMs: 20, clipboard: source, clipFiles: fake.files, clipReadTimeoutMs: 100 });
+  const s = await startServer({ port: 0, keys: keys('t'), intervalMs: 20, clipboard: source, clipFiles: fake.files, clipReadTimeoutMs: 100 });
   try {
     const a = await join(s.port);
     await wait(100);
@@ -298,7 +299,7 @@ test('dispatcher: clip.send validates kind, size and image format', async () => 
 });
 
 const join = (port: number, token = 't') => new Promise<{ ws: WebSocket; msgs: any[] }>((resolve) => {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`); const msgs: any[] = [];
+  const ws = new Phone(`ws://127.0.0.1:${port}`, token); const msgs: any[] = [];
   ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
   ws.on('open', () => { ws.send(JSON.stringify({ type: 'hello', token })); resolve({ ws, msgs }); });
 });
@@ -306,7 +307,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test('server: a clipboard item sent by one phone reaches every phone; late joiners get the list; big messages work after login', async () => {
   const fake = createFakeClipboard();
-  const s = await startServer({ port: 0, token: 't', intervalMs: 40, clipboard: fake.source, clipFiles: fake.files });
+  const s = await startServer({ port: 0, keys: keys('t'), intervalMs: 40, clipboard: fake.source, clipFiles: fake.files });
   try {
     const a = await join(s.port), b = await join(s.port);
     await wait(150);

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { Phone, keys } from './client.ts';
 import assert from 'node:assert/strict';
 import { boostScript, parseBoost } from '../src/boost.ts';
 import { startServer } from '../src/server.ts';
@@ -20,7 +21,7 @@ test('parseBoost reads the last JSON line; anything else is a clear error', () =
 });
 
 const open = (port: number) => new Promise<{ ws: WebSocket; msgs: any[] }>((resolve) => {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`); const msgs: any[] = [];
+  const ws = new Phone(`ws://127.0.0.1:${port}`, 't'); const msgs: any[] = [];
   ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
   ws.on('open', () => { ws.send(JSON.stringify({ type: 'hello', token: 't' })); resolve({ ws, msgs }); });
 });
@@ -28,7 +29,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test('server: slow commands (boost) get a longer deadline than ordinary ones', async () => {
   const slow = { ...fakeControls(), setVolume: async () => { await wait(400); }, boost: async () => { await wait(400); return { freed: 7 }; } };
-  const s = await startServer({ port: 0, token: 't', intervalMs: 1000, timeouts: { normalMs: 150, slowMs: 3000 }, dispatch: createDispatcher(slow) });
+  const s = await startServer({ port: 0, keys: keys('t'), intervalMs: 1000, timeouts: { normalMs: 150, slowMs: 3000 }, dispatch: createDispatcher(slow) });
   try {
     const c = await open(s.port);
     await wait(100);

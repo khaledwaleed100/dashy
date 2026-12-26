@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createKeyring } from './phones.ts';
 import { homedir, hostname, networkInterfaces, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,9 +69,10 @@ let config: ReturnType<typeof loadOrCreateConfig>;
 // --quiet: started by Dashy.exe, with no console: nobody would see the QR code or the pairing code.
 const quiet = process.argv.includes('--quiet');
 let ui: UiServer | null = null;
-const log = installLog(agentDir, { secrets: () => [config?.token, ui?.key].filter((v): v is string => !!v) });
+const log = installLog(agentDir, { secrets: () => [config?.token, config?.pairSecret, ...(config?.phones.map((p) => p.key) ?? []), ui?.key].filter((v): v is string => !!v) });
 try { config = loadOrCreateConfig(agentDir, { patient: atStartup }); } catch (e) { log.fatal((e as Error).message); process.exit(1); }
 const { token, port } = config;
+const keys = createKeyring(config, () => saveConfig(agentDir, config));
 const ip = atStartup ? await waitForAddress({ interfaces: networkInterfaces }) : pickLanAddress(networkInterfaces());
 if (!ip) { log.fatal('No network connection found. Connect to Wi-Fi and start Dashy again.'); process.exit(1); }
 
@@ -205,7 +207,8 @@ void apps.list().catch(() => {}); // warm the program list so the first Quick ac
 const youtube: YouTube = win ? createYouTube((launch) => choice.connect(launch), { choice, onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) }) : fakeYouTube({ onAccount: (account, timedOut) => push({ type: 'ytAccount', account, timedOut }) });
 const startup = win ? createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }) : process.env.FAKE ? fakeStartup() : undefined;
 server = await startServer({
-  port, token, info, input, xfer, phoneLink,
+  port, keys, info, input, xfer, phoneLink,
+  onOldPhone: () => { tray?.balloon('Update Dashy on your phone, then scan the code again.'); console.warn(`${stamp()} An older Dashy app tried to connect. Update it on the phone, then scan the code again.`); },
   watch: { missed: (since) => alerts.missed(since), status: () => statusOf(latest, Date.now()) },
   getStats: process.env.FAKE ? () => fakeStats(Date.now(), noCpuTemp) : collector.full,
   clipboard: win ? win.clipboard : fakeClip.source,
@@ -248,7 +251,7 @@ const saveWidget = (part: { on?: boolean; x?: number; y?: number }) => {
   try { saveConfig(agentDir, config); } catch { /* kept until Dashy stops */ }
 };
 uiApi = createUiApi({
-  ...info, ip, config, save: (c) => saveConfig(agentDir, c), rekey: (t) => server.rekey(t),
+  ...info, ip, config, save: (c) => saveConfig(agentDir, c), keys, rekey: () => server.rekey(),
   phones: () => server.phones(), phoneName: () => server.phoneName(), reading: () => latest, history, alerts, youtube, startup,
   media: win ? win.media : fake.source,
   files: received,
@@ -321,10 +324,16 @@ fileStore.cleanStale().catch((e) => console.warn(`${stamp()} could not clean old
     : (e as Error).message);
   process.exit(1);
 }
-const payload = pairingPayload(ip, port, token);
-if (!quiet) {
+const showInTerminal = async () => {
+  const payload = pairingPayload(ip, port, config.pairSecret);
   console.log(await QRCode.toString(payload, { type: 'terminal', small: true }));
   console.log('Pairing code (scan the QR or paste this in the app):\n' + payload);
+};
+if (!quiet) {
+  await showInTerminal();
+  // the code is good for one phone: show the next one when it has been used
+  const signedIn = keys.signedIn;
+  keys.signedIn = (id) => { const before = config.pairSecret; signedIn(id); if (config.pairSecret !== before) void showInTerminal(); };
 }
 ui = await startUiServer({ agentDir, api: uiApi });
 if (!ui) console.error("Dashy's window could not be started.");

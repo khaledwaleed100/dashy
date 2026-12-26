@@ -331,6 +331,8 @@ function render(next) {
   const had = state && present(state);
   state = next;
   const { reading: r, playing: p } = next, phones = present(next);
+  // a code that has let a phone in is used up: one that is on show is fetched again
+  if (page === 'phones' && !$('qr').hidden) void showCode();
   if (page === null) {
     autoPair = phones === 0 && wanted !== 'files' && wanted !== 'link';
     const first = wanted || (autoPair ? 'phones' : 'overview');

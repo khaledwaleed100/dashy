@@ -6,7 +6,9 @@ import { readAlertSettings } from './alerts.ts';
 import { readLook, type Look } from './look.ts';
 import type { AlertSettings } from './protocol.ts';
 
-export type Config = { token: string; port: number; browser?: BrowserId; alerts?: AlertSettings; windowHintShown?: boolean;
+export type Phone = { id: string; key: string; confirmed: boolean }; // confirmed: it has signed in with its own key
+
+export type Config = { token: string; port: number; pairSecret: string; phones: Phone[]; browser?: BrowserId; alerts?: AlertSettings; windowHintShown?: boolean;
   receivedDir?: string; // where files from the phone go; unset = the usual folder
   look?: Look; widget?: { on: boolean; x?: number; y?: number }; recentCopies?: boolean };
 
@@ -29,16 +31,21 @@ function readText(file: string, { read = (f) => readFileSync(f, 'utf8'), sleep =
   }
 }
 
+const isSecret = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+const newSecret = () => randomBytes(32).toString('hex');
+const readPhones = (v: unknown): Phone[] => (Array.isArray(v) ? v : []).flatMap((p) =>
+  typeof p?.id === 'string' && /^[0-9a-f]{12}$/.test(p.id) && isSecret(p.key) ? [{ id: p.id, key: p.key, confirmed: p.confirmed === true }] : []);
+
 // null when there is no file, 'damaged' when what was read isn't a config. What's in it (the token) is never printed.
-function readConfig(file: string, deps: ConfigDeps): Config | 'damaged' | null {
+function readConfig(file: string, deps: ConfigDeps): (Config & { fresh?: boolean }) | 'damaged' | null {
   const text = readText(file, deps);
   if (text === null) return null;
   try {
     const c = JSON.parse(text.replace(/^\uFEFF/, '')); // Notepad adds a BOM
     if (typeof c.token !== 'string' || !c.token) return 'damaged';
-    const { browser, alerts, port, receivedDir, look, widget, recentCopies, ...rest } = c;
+    const { browser, alerts, port, receivedDir, look, widget, recentCopies, pairSecret, phones, ...rest } = c;
     return {
-      ...rest, port: Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 8787, // a bad port is not worth the pairing
+      ...rest, ...(isSecret(pairSecret) ? { pairSecret } : { pairSecret: newSecret(), fresh: true }), phones: readPhones(phones), port: Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 8787, // a bad port is not worth the pairing
       ...(isBrowserId(browser) ? { browser } : {}), ...(alerts === undefined ? {} : { alerts: readAlertSettings(alerts) }),
       ...(typeof receivedDir === 'string' && isAbsolute(receivedDir) ? { receivedDir } : {}),
       ...(look === undefined ? {} : { look: readLook(look) }),
@@ -60,19 +67,25 @@ function setAside(dir: string, file: string): string {
   return basename(to);
 }
 
+// A pairing secret made while reading is saved at once, or the next start would show another code.
+function settle(dir: string, { fresh, ...c }: Config & { fresh?: boolean }): Config {
+  if (fresh) saveConfig(dir, c);
+  return c;
+}
+
 export function loadOrCreateConfig(dir: string, deps: ConfigDeps = {}): Config {
   const file = join(dir, 'config.json');
   const found = readConfig(file, deps);
-  if (found && found !== 'damaged') return found;
+  if (found && found !== 'damaged') return settle(dir, found);
   const damaged = found === 'damaged' ? setAside(dir, file) : null;
   const spare = readConfig(`${file}.tmp`, deps); // a save that got as far as the temporary file
   if (spare && spare !== 'damaged') {
     renameSync(`${file}.tmp`, file);
     console.warn(damaged ? `config.json was damaged; it is kept as ${damaged}, and the last saved copy is used.` : 'config.json was missing; the last saved copy is used.');
-    return spare;
+    return settle(dir, spare);
   }
   if (damaged) console.warn(`config.json was damaged; it is kept as ${damaged}. Phones need pairing again.`);
-  const c: Config = { token: randomBytes(16).toString('hex'), port: 8787 };
+  const c: Config = { token: randomBytes(16).toString('hex'), port: 8787, pairSecret: newSecret(), phones: [] };
   saveConfig(dir, c);
   return c;
 }

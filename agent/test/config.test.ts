@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadOrCreateConfig } from '../src/config.ts';
 
+// pairSecret and phones are random or empty here; phones.test.ts covers them
+const plain = (c: object) => { const { pairSecret, phones, ...rest } = c as Record<string, unknown>; return rest; };
+
 test('config persists token and defaults port 8787', () => {
   const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
   const a = loadOrCreateConfig(dir);
@@ -57,7 +60,7 @@ test('config: saving alerts keeps everything else, and a failed write leaves the
   assert.equal(c.alerts, undefined);
   const alerts = { hot: { on: false, limit: 80 }, low: { on: true, limit: 30 }, charged: { on: true, limit: 80 }, power: { on: true }, hidden: { on: true } };
   saveConfig(dir, { ...c, alerts });
-  assert.deepEqual(loadOrCreateConfig(dir), { token: 'c'.repeat(32), port: 9000, browser: 'edge', future: 1, alerts });
+  assert.deepEqual(plain(loadOrCreateConfig(dir)), { token: 'c'.repeat(32), port: 9000, browser: 'edge', future: 1, alerts });
   assert.equal(existsSync(join(dir, 'config.json.tmp')), false);
   const before = readFileSync(join(dir, 'config.json'), 'utf8');
   mkdirSync(join(dir, 'config.json.tmp')); // the temporary file can't be written
@@ -92,7 +95,7 @@ test('config: an empty or damaged file is kept aside, and a whole temporary one 
     const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
     writeFileSync(join(dir, 'config.json'), bad);
     writeFileSync(join(dir, 'config.json.tmp'), good);
-    assert.deepEqual(loadOrCreateConfig(dir), { token, port: 9000 });
+    assert.deepEqual(plain(loadOrCreateConfig(dir)), { token, port: 9000 });
     assert.equal(readFileSync(join(dir, 'config.bad.json'), 'utf8'), bad);
     assert.equal(readFileSync(join(dir, 'config.json'), 'utf8'), good);
     assert.equal(existsSync(join(dir, 'config.json.tmp')), false);
@@ -113,7 +116,7 @@ test('config: config.json gone but a whole temporary one left is used', async ()
   const { existsSync, writeFileSync } = await import('node:fs');
   const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
   writeFileSync(join(dir, 'config.json.tmp'), JSON.stringify({ token: 'f'.repeat(32), port: 9000 }));
-  assert.deepEqual(loadOrCreateConfig(dir), { token: 'f'.repeat(32), port: 9000 });
+  assert.deepEqual(plain(loadOrCreateConfig(dir)), { token: 'f'.repeat(32), port: 9000 });
   assert.equal(existsSync(join(dir, 'config.json')), true);
   assert.equal(existsSync(join(dir, 'config.json.tmp')), false);
 });
@@ -195,12 +198,12 @@ test('config: a 0.11 file keeps pairing, alerts and browser; new fields fall bac
   const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
   const old = { token: 'd'.repeat(32), port: 9000, browser: 'edge', alerts: { hot: { on: false, limit: 80 }, low: { on: true, limit: 30 }, charged: { on: true, limit: 80 }, power: { on: true }, hidden: { on: true } }, windowHintShown: true };
   writeFileSync(join(dir, 'config.json'), JSON.stringify(old));
-  assert.deepEqual(loadOrCreateConfig(dir), old);
+  assert.deepEqual(plain(loadOrCreateConfig(dir)), old);
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...old, receivedDir: 'relative', look: { theme: 'x', mode: 'dark' }, widget: { on: 'yes' }, recentCopies: 1 }));
-  assert.deepEqual(loadOrCreateConfig(dir), { ...old, look: { theme: 'mint', mode: 'dark', photo: null } });
+  assert.deepEqual(plain(loadOrCreateConfig(dir)), { ...old, look: { theme: 'mint', mode: 'dark', photo: null } });
   const good = { receivedDir: '/tmp/x', look: { theme: 'ice', mode: 'light', photo: 3 }, widget: { on: true, x: -5, y: 10 }, recentCopies: true };
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...old, ...good }));
-  assert.deepEqual(loadOrCreateConfig(dir), { ...old, ...good });
+  assert.deepEqual(plain(loadOrCreateConfig(dir)), { ...old, ...good });
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...old, widget: { on: false, x: 'a', y: 2 } }));
   assert.deepEqual(loadOrCreateConfig(dir).widget, { on: false });
 });

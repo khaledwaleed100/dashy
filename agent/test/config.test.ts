@@ -97,7 +97,7 @@ test('config: an empty or damaged file is kept aside, and a whole temporary one 
     writeFileSync(join(dir, 'config.json.tmp'), good);
     assert.deepEqual(plain(loadOrCreateConfig(dir)), { token, port: 9000 });
     assert.equal(readFileSync(join(dir, 'config.bad.json'), 'utf8'), bad);
-    assert.equal(readFileSync(join(dir, 'config.json'), 'utf8'), good);
+    assert.deepEqual(plain(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'))), { token, port: 9000 }); // gains the pairing secret
     assert.equal(existsSync(join(dir, 'config.json.tmp')), false);
   }
   for (const tmp of [undefined, '{', '{"port":1}']) {

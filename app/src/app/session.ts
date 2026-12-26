@@ -2,7 +2,7 @@ import { Injectable, InjectionToken, effect, inject, signal, untracked } from '@
 import { Connection } from './connection';
 import { FILES_PLUGIN, type FilesPlugin } from './native/files';
 import { PAIR_MESSAGES } from './pair-probe';
-import { parsePairing } from './pairing';
+import { isOldCode, OLD_LAPTOP, parsePairing } from './pairing';
 import type { Pairing } from './protocol';
 import { Watch, onResume } from './watch';
 
@@ -38,8 +38,11 @@ export class Session {
 
   constructor() {
     this.conn.onFiles = (message) => this.tellFiles((f) => f.pushed({ message }));
-    const saved = parsePairing(localStorage.getItem(KEY) ?? '');
+    this.conn.onKey = (p) => this.keep(p);
+    const stored = localStorage.getItem(KEY) ?? '';
+    const saved = parsePairing(stored);
     if (saved) this.start(saved);
+    else if (isOldCode(stored)) { localStorage.removeItem(KEY); this.error.set(OLD_LAPTOP); }
     effect(() => {
       const n = this.conn.laptopName();
       if (n) untracked(() => { this._laptopName.set(n); localStorage.setItem(NAME_KEY, n); });
@@ -68,7 +71,7 @@ export class Session {
 
   pairWith(p: Pairing, name: string | null = null): void {
     // another laptop: nothing queued or running may reach it
-    if (this.pairingId() && this.pairingId() !== p.token) this.tellFiles((f) => f.clearPairing());
+    if (this.pairingId() && this.pairingId() !== p.key) this.tellFiles((f) => f.clearPairing());
     localStorage.setItem(KEY, JSON.stringify(p));
     this.setName(name);
     this.start(p);
@@ -99,9 +102,21 @@ export class Session {
   private start(p: Pairing): void {
     this.error.set('');
     this._paired.set(true);
-    this.pairingId.set(p.token);
-    this.tellFiles((f) => f.setPairing({ url: p.url, token: p.token, name: this._laptopName() }));
+    this.pairingId.set(p.key);
+    this.tellServices(p);
     this.conn.connect(p);
+  }
+
+  // This phone's own key replaces the QR secret. It is the same laptop, so pairingId stays.
+  private keep(p: Pairing): void {
+    localStorage.setItem(KEY, JSON.stringify(p));
+    this.tellServices(p);
+    void this.watch.repaired().then(() => this.sayAlertProblem());
+  }
+
+  // The Android services get this phone's own key only, never the QR code's secret.
+  private tellServices(p: Pairing): void {
+    if (p.id !== 'pair') this.tellFiles((f) => f.setPairing({ url: p.url, id: p.id, key: p.key, name: this._laptopName() }));
   }
 
   // one call at a time, in the order asked; the file service never stops the rest of the app

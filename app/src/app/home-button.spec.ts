@@ -10,7 +10,7 @@ import { HOME_GRID, SECTIONS } from './sections';
 import { CONNECTION } from './session';
 import { Sheets } from './sheet';
 
-const PAIRING = '{"url":"ws://1.2.3.4:8787","token":"t"}';
+const PAIRING = '{"url":"ws://1.2.3.4:8787","id":"0123456789ab","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}';
 
 /** A canvas that only remembers how it was scaled. */
 const fakeContext = () => {

@@ -8,7 +8,8 @@ export type Stats = {
   battery: { percent: number; charging: boolean; plugged?: boolean } | null; // plugged: on the charger, also when full
   procs: { name: string; cpu: number; mem: number }[];
 };
-export type Pairing = { url: string; token: string };
+// id: 'pair' while all we have is the QR code's secret; then this phone's own id. key: 64 hex.
+export type Pairing = { url: string; id: string; key: string };
 
 export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number;
   shuffle?: boolean | null; repeat?: 'off' | 'track' | 'list' | null; // null / missing = this player can't do it

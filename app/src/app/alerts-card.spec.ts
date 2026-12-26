@@ -18,7 +18,7 @@ describe('Alerts card', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     localStorage.clear();
-    localStorage.setItem('pairing', '{"url":"ws://192.168.1.20:8787","token":"secret-code"}');
+    localStorage.setItem('pairing', '{"url":"ws://192.168.1.20:8787","id":"0123456789ab","key":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}');
     settings = defaults();
     temps = { cpuTemp: true, gpuTemp: true };
     answer = () => undefined;

@@ -4,7 +4,7 @@ import { CONNECTION, Session } from './session';
 import { WATCH_PLUGIN, Watch, type WatchStatus } from './watch';
 import { fakeConn, fakePlugin } from './watch.fake';
 
-const PAIR = { url: 'ws://192.168.1.20:8787', token: 'secret-code' };
+const PAIR = { url: 'ws://192.168.1.20:8787', id: '0123456789ab', key: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' };
 
 describe('Watch', () => {
   let plugin: ReturnType<typeof fakePlugin>;
@@ -132,9 +132,9 @@ describe('Watch', () => {
 
   it('pairing again while on restarts it with the new details', async () => {
     plugin.set({ state: 'watching' });
-    session().pairWith({ url: 'ws://10.0.0.9:8787', token: 'new-code' }, 'NEW');
+    session().pairWith({ url: 'ws://10.0.0.9:8787', id: '0123456789ab', key: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd' }, 'NEW');
     await settle();
-    expect(plugin.start).toHaveBeenCalledWith({ url: 'ws://10.0.0.9:8787', token: 'new-code', name: 'NEW' });
+    expect(plugin.start).toHaveBeenCalledWith({ url: 'ws://10.0.0.9:8787', id: '0123456789ab', key: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', name: 'NEW' });
   });
 
   it('pairing again after the laptop refused the code turns alerts back on', async () => {
@@ -159,9 +159,9 @@ describe('Watch', () => {
     await refusedByApp();
     expect(plugin.stop).toHaveBeenCalled();
     expect(localStorage.getItem('alerts-wanted')).toBe('1');
-    session().pairWith({ url: 'ws://10.0.0.9:8787', token: 'new-code' });
+    session().pairWith({ url: 'ws://10.0.0.9:8787', id: '0123456789ab', key: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd' });
     await settle();
-    expect(plugin.start).toHaveBeenCalledWith({ url: 'ws://10.0.0.9:8787', token: 'new-code', name: '' });
+    expect(plugin.start).toHaveBeenCalledWith({ url: 'ws://10.0.0.9:8787', id: '0123456789ab', key: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', name: '' });
     expect(localStorage.getItem('alerts-wanted')).toBeNull();
   });
 

@@ -28,6 +28,9 @@
     "@capacitor/share": "^9.0.3",
     "@fontsource/barlow": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.3.1",
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },

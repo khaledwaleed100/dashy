@@ -2,6 +2,8 @@
 // connected to the fake agent, and checks insets, tap sizes, the Home button's place and contained scrolling.
 // Usage: npx ng build --configuration development && npm run check:layout
 // Prints each failure as `route: check: detail` and exits 1, or prints `all layout checks passed`.
+import { agentTools } from './agent-socket.mjs';
+let tools; // set once the laptop program is up
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
@@ -43,17 +45,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // power.get (mode 'balanced') and power.keepAwake/power.mode. It starts with Keep awake off, so switch it on (1 hour) from a side
 // connection: the Controls page then renders the "until" line and the length chips too.
 async function primeAgent(port, token) {
-  const WebSocket = createRequire(join(AGENT, 'package.json'))('ws');
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
-  await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
-  ws.send(JSON.stringify({ type: 'hello', token }));
-  const reply = new Promise((res, rej) => {
-    const t = setTimeout(() => rej(new Error('power.keepAwake got no reply')), 8000);
-    ws.on('message', (d) => { const m = JSON.parse(String(d)); if (m.type === 'result' && m.id === 1) { clearTimeout(t); res(m); } });
-  });
-  ws.send(JSON.stringify({ type: 'cmd', id: 1, cmd: 'power.keepAwake', args: { on: true, minutes: 60, screen: false } }));
+  const c = await (await agentTools(AGENT)).local(port, token);
+  c.send({ type: 'hello' });
+  const reply = c.next((m) => m.type === 'result' && m.id === 1, 'power.keepAwake');
+  c.send({ type: 'cmd', id: 1, cmd: 'power.keepAwake', args: { on: true, minutes: 60, screen: false } });
   const m = await reply;
-  ws.close();
+  c.close();
   if (!m.ok) throw new Error(`power.keepAwake failed: ${m.error}`);
 }
 
@@ -112,7 +109,7 @@ async function readConfig(ms = 30000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (existsSync(file)) {
-      try { const c = JSON.parse(readFileSync(file, 'utf8')); if (c.token && c.port) return c; } catch {}
+      try { const c = JSON.parse(readFileSync(file, 'utf8')); if (c.token && c.port && c.pairSecret) return c; } catch {}
     }
     await sleep(200);
   }
@@ -620,8 +617,8 @@ async function until(pred, ms = 8000) {
 async function wiredPhone(browser, base, pairing, route) {
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: 'reduce', acceptDownloads: true });
   const wire = { sent: [], peekDelay: 0, peeks: new Set(), maxPeeks: 0, apps: null, lists: new Set() }; // apps: a program list to answer with instead
-  await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (ws) => {
-    const server = ws.connectToServer();
+  await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (route) => {
+    const { ws, server } = tools.bridge(route);
     const later = (ms, fn) => (ms > 0 ? setTimeout(fn, ms) : fn());
     ws.onMessage((m) => {
       const j = JSON.parse(String(m));
@@ -662,8 +659,8 @@ const FAKE_PLUGINS = () => {
 async function phoneWithPlugins(browser, base, pairing, route, { plugins = true, photo = false, theme = 'sand' } = {}) {
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: 'reduce', acceptDownloads: true });
   let toPage = () => {};
-  await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (ws) => {
-    const server = ws.connectToServer();
+  await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (route) => {
+    const { ws, server } = tools.bridge(route);
     toPage = (m) => ws.send(JSON.stringify(m));
     ws.onMessage((m) => {
       const j = JSON.parse(String(m));
@@ -1132,12 +1129,12 @@ async function main() {
   const fail = (route, check, detail) => failures.push(`${route}: ${check}: ${detail}`);
   let server, browser;
   try {
-    const { token, port } = await readConfig();
+    const { token, port, pairSecret } = await readConfig();
     await waitForPort(port);
     await primeAgent(port, token);
     server = await serve();
     const base = `http://127.0.0.1:${server.address().port}/`;
-    const pairing = JSON.stringify({ url: `ws://127.0.0.1:${port}`, token });
+    const pairing = await (tools = await agentTools(AGENT)).enrol(port, pairSecret);
 
     browser = await chromium.launch();
     const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'reduce' });

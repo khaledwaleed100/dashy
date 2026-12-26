@@ -19,7 +19,7 @@ describe('StayCard', () => {
   const tap = async (label: string) => { [...el.querySelectorAll('button')].find((b) => b.textContent!.trim() === label)!.click(); await flush(); };
   beforeEach(() => {
     localStorage.clear(); vi.clearAllMocks(); features.set(['watch']);
-    localStorage.setItem('pairing', JSON.stringify({ url: 'ws://1.2.3.4:8787', token: 't' }));
+    localStorage.setItem('pairing', JSON.stringify({ url: 'ws://1.2.3.4:8787', id: '0123456789ab', key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }));
     status = { running: false, state: 'off', notifications: true, batteryUnrestricted: false };
   });
 

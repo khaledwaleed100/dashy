@@ -20,14 +20,14 @@ const mk = () => {
   FakeSocket.all = [];
   return new Connection((u) => new FakeSocket(u) as unknown as WebSocket, () => 0, 300);
 };
-const P = { url: 'ws://h:1', token: 't' };
+const P = { url: 'ws://h:1', id: '0123456789ab', key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' };
 const stats = { type: 'stats', ts: 1, cpu: { load: 5 }, ram: { used: 1, total: 2 }, gpu: { load: 1, temp: 2 } };
 
 describe('Connection', () => {
   it('sends hello on open and is online after ready', () => {
     const c = mk(); c.connect(P);
     const s = FakeSocket.all[0]; s.open();
-    expect(JSON.parse(s.sent[0])).toEqual({ type: 'hello', token: 't', can: ['xfer', 'link', 'sent'] });
+    expect(JSON.parse(s.sent[0])).toEqual({ type: 'hello', can: ['xfer', 'link', 'sent', 'key'] });
     expect(c.state()).toBe('connecting');
     s.recv({ type: 'ready' });
     expect(c.state()).toBe('online');

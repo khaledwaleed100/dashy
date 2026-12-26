@@ -74,7 +74,7 @@ describe('Settings', () => {
   });
 
   it('shows the laptop name and address', async () => {
-    localStorage.setItem('pairing', '{"url":"ws://192.168.1.20:8787","token":"t"}');
+    localStorage.setItem('pairing', '{"url":"ws://192.168.1.20:8787","id":"0123456789ab","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}');
     const f = await open();
     const text = f.nativeElement.textContent;
     expect(text).toContain('Pairing');

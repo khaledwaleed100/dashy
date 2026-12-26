@@ -12,7 +12,7 @@ export type PhoneTransfer = {
 export type PhoneOffer = { offerId: string; count: number; total: number; files: { name: string; size: number }[]; secondsLeft: number; enough: boolean };
 export type FilesState = { transfers: PhoneTransfer[]; offers: PhoneOffer[]; free: number };
 export type FilesPlugin = {
-  setPairing(o: { url: string; token: string; name: string }): Promise<void>;
+  setPairing(o: { url: string; id: string; key: string; name: string }): Promise<void>;
   clearPairing(): Promise<void>; // also cancels everything
   pick(): Promise<{ files: Picked[] }>; // the system's file picker; empty = cancelled
   send(o: { refs: string[] }): Promise<{ id: string }>;
@@ -46,7 +46,7 @@ export function fakeFiles() {
     set picked(p: Picked[]) { box.picked = p; },
     emit(s: Partial<FilesState>) { state = { ...state, ...s }; listener?.(state); },
     of: (name: string) => calls.filter((c) => c[0] === name).map((c) => c[1]),
-    setPairing: act<{ url: string; token: string; name: string }, void>('setPairing', none),
+    setPairing: act<{ url: string; id: string; key: string; name: string }, void>('setPairing', none),
     clearPairing: act<void, void>('clearPairing', none),
     pick: act<void, { files: Picked[] }>('pick', () => ({ files: box.picked })),
     send: act<{ refs: string[] }, { id: string }>('send', () => ({ id: 'a'.repeat(24) })),

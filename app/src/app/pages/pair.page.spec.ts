@@ -7,7 +7,7 @@ import { PAIR_SCANNER } from '../scan';
 import { Session } from '../session';
 import { PairPage } from './pair.page';
 
-const GOOD = '{"url":"ws://1.2.3.4:8787","token":"t"}';
+const GOOD = '{"url":"ws://1.2.3.4:8787","id":"0123456789ab","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}';
 const probePairing = vi.fn<typeof probe.probePairing>();
 const scanner = { canScan: vi.fn(() => false), scan: vi.fn() };
 
@@ -49,7 +49,7 @@ describe('PairPage', () => {
     done({ ok: true, name: 'DESK' }); step('done');
     await f.whenStable();
     expect(text(el)).toContain('Connected');
-    expect(pairWith).toHaveBeenCalledWith({ url: 'ws://1.2.3.4:8787', token: 't' }, 'DESK');
+    expect(pairWith).toHaveBeenCalledWith({ url: 'ws://1.2.3.4:8787', id: '0123456789ab', key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }, 'DESK');
     expect(nav).not.toHaveBeenCalled();
     await new Promise((r) => setTimeout(r, 650));
     expect(nav).toHaveBeenCalledWith('/home');
@@ -86,14 +86,14 @@ describe('PairPage', () => {
   });
 
   it('scanning probes the scanned code', async () => {
-    scanner.scan.mockResolvedValue({ url: 'ws://9.9.9.9:1', token: 'x' });
+    scanner.scan.mockResolvedValue({ url: 'ws://9.9.9.9:1', id: '0123456789ab', key: 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' });
     const spy = probePairing.mockResolvedValue({ ok: false, reason: 'other' });
     scanner.canScan.mockReturnValue(true);
     const f = TestBed.createComponent(PairPage);
     await f.whenStable();
     (f.componentInstance as unknown as { scan(): Promise<void> }).scan();
     await f.whenStable();
-    expect(spy.mock.calls[0][0]).toEqual({ url: 'ws://9.9.9.9:1', token: 'x' });
+    expect(spy.mock.calls[0][0]).toEqual({ url: 'ws://9.9.9.9:1', id: '0123456789ab', key: 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' });
   });
 
   it('in re-pair mode shows a back arrow to Settings', async () => {

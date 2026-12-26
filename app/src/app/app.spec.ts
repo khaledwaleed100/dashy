@@ -34,7 +34,7 @@ describe('App', () => {
   });
 
   it('a saved pairing the laptop refuses as old lands on the pair page with the old-code message', async () => {
-    localStorage.setItem('pairing', '{"url":"ws://1.2.3.4:8787","token":"t"}');
+    localStorage.setItem('pairing', '{"url":"ws://1.2.3.4:8787","id":"0123456789ab","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}');
     const socks: { onopen?: () => void; onclose?: (e: unknown) => void; send(): void; close(): void }[] = [];
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -51,7 +51,7 @@ describe('App', () => {
   });
 
   describe('paired, with the laptop unreachable', () => {
-    const PAIRING = '{"url":"ws://1.2.3.4:8787","token":"t"}';
+    const PAIRING = '{"url":"ws://1.2.3.4:8787","id":"0123456789ab","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}';
     async function openPaired(url: string) {
       localStorage.setItem('pairing', PAIRING);
       TestBed.resetTestingModule();

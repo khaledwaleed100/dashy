@@ -4,7 +4,7 @@ import { CONNECTION, Session } from './session';
 import { PAIR_MESSAGES } from './pair-probe';
 import { parsePairing } from './pairing';
 
-const GOOD = '{"url":"ws://1.2.3.4:8787","token":"t"}';
+const GOOD = '{"url":"ws://1.2.3.4:8787","id":"0123456789ab","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}';
 
 function setup() {
   const conn = { connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), state: signal('idle'), badCode: signal(false), laptopName: signal<string | null>(null) };
@@ -35,8 +35,8 @@ describe('Session', () => {
     const { conn, make } = setup();
     const s = make();
     s.pairWith(parsePairing(GOOD)!);
-    expect(JSON.parse(localStorage.getItem('pairing')!)).toEqual({ url: 'ws://1.2.3.4:8787', token: 't' });
-    expect(conn.connect).toHaveBeenCalledWith({ url: 'ws://1.2.3.4:8787', token: 't' });
+    expect(JSON.parse(localStorage.getItem('pairing')!)).toEqual({ url: 'ws://1.2.3.4:8787', id: '0123456789ab', key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' });
+    expect(conn.connect).toHaveBeenCalledWith({ url: 'ws://1.2.3.4:8787', id: '0123456789ab', key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' });
     expect(s.paired()).toBe(true);
   });
 
@@ -74,10 +74,10 @@ describe('Session', () => {
   it('pairWith saves the pairing and the laptop name, and connects once', () => {
     const { conn, make } = setup();
     const s = make();
-    s.pairWith({ url: 'ws://1.2.3.4:8787', token: 't' }, 'DESK');
+    s.pairWith({ url: 'ws://1.2.3.4:8787', id: '0123456789ab', key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }, 'DESK');
     expect(s.laptopName()).toBe('DESK');
     expect(localStorage.getItem('laptop-name')).toBe('DESK');
-    expect(JSON.parse(localStorage.getItem('pairing')!)).toEqual({ url: 'ws://1.2.3.4:8787', token: 't' });
+    expect(JSON.parse(localStorage.getItem('pairing')!)).toEqual({ url: 'ws://1.2.3.4:8787', id: '0123456789ab', key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' });
     expect(s.paired()).toBe(true);
     expect(conn.connect).toHaveBeenCalledTimes(1);
   });
@@ -112,7 +112,7 @@ describe('Session', () => {
   it('pairWith with only a pairing keeps working and clears an old name', () => {
     localStorage.setItem('laptop-name', 'OLD');
     const s = setup().make();
-    s.pairWith({ url: 'ws://1.2.3.4:8787', token: 't' });
+    s.pairWith({ url: 'ws://1.2.3.4:8787', id: '0123456789ab', key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' });
     expect(s.laptopName()).toBe('Your laptop');
   });
 });

@@ -191,12 +191,12 @@ describe('pairing and the file service', () => {
     const files = fakeFiles();
     const socks: { onmessage?: (e: { data: string }) => void; send(): void; close(): void }[] = [];
     const conn = new Connection(() => { const s = { send() {}, close() {} }; socks.push(s); return s as unknown as WebSocket; });
-    localStorage.setItem('pairing', '{"url":"ws://1.2.3.4:8787","token":"t"}');
+    localStorage.setItem('pairing', '{"url":"ws://1.2.3.4:8787","id":"0123456789ab","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}');
     TestBed.configureTestingModule({ providers: [{ provide: CONNECTION, useValue: conn }, { provide: FILES_PLUGIN, useValue: files }, { provide: WATCH_PLUGIN, useValue: null }] });
     const s = TestBed.inject(Session);
     const raw = '{"type":"offerEnd","offerId":"o1"}';
     socks[0].onmessage!({ data: raw });
-    s.pairWith({ url: 'ws://1.2.3.5:8787', token: 'u' });
+    s.pairWith({ url: 'ws://1.2.3.5:8787', id: '0123456789ab', key: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' });
     conn.badCode.set(true);
     TestBed.tick();
     await flush();
@@ -222,7 +222,7 @@ describe('pairing and the file service', () => {
   it('keeps sent items once, and only web links', () => {
     const socks: { onmessage?: (e: { data: string }) => void; send(): void; close(): void }[] = [];
     const conn = new Connection(() => { const s = { send() {}, close() {} }; socks.push(s); return s as unknown as WebSocket; });
-    conn.connect({ url: 'ws://1.2.3.4:8787', token: 't' });
+    conn.connect({ url: 'ws://1.2.3.4:8787', id: '0123456789ab', key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' });
     const push = (o: object) => socks[0].onmessage!({ data: JSON.stringify({ type: 'sent', ...o }) });
     const id = 'a'.repeat(24);
     push({ id, kind: 'link', url: 'javascript:alert(1)' });

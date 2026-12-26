@@ -2,7 +2,7 @@ import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Logo } from '../icon';
 import { PAIR_MESSAGES, PAIR_PROBE, type ProbeStep } from '../pair-probe';
-import { parsePairing } from '../pairing';
+import { isOldCode, OLD_LAPTOP, parsePairing } from '../pairing';
 import type { Pairing } from '../protocol';
 import { PAIR_SCANNER } from '../scan';
 import { Session } from '../session';
@@ -102,12 +102,13 @@ export class PairPage {
 
   protected submit(text: string): void {
     const p = parsePairing(text.trim());
-    if (!p) { this.error.set('That is not a valid pairing code.'); return; }
+    if (!p) { this.error.set(isOldCode(text.trim()) ? OLD_LAPTOP : 'That is not a valid pairing code.'); return; }
     void this.connect(p);
   }
 
   protected async scan(): Promise<void> {
     const p = await this.scanner.scan();
+    if (p === 'old') { this.error.set(OLD_LAPTOP); return; }
     if (!p) { this.error.set('Could not read a pairing QR code.'); return; }
     void this.connect(p);
   }

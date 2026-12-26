@@ -11,7 +11,7 @@ class FakeSocket {
   send(s: string) { this.sent.push(s); }
   close() { this.closed = true; }
 }
-const P = { url: 'ws://h:1', token: 't' };
+const P = { url: 'ws://h:1', id: '0123456789ab', key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' };
 const run = (opts = {}) => {
   const ws = new FakeSocket();
   const steps: ProbeStep[] = [];
@@ -26,7 +26,7 @@ describe('probePairing', () => {
     const { ws, steps, result } = run();
     expect(steps).toEqual(['opening']);
     ws.onopen!();
-    expect(JSON.parse(ws.sent[0])).toEqual({ type: 'hello', token: 't' });
+    expect(JSON.parse(ws.sent[0])).toEqual({ type: 'hello' });
     ws.onmessage!({ data: JSON.stringify({ type: 'ready', name: 'DESKTOP-1' }) });
     expect(await result).toEqual({ ok: true, name: 'DESKTOP-1' });
     expect(steps).toEqual(['opening', 'checking', 'done']);

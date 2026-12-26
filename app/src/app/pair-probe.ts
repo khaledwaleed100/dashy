@@ -1,5 +1,6 @@
 import { InjectionToken } from '@angular/core';
 import type { Pairing } from './protocol';
+import { secureSocket } from './secure-socket';
 
 export type ProbeStep = 'opening' | 'checking' | 'done';
 export type ProbeResult = { ok: true; name: string | null } | { ok: false; reason: 'unreachable' | 'badCode' | 'other' };
@@ -14,9 +15,9 @@ export const PAIR_MESSAGES: Record<'unreachable' | 'badCode' | 'other', string> 
 export function probePairing(
   p: Pairing,
   onStep: (s: ProbeStep) => void,
-  opts: { socketFactory?: (url: string) => WebSocket; openTimeoutMs?: number; readyTimeoutMs?: number } = {},
+  opts: { socketFactory?: (url: string, p: Pairing) => WebSocket; openTimeoutMs?: number; readyTimeoutMs?: number } = {},
 ): Promise<ProbeResult> {
-  const factory = opts.socketFactory ?? ((u: string) => new WebSocket(u));
+  const factory = opts.socketFactory ?? ((_url: string, pairing: Pairing) => secureSocket(pairing));
   return new Promise((resolve) => {
     let settled = false;
     let opened = false;
@@ -30,14 +31,14 @@ export function probePairing(
       resolve(r);
     };
     onStep('opening');
-    try { ws = factory(p.url); } catch { finish({ ok: false, reason: 'unreachable' }); return; }
+    try { ws = factory(p.url, p); } catch { finish({ ok: false, reason: 'unreachable' }); return; }
     timer = setTimeout(() => finish({ ok: false, reason: 'unreachable' }), opts.openTimeoutMs ?? 8000);
     ws.onopen = () => {
       opened = true;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => finish({ ok: false, reason: 'other' }), opts.readyTimeoutMs ?? 6000);
       onStep('checking');
-      ws.send(JSON.stringify({ type: 'hello', token: p.token }));
+      ws.send(JSON.stringify({ type: 'hello' }));
     };
     ws.onmessage = (e) => {
       let m: { type?: string; name?: unknown };

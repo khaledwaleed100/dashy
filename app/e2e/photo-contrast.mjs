@@ -41,7 +41,7 @@ const seed = ({ kind, blur, darken }) => (async () => {
   const db = await new Promise((r) => { const o = indexedDB.open('dashy', 1); o.onupgradeneeded = () => o.result.createObjectStore('bg'); o.onsuccess = () => r(o.result); });
   await new Promise((r) => { const t = db.transaction('bg', 'readwrite'); t.objectStore('bg').put(blob, 'photo'); t.oncomplete = r; });
   db.close();
-  localStorage.setItem('pairing', JSON.stringify({ url: 'ws://127.0.0.1:1', token: 'x'.repeat(32) }));
+  localStorage.setItem('pairing', JSON.stringify({ url: 'ws://127.0.0.1:1', id: '0123456789ab', key: 'f'.repeat(64) }));
   localStorage.setItem('bg-v1', JSON.stringify({ v: 2, photo: true, blur, darken, photoAccents: true }));
 })();
 

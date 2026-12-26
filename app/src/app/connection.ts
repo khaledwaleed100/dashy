@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import type { ArtState, ClipItem, LyricsState, NowPlaying, Pairing, SentItem, Stats, TrackState, YtAccount } from './protocol';
+import { secureSocket } from './secure-socket';
 import { webLink } from './send-link';
 
 export type ConnState = 'idle' | 'connecting' | 'online' | 'reconnecting';
@@ -29,6 +30,8 @@ export class Connection {
   readonly sent = signal<SentItem[]>([]); // links and texts the laptop sent here, newest first
   /** `offer` and `offerEnd` go to the phone's file service as the laptop wrote them. */
   onFiles: ((message: string) => void) | null = null;
+  /** The laptop gave this phone a key of its own: save it in place of the QR code's secret. */
+  onKey: ((p: Pairing) => void) | null = null;
   private ws: WebSocket | null = null;
   private pairing: Pairing | null = null;
   private attempt = 0;
@@ -38,7 +41,7 @@ export class Connection {
   private openedAt = 0;
 
   constructor(
-    private socketFactory: (url: string) => WebSocket = (u) => new WebSocket(u),
+    private socketFactory: (url: string, p: Pairing) => WebSocket = (_url, p) => secureSocket(p),
     private backoff: (attempt: number) => number = defaultBackoff,
     private timeoutMs = 6000,
     private staleMs = 8000, // the laptop sends stats every second; this long without anything means the link is dead
@@ -142,10 +145,10 @@ export class Connection {
   private open(): void {
     const p = this.pairing;
     if (!p) return;
-    const ws = this.socketFactory(p.url);
+    const ws = this.socketFactory(p.url, p);
     this.ws = ws;
     this.openedAt = Date.now();
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: p.token, name: phoneModel(navigator.userAgent), can: ['xfer', 'link', 'sent'] }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', name: phoneModel(navigator.userAgent), can: ['xfer', 'link', 'sent', 'key'] }));
     ws.onmessage = (e) => {
       let m: { type?: string; id?: number; ok?: boolean; data?: unknown; error?: string; track?: NowPlaying | null; items?: unknown; item?: ClipItem; key?: string; synced?: boolean; lines?: LyricsState['lines']; name?: string; version?: string; features?: unknown; account?: YtAccount; timedOut?: boolean } & Partial<Stats>;
       this.lastMsg = Date.now();
@@ -157,7 +160,9 @@ export class Connection {
         this.features.set(Array.isArray(m.features) ? m.features.filter((f): f is string => typeof f === 'string') : []);
         this.state.set('online');
       }
-      else if (m?.type === 'result' && typeof m.id === 'number') {
+      else if (m?.type === 'key') {
+        this.gotKey(m as { id?: unknown; key?: unknown });
+      } else if (m?.type === 'result' && typeof m.id === 'number') {
         const p = this.pending.get(m.id);
         if (!p) return;
         this.pending.delete(m.id); clearTimeout(p.timer);
@@ -191,6 +196,20 @@ export class Connection {
       else this.lost(ws);
     };
     ws.onerror = () => {}; // close always follows; retry is handled there
+  }
+
+  // Sign in again with the new key at once: that is what tells the laptop to retire the QR code.
+  private gotKey(m: { id?: unknown; key?: unknown }): void {
+    const p = this.pairing;
+    if (p?.id !== 'pair' || typeof m.id !== 'string' || !/^[0-9a-f]{12}$/.test(m.id) || typeof m.key !== 'string' || !/^[0-9a-f]{64}$/.test(m.key)) return;
+    this.pairing = { url: p.url, id: m.id, key: m.key };
+    this.onKey?.(this.pairing);
+    const old = this.ws;
+    this.failPending('Connection lost.');
+    this.ws = null; // its late close event must not schedule another attempt
+    old?.close();
+    this.state.set('connecting');
+    this.open();
   }
 
   private addSent(m: { id?: unknown; kind?: unknown; url?: unknown }): void {

@@ -14,7 +14,7 @@ const SETTLE_LOOKS = 10; // one a second after a start, while the service comes 
 export type WatchStatus = { running: boolean; state: WatchState; notifications: boolean; batteryUnrestricted: boolean };
 /** The native plugin (WatchPlugin.java). */
 export type WatchPlugin = {
-  start(o: { url: string; token: string; name: string }): Promise<void>;
+  start(o: { url: string; id: string; key: string; name: string }): Promise<void>;
   stop(): Promise<void>;
   status(): Promise<WatchStatus>;
   askNotifications(): Promise<WatchStatus>;
@@ -111,9 +111,9 @@ export class Watch {
 
   private async startWithPairing(p: WatchPlugin): Promise<void> {
     const pair = parsePairing(localStorage.getItem('pairing') ?? '');
-    if (!pair) return;
+    if (!pair || pair.id === 'pair') return; // not yet: Session asks again once this phone has its own key
     this.quiet();
-    await p.start({ url: pair.url, token: pair.token, name: localStorage.getItem('laptop-name') ?? '' });
+    await p.start({ url: pair.url, id: pair.id, key: pair.key, name: localStorage.getItem('laptop-name') ?? '' });
     this._settling.set(true);
     this.settle(this.settleRun, SETTLE_LOOKS);
     this.take(await p.status());

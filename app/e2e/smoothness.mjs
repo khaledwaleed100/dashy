@@ -5,6 +5,8 @@
 // It prints numbers to compare before and after a change; it never fails on them (they depend on the machine).
 // Chromium here draws without a graphics card, so drawing costs count for more than on a phone and the numbers are only
 // comparable with each other, on the same machine. SMOOTH_RUNS (3), SMOOTH_CPU (6) and SMOOTH_DPR (2) change the run.
+import { agentTools } from './agent-socket.mjs';
+let tools; // set once the laptop program is up
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
@@ -48,7 +50,7 @@ const portOpen = (port) => new Promise((r) => {
   const s = connect(port, '127.0.0.1', () => { s.end(); r(true); });
   s.on('error', () => r(false));
 });
-const readConfig = () => { try { const c = JSON.parse(readFileSync(join(AGENT, 'config.json'), 'utf8')); return c.token && c.port ? c : null; } catch { return null; } };
+const readConfig = () => { try { const c = JSON.parse(readFileSync(join(AGENT, 'config.json'), 'utf8')); return c.token && c.port && c.pairSecret ? c : null; } catch { return null; } };
 async function agentReady(ms = 30000) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) {
     if (agent.exitCode !== null) throw new Error('the agent stopped before it opened its port');
@@ -89,8 +91,9 @@ async function seedPhoto(page) {
 // A real laptop has far more programs than the fake one: 120 to open, 40 running.
 const pad = (list, n, make) => (list.length ? Array.from({ length: Math.max(n, list.length) }, (_, i) => list[i] ?? make(list[i % list.length], i)) : list);
 async function growLists(context) {
-  await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (ws) => {
-    const server = ws.connectToServer(), asked = new Map();
+  await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:/, (route) => {
+    const { ws, server } = tools.bridge(route);
+    const asked = new Map();
     ws.onMessage((m) => { const j = JSON.parse(String(m)); if (j.type === 'cmd') asked.set(j.id, j.cmd); server.send(m); });
     server.onMessage((m) => {
       const j = JSON.parse(String(m)), cmd = j.type === 'result' ? asked.get(j.id) : null;
@@ -188,13 +191,14 @@ async function main() {
   let server, browser, code = 0;
   startAgent();
   try {
-    const { token, port } = await agentReady();
+    const { port, pairSecret } = await agentReady();
+    const pairing = await (tools = await agentTools(AGENT)).enrol(port, pairSecret);
     server = await serve();
     browser = await loadPlaywright().chromium.launch();
     const trace = await browser.newBrowserCDPSession();
     const steps = new Map();
     const add = (name, r) => { if (!steps.has(name)) steps.set(name, []); steps.get(name).push(r); };
-    for (let i = 0; i < RUNS; i++) await run(browser, trace, `http://127.0.0.1:${server.address().port}/`, JSON.stringify({ url: `ws://127.0.0.1:${port}`, token }), add);
+    for (let i = 0; i < RUNS; i++) await run(browser, trace, `http://127.0.0.1:${server.address().port}/`, pairing, add);
 
     console.log(`${RUNS} runs, ${CPU}x slower processor, ${VIEWPORT.width} x ${VIEWPORT.height} at ${DPR}x; the middle run of each number`);
     console.log(`${'step'.padEnd(22)}${'frames'.padStart(8)}${`over ${LATE} ms`.padStart(12)}${'late %'.padStart(8)}${'slowest ms'.padStart(12)}${'script ms'.padStart(11)}${'draw ms'.padStart(9)}`);

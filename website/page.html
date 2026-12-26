@@ -72,7 +72,7 @@ header .btn{min-height:44px;padding:0 18px;border-radius:13px}
 .ph .top span{margin-left:auto;font-size:13px;background:var(--glass);border:1px solid var(--edge);border-radius:20px;padding:4px 9px;display:flex;align-items:center;gap:5px}
 .ph .top span:before{content:"";width:7px;height:7px;border-radius:9px;background:#22c55e}
 .ph .screen{flex:1;padding:6px 12px 4px;display:flex;flex-direction:column;gap:9px;overflow:hidden;background:radial-gradient(90% 40% at 0 0,var(--w1),transparent),radial-gradient(80% 40% at 100% 30%,var(--w3),transparent)}
-.ph h4{font-size:19px}
+.ph .scrt{font-size:19px;font-weight:700}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 .tile{display:grid;justify-items:start;align-content:space-between;gap:14px;min-height:96px;padding:12px;border-radius:18px;border:1px solid var(--edge);background:var(--glass);font-weight:600;font-size:15px}
 .tile:hover{border-color:var(--accent)}
@@ -194,10 +194,10 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
       <button type="button" class="tile" data-go="media">{icon:media}Media</button>
       <button type="button" class="tile" data-go="files">{icon:files}Files</button>
       <button type="button" class="tile" data-go="stats">{icon:stats}Stats</button></div></template>
-    <template id="t-touch"><h4>Touchpad</h4><div class="pad" id="pad" tabindex="0" role="application" aria-label="Touchpad. Drag, or use the arrow keys, to move the pointer. Press Enter to click.">Drag here to move the laptop’s pointer</div><div class="two"><button type="button" class="k" data-click>Left</button><button type="button" class="k" data-click>Right</button></div></template>
-    <template id="t-media"><h4>Media</h4><div class="card"><b>Weightless</b><br><span style="color:var(--dim)">Marconi Union</span></div><div class="three"><button type="button" class="k" data-say="Previous song" aria-label="Previous song">⏮&#xFE0E;</button><button type="button" class="k main" id="pp">Pause</button><button type="button" class="k" data-say="Next song" aria-label="Next song">⏭&#xFE0E;</button></div><label class="card">Laptop volume<input type="range" id="vol" min="0" max="100"></label></template>
-    <template id="t-files"><h4>Files</h4><div class="card">Send to the laptop<br><span style="color:var(--dim)">The laptop asks before it saves.</span></div><button type="button" class="k main" id="snd">Send a photo</button></template>
-    <template id="t-stats"><h4>Stats</h4><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42"/><circle class="v" id="arc" cx="50" cy="50" r="42" transform="rotate(-90 50 50)"/><text id="mood" x="50" y="58">Cool</text></svg><div class="card num">Processor<b id="temp">62°</b></div><button type="button" class="k" id="heat">Start a heavy game</button></template>
+    <template id="t-touch"><p class="scrt">Touchpad</p><div class="pad" id="pad" tabindex="0" role="application" aria-label="Touchpad. Drag, or use the arrow keys, to move the pointer. Press Enter to click.">Drag here to move the laptop’s pointer</div><div class="two"><button type="button" class="k" data-click>Left</button><button type="button" class="k" data-click>Right</button></div></template>
+    <template id="t-media"><p class="scrt">Media</p><div class="card"><b>Weightless</b><br><span style="color:var(--dim)">Marconi Union</span></div><div class="three"><button type="button" class="k" data-say="Previous song" aria-label="Previous song">⏮&#xFE0E;</button><button type="button" class="k main" id="pp">Pause</button><button type="button" class="k" data-say="Next song" aria-label="Next song">⏭&#xFE0E;</button></div><label class="card">Laptop volume<input type="range" id="vol" min="0" max="100"></label></template>
+    <template id="t-files"><p class="scrt">Files</p><div class="card">Send to the laptop<br><span style="color:var(--dim)">The laptop asks before it saves.</span></div><button type="button" class="k main" id="snd">Send a photo</button></template>
+    <template id="t-stats"><p class="scrt">Stats</p><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42"/><circle class="v" id="arc" cx="50" cy="50" r="42" transform="rotate(-90 50 50)"/><text id="mood" x="50" y="58">Cool</text></svg><div class="card num">Processor<b id="temp">62°</b></div><button type="button" class="k" id="heat">Start a heavy game</button></template>
   </div>
 </div></div>
 

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dashy: control your Windows laptop from your Android phone</title>
+<meta name="claude:search" content="The Dashy website. A free app that turns an Android phone into a remote for a Windows laptop, with a live demo where the phone on the page controls the laptop, the features, install steps, downloads, privacy, help and what's new.">
+<meta name="description" content="Dashy turns your Android phone into a remote for your Windows laptop: touchpad, sound, music, files and temperatures, over your home Wi‑Fi.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/barlow-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/barlow-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:BarlowC;font-weight:700;font-display:swap;src:url(fonts/barlow-condensed-latin-700-normal.woff2) format("woff2")}
+/* The app's own two themes: Sand glass by day, Aqua glass by night. */
+:root{color-scheme:light;--ink:#e8ddd0;--text:#2a211a;--dim:#54483e;--accent:#9c3a12;--on:#fff;--hot:#c2410c;--glass:#ffffff80;--solid:#fbf5ee;--edge:#ffffffd0;--line:#2a211a26;--w1:#f7a0648c;--w2:#ffdcb2a6;--w3:#c48c6259;--pane:#fffaf5d9;--fill:#d4501b}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--ink:#060b14;--text:#eef6ff;--dim:#a3b6cc;--accent:#5eead4;--on:#04201c;--hot:#fb923c;--glass:#ffffff0f;--solid:#111a27;--edge:#ffffff24;--line:#ffffff1f;--w1:#5eead440;--w2:#7aa7ff33;--w3:#4f7cff38;--pane:#3b404fd9;--fill:#5eead4}}
+:root[data-theme=dark]{color-scheme:dark;--ink:#060b14;--text:#eef6ff;--dim:#a3b6cc;--accent:#5eead4;--on:#04201c;--hot:#fb923c;--glass:#ffffff0f;--solid:#111a27;--edge:#ffffff24;--line:#ffffff1f;--w1:#5eead440;--w2:#7aa7ff33;--w3:#4f7cff38;--pane:#3b404fd9;--fill:#5eead4}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{margin:0;font:400 17px/1.55 Barlow,system-ui,sans-serif;color:var(--text);background:var(--ink);overflow-x:clip}
+h1,h2,h3,h4,p,ul,ol,dl,dd{margin:0;padding:0}ul,ol{list-style:none}
+h1{font:700 clamp(46px,6.2vw,80px)/.96 BarlowC,Barlow,sans-serif;text-wrap:balance}
+h2{font:700 clamp(36px,4.6vw,56px)/1 BarlowC,Barlow,sans-serif;text-wrap:balance}
+h3{font:600 22px/1.25 Barlow,sans-serif}
+img{display:block;max-width:100%;height:auto}
+a{color:inherit;text-underline-offset:4px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:6px}
+.skip{position:absolute;left:8px;top:-80px;background:var(--solid);padding:12px 18px;z-index:20}.skip:focus{top:8px}
+.in{width:min(1200px,100% - 40px);margin-inline:auto}
+.lead{font-size:clamp(18px,1.7vw,21px);color:var(--dim);max-width:30em}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 24px;border-radius:16px;border:1px solid var(--edge);background:var(--glass);font-weight:600;text-decoration:none}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.btn:hover{filter:brightness(1.08)}
+header{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--ink) 92%,transparent);border-bottom:1px solid var(--line)}
+header .in{display:flex;align-items:center;gap:4px;height:68px}
+.brand{display:flex;align-items:center;gap:10px;font:600 23px/1 Barlow;text-decoration:none;margin-right:auto}
+.brand svg{width:32px;height:32px}
+header nav{display:flex;gap:2px}
+header nav a{padding:12px 13px;text-decoration:none;font-weight:600;font-size:16px}
+header nav a:hover{text-decoration:underline}
+header .btn{min-height:44px;padding:0 18px;border-radius:13px}
+.sky{background:radial-gradient(60% 55% at 0 0,var(--w1),transparent),radial-gradient(55% 50% at 100% 8%,var(--w2),transparent),radial-gradient(60% 40% at 45% 100%,var(--w3),transparent)}
+
+/* hero and the demo */
+.hero{display:grid;grid-template-columns:minmax(0,.78fr) minmax(0,1.22fr);gap:36px;align-items:center;padding:52px 0 76px}
+.hero .lead{margin:20px 0 28px}
+.row{display:flex;flex-wrap:wrap;gap:12px}
+.tiny{font-size:15px;color:var(--dim);margin-top:16px}
+.stage{position:relative;padding:0 3% 56px 0}
+.lap{position:relative;aspect-ratio:16/10;border:clamp(7px,.9vw,11px) solid #272a35;border-bottom-width:clamp(9px,1.1vw,14px);border-radius:20px;overflow:hidden;background:linear-gradient(150deg,#1d5b80,#5aa9b8)}
+.base{height:13px;margin:0 -3%;background:linear-gradient(#cfd5e2,#8d94a8);border-radius:3px 3px 14px 14px}
+.lw{position:absolute;background:#fff;color:#1c2430;border-radius:9px;box-shadow:0 12px 30px #0005;font-size:clamp(9px,1.05vw,14px);line-height:1.4}
+.doc{left:5%;top:8%;width:48%;padding:2.6% 3% 3%}.doc b{display:block;font-size:1.3em}
+.bar{position:absolute;inset:auto 0 0;height:8%;background:#0f1726d9}
+.cur{position:absolute;left:var(--x);top:var(--y);width:clamp(16px,2vw,24px);z-index:5;pointer-events:none;transition:left .06s linear,top .06s linear}
+.ping{position:absolute;left:var(--x);top:var(--y);width:34px;height:34px;margin:-17px;border-radius:50%;border:3px solid #f0712f;opacity:0;z-index:4}
+.ping.go{animation:ping .55s ease-out}
+@keyframes ping{from{opacity:1;transform:scale(.2)}to{opacity:0;transform:scale(1.5)}}
+.song{left:5%;top:50%;width:46%;padding:2%;background:#111a27f2;color:#eef6ff;display:none;grid-template-columns:34% 1fr;gap:6%;align-items:center}
+.song svg{width:100%;aspect-ratio:1;border-radius:6px}
+.song b{display:block;font-size:1.15em}
+.osd{left:12%;bottom:12%;width:40%;background:#111a27f2;color:#eef6ff;padding:2% 3%;display:none;align-items:center;gap:4%}
+.osd i{flex:1;height:6px;border-radius:4px;background:#ffffff3d;overflow:hidden}.osd i:before{content:"";display:block;width:var(--v);height:100%;background:#5eead4}
+.got{position:absolute;left:31%;top:44%;width:25%;display:grid;grid-template-columns:repeat(10,1fr);gap:1px}
+.got i{aspect-ratio:1;background:var(--c);opacity:0;transform:translate(var(--dx),var(--dy));transition:transform .85s cubic-bezier(.2,.7,.2,1) var(--t),opacity .15s var(--t)}
+.got.go i{opacity:1;transform:none}
+.alert{left:5%;top:52%;width:48%;padding:2% 2.6%;background:#fff3ea;color:#7a2205;border-left:5px solid #e4572e;display:none}
+.ph{position:absolute;right:0;bottom:0;width:clamp(196px,37%,268px);height:clamp(390px,44vw,500px);border:8px solid #3b404f;border-radius:36px;background:var(--ink);overflow:hidden;box-shadow:0 26px 60px #0006;display:flex;flex-direction:column;z-index:6}
+.ph .top{display:flex;align-items:center;gap:7px;padding:14px 13px 6px;font-weight:600;font-size:17px}
+.ph .top svg{width:24px;height:24px}
+.ph .top span{margin-left:auto;font-size:13px;background:var(--glass);border:1px solid var(--edge);border-radius:20px;padding:4px 9px;display:flex;align-items:center;gap:5px}
+.ph .top span:before{content:"";width:7px;height:7px;border-radius:9px;background:#22c55e}
+.ph .screen{flex:1;padding:6px 12px 4px;display:flex;flex-direction:column;gap:9px;overflow:hidden;background:radial-gradient(90% 40% at 0 0,var(--w1),transparent),radial-gradient(80% 40% at 100% 30%,var(--w3),transparent)}
+.ph h4{font-size:19px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.tile{display:grid;justify-items:start;align-content:space-between;gap:14px;min-height:96px;padding:12px;border-radius:18px;border:1px solid var(--edge);background:var(--glass);font-weight:600;font-size:15px}
+.tile:hover{border-color:var(--accent)}
+.ic{width:34px;height:34px;overflow:visible;stroke-linecap:round;stroke-linejoin:round}
+.ic .back{fill:color-mix(in srgb,var(--text) 9%,transparent);stroke:color-mix(in srgb,var(--text) 62%,transparent);stroke-width:1.4}
+.ic .pane{fill:var(--pane);stroke:var(--text);stroke-width:1.5}
+.ic .fill{fill:var(--fill)}.ic .line{fill:none;stroke:var(--fill);stroke-width:2}
+.card{border-radius:18px;border:1px solid var(--edge);background:var(--glass);padding:12px}
+.k{min-height:48px;border-radius:14px;border:1px solid var(--edge);background:var(--glass);font-weight:600;padding:0 14px}
+.k.main{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.pad{flex:1;min-height:120px;border-radius:18px;border:1px solid var(--edge);background:var(--glass);touch-action:none;display:grid;place-items:center;text-align:center;font-size:14px;color:var(--dim);padding:10px;cursor:crosshair;user-select:none}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ph input[type=range]{width:100%;height:36px;accent-color:var(--fill);margin:0}
+.num{display:flex;justify-content:space-between;align-items:baseline}.num b{font:700 30px/1 BarlowC}
+.ring{width:150px;margin:2px auto}.ring circle{fill:none;stroke-width:9;stroke:var(--line)}.ring .v{stroke:var(--fill);stroke-linecap:round;transition:stroke-dasharray .4s,stroke .4s}.ring text{fill:var(--text);font:700 24px BarlowC;text-anchor:middle}
+.home{align-self:center;background:none;border:0;padding:6px 18px 9px;display:grid;grid-template-columns:repeat(7,4px);gap:1.5px;margin-top:auto}
+.home i{width:4px;height:4px;background:var(--fill)}.home i.o{visibility:hidden}
+.demo-note{position:absolute;left:0;bottom:6px;font-size:15px;color:var(--dim);max-width:52%}
+
+/* features */
+.band{padding:88px 0;border-top:1px solid var(--line)}
+.head{max-width:640px}.head p{margin-top:14px}
+.feat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:60px;align-items:center;margin-top:72px}
+.feat.flip .shots{order:-1}
+.feat ul{margin-top:20px}
+.feat li{padding:13px 0;border-top:1px solid var(--line);color:var(--dim)}.feat li b{color:var(--text);font-weight:600}
+.shots{display:flex;justify-content:center;gap:18px;align-items:flex-start}
+.phone{width:min(250px,46%);border:7px solid #2f3546;border-radius:32px;overflow:hidden;box-shadow:0 24px 50px #0004;background:#2f3546}
+.phone:nth-child(2){margin-top:46px}
+.wide{border:7px solid #2f3546;border-radius:22px;overflow:hidden;box-shadow:0 24px 50px #0004;width:100%}
+.feat.big{grid-template-columns:minmax(0,1fr);gap:30px}.feat.big ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 28px}
+.win picture,.win img{width:100%}
+
+/* install */
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;margin-top:44px;counter-reset:s}
+.steps li{counter-increment:s;display:flex;flex-direction:column;gap:12px}
+.steps h3:before{content:counter(s) ". ";color:var(--accent)}
+.mock{min-height:178px;border-radius:14px;padding:18px;display:flex;flex-direction:column;justify-content:center;gap:10px;font-size:15px;line-height:1.35;box-shadow:0 10px 26px #00000026}
+.m1{background:#f4f6fa;color:#1c2430}.m2{background:#0a63b0;color:#fff}.m3{background:#1f2430;color:#eef2fa}.m4{background:#fff;color:#1c2430;align-items:center;text-align:center}
+.mock .key{align-self:flex-end;border:1px solid currentColor;border-radius:5px;padding:6px 14px}
+.mock .sel{background:#dbe7ff;border-radius:6px;padding:7px 9px;margin:0 -9px}
+.qr{display:grid;grid-template-columns:repeat(9,8px);gap:0}.qr i{width:8px;height:8px;background:#1c2430}.qr i.o{background:none}
+
+/* download */
+.files{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:36px}
+.file{border-radius:26px;border:1px solid var(--edge);background:var(--solid);padding:28px;display:grid;gap:14px;align-content:start}
+.file .btn{justify-self:start}
+.req{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px;margin-top:40px}
+.req dt{font-weight:600}.req dd{color:var(--dim)}
+
+/* privacy, help, news */
+.cols{display:grid;grid-template-columns:minmax(0,.75fr) minmax(0,1.25fr);gap:56px}
+.facts li{padding:18px 0;border-top:1px solid var(--line)}.facts li:first-child{border-top:0;padding-top:4px}.facts p{color:var(--dim)}
+details{border-top:1px solid var(--line)}
+summary{min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:14px;font-weight:600;cursor:pointer;padding:10px 0;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font:400 28px/1 Barlow;color:var(--accent);flex:none}
+details[open] summary:after{content:"\2212"}
+details p{padding:0 0 18px;color:var(--dim)}
+.ver{display:grid;grid-template-columns:110px 1fr;gap:18px;padding:16px 0;border-top:1px solid var(--line)}.ver b{font:700 24px/1.1 BarlowC}
+footer{border-top:1px solid var(--line);padding:34px 0 46px;font-size:15px;color:var(--dim)}
+footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a{padding:8px 0}
+
+@media(max-width:1000px){.hero{grid-template-columns:minmax(0,1fr);gap:30px;padding-top:36px}.stage{max-width:640px;width:100%;margin-inline:auto}.steps{grid-template-columns:1fr 1fr}.cols{grid-template-columns:minmax(0,1fr);gap:28px}}
+@media(max-width:760px){header nav{display:none}.feat{grid-template-columns:minmax(0,1fr);gap:30px}.feat.flip .shots{order:0}.feat.big ul{grid-template-columns:minmax(0,1fr)}.files{grid-template-columns:minmax(0,1fr)}.req{grid-template-columns:minmax(0,1fr);gap:16px}.band{padding:60px 0}.feat{margin-top:52px}}
+@media(max-width:600px){
+.stage{padding:0 0 0}.lap{aspect-ratio:3/2}.lw{font-size:11px}.doc{width:66%;top:6%}.song{width:66%;top:52%}.got{width:34%;left:56%;top:42%}.alert{width:70%}.osd{width:70%;left:15%}
+.hero{padding:24px 0 56px;gap:22px}.hero h1{font-size:42px}.hero .lead{margin:12px 0 18px;font-size:17px}.hero .row{flex-wrap:nowrap;gap:8px}.hero .btn{padding:0 14px;font-size:16px;flex:auto;text-align:center}.tiny{margin-top:10px}
+.ph{position:relative;width:min(276px,86%);height:440px;margin:-26px auto 0}
+.demo-note{position:static;max-width:none;text-align:center;margin-top:12px}
+.steps{grid-template-columns:minmax(0,1fr)}.ver{grid-template-columns:minmax(0,1fr);gap:4px}.file{padding:22px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="in">
+  <a class="brand" href="#top">{logo} Dashy</a>
+  <nav aria-label="Sections"><a href="#features">Features</a><a href="#install">Install</a><a href="#privacy">Privacy</a><a href="#help">Help</a><a href="#new">What’s new</a></nav>
+  <a class="btn main" href="#download">Download</a>
+</div></header>
+
+<main id="main">
+<div class="sky" id="top"><div class="in hero">
+  <div>
+    <h1>Your phone is your laptop’s remote</h1>
+    <p class="lead">Dashy lets an Android phone control a Windows laptop over your home Wi‑Fi: touchpad, sound, music, files and temperatures. Free, with no account.</p>
+    <div class="row"><a class="btn main" href="#download">Get Dashy free</a><a class="btn" href="#install">See how to install</a></div>
+    <p class="tiny">Windows 10 or 11, and Android 7 or newer.</p>
+  </div>
+  <div class="stage" id="stage" style="--x:44%;--y:36%;--v:40%">
+    <div role="img" aria-label="A laptop screen that the phone controls" id="lapwrap">
+    <div class="lap">
+      <div class="lw doc"><b>Holiday plans</b>Book the train for Friday morning. Ask Sara about the hotel near the harbour.</div>
+      <div class="lw song" id="song"><svg viewBox="0 0 60 60" aria-hidden="true"><rect width="60" height="60" fill="#1b4b7a"/><circle cx="40" cy="18" r="10" fill="#ffd166"/><path d="M0 42q15-12 30 0t30 0v18H0z" fill="#4fa58a"/></svg><span><b>Weightless</b><span id="st">Playing</span></span></div>
+      <div class="got" id="got"></div>
+      <div class="lw osd" id="osd">Volume<i></i><span id="vn">40</span></div>
+      <div class="lw alert" id="alert"><b>Your laptop is running hot</b><br>Processor 91°</div>
+      <span class="ping" id="ping"></span>
+      <svg class="cur" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2v18l5-4.5 3 6.5 3-1.4-3-6.3h7z" fill="#fff" stroke="#1b1f2a" stroke-width="1.6"/></svg>
+      <div class="bar"></div>
+    </div><div class="base"></div></div>
+    <div class="ph">
+      <div class="top">{logo} Dashy<span>Online</span></div>
+      <div class="screen" id="scr"></div>
+    </div>
+    <p class="demo-note" id="note" aria-live="polite">Try it: tap a tile on the phone.</p>
+    <template id="t-home"><div class="tiles">
+      <button type="button" class="tile" data-go="touch">{icon:touchpad}Touchpad</button>
+      <button type="button" class="tile" data-go="media">{icon:media}Media</button>
+      <button type="button" class="tile" data-go="files">{icon:files}Files</button>
+      <button type="button" class="tile" data-go="stats">{icon:stats}Stats</button></div></template>
+    <template id="t-touch"><h4>Touchpad</h4><div class="pad" id="pad" tabindex="0" role="application" aria-label="Touchpad. Drag, or use the arrow keys, to move the pointer. Press Enter to click.">Drag here to move the laptop’s pointer</div><div class="two"><button type="button" class="k" data-click>Left</button><button type="button" class="k" data-click>Right</button></div></template>
+    <template id="t-media"><h4>Media</h4><div class="card"><b>Weightless</b><br><span style="color:var(--dim)">Marconi Union</span></div><div class="three"><button type="button" class="k" data-say="Previous song" aria-label="Previous song">⏮&#xFE0E;</button><button type="button" class="k main" id="pp">Pause</button><button type="button" class="k" data-say="Next song" aria-label="Next song">⏭&#xFE0E;</button></div><label class="card">Laptop volume<input type="range" id="vol" min="0" max="100"></label></template>
+    <template id="t-files"><h4>Files</h4><div class="card">Send to the laptop<br><span style="color:var(--dim)">The laptop asks before it saves.</span></div><button type="button" class="k main" id="snd">Send a photo</button></template>
+    <template id="t-stats"><h4>Stats</h4><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42"/><circle class="v" id="arc" cx="50" cy="50" r="42" transform="rotate(-90 50 50)"/><text id="mood" x="50" y="58">Cool</text></svg><div class="card num">Processor<b id="temp">62°</b></div><button type="button" class="k" id="heat">Start a heavy game</button></template>
+  </div>
+</div></div>
+
+<section class="band" id="features"><div class="in">
+  <div class="head"><h2>What you can do from the sofa</h2><p class="lead">These are real screens from the app, shown with sample data.</p></div>
+  <div class="feat">
+    <div><h3>Keep an eye on the laptop</h3><ul>
+      <li><b>Speed, memory, battery and temperatures,</b> live.</li>
+      <li><b>History:</b> the last 1, 6 or 24 hours.</li>
+      <li><b>Alerts</b> when it runs hot, the battery is low or it has finished charging.</li>
+      <li><b>Tasks:</b> see what is running and end a program that is stuck.</li></ul></div>
+    <div class="shots"><div class="phone"><img src="img/stats.webp" width="600" height="1231" loading="lazy" alt="Stats page showing processor and graphics load and temperatures"></div><div class="phone"><img src="img/home.webp" width="600" height="1231" loading="lazy" alt="Dashy's home screen with a tile for each part"></div></div>
+  </div>
+  <div class="feat flip">
+    <div><h3>Play, and turn it down</h3><ul>
+      <li><b>Music and video:</b> cover, lyrics, play, pause and skip, with any player Windows knows about.</li>
+      <li><b>YouTube:</b> search on your phone, watch on the laptop.</li>
+      <li><b>Sound by app,</b> brightness, lock, sleep and shut down.</li>
+      <li><b>Keep awake</b> and power mode.</li></ul></div>
+    <div class="shots"><div class="phone"><img src="img/media.webp" width="600" height="1231" loading="lazy" alt="Media page with a song playing"></div><div class="phone"><img src="img/controls.webp" width="600" height="1231" loading="lazy" alt="Controls page with volume and brightness sliders"></div></div>
+  </div>
+  <div class="feat big">
+    <div><h3>Use it from the next room</h3></div>
+    <div class="wide"><img src="img/touchpad.webp" width="1400" height="588" loading="lazy" alt="Phone held sideways, showing the laptop's screen beside the touchpad"></div>
+    <ul><li><b>Touchpad and keyboard.</b> Turn the phone sideways to see the laptop’s screen beside it, and pinch to zoom.</li><li><b>Screen:</b> look at what the laptop shows, live or one picture.</li><li><b>Slides,</b> apps and up to 8 of your own programs on Home.</li></ul>
+  </div>
+  <div class="feat big">
+    <div><h3>Move things across</h3></div>
+    <div class="wide win"><picture><source srcset="img/window-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/window-light.webp" width="1280" height="823" loading="lazy" alt="The Dashy window on a laptop, with a video crossing to the phone"></picture></div>
+    <ul><li><b>Files of any size,</b> both ways. The other side is asked first.</li><li><b>Text, pictures and links.</b> Copy on one, paste on the other.</li><li><b>Ring my phone,</b> even on silent, and scan paper into a PDF.</li></ul>
+  </div>
+</div></section>
+
+<section class="band sky" id="install"><div class="in">
+  <div class="head"><h2>Ready in four steps</h2><p class="lead">You do this once. After that, start Dashy on the laptop and open the app.</p></div>
+  <ol class="steps">
+    <li><div class="mock m1" aria-hidden="true"><b>dashy-windows.zip</b><span class="sel">Extract all…</span><span>Desktop or Documents</span></div><h3>Unzip on the laptop</h3><p>Unzip the laptop file into your Desktop or Documents, then double-click <b>Start Dashy.bat</b>.</p></li>
+    <li><div class="mock m2" aria-hidden="true"><b>Windows protected your PC</b><u>More info</u><span class="key">Run anyway</span></div><h3>Let Windows run it</h3><p>Dashy is new, so Windows may ask. Click <b>More info</b>, then <b>Run anyway</b>. If the firewall asks, allow private networks.</p></li>
+    <li><div class="mock m3" aria-hidden="true"><b>Install unknown apps</b><span>Allow from this source: on</span><span class="key">Install</span></div><h3>Install on the phone</h3><p>Open the phone file. If Android asks, allow installing from your browser or Files app.</p></li>
+    <li><div class="mock m4" aria-hidden="true"><span class="qr" id="qr"></span><b>Scan QR code</b></div><h3>Scan the code</h3><p>On the laptop open <b>Settings → Phones → Show code</b>. In the app tap <b>Scan QR code</b>. No camera? Copy the code and paste it.</p></li>
+  </ol>
+</div></section>
+
+<section class="band" id="download"><div class="in">
+  <div class="head"><h2>Download Dashy</h2><p class="lead">You need both files. They are free, and everything they need is inside.</p></div>
+  <div class="files">
+    <div class="file"><h3>For your laptop</h3><p>Windows. About 35 MB, a zip file.</p><a class="btn main" href="https://github.com/khaledwaleed100/dashy/releases/latest/download/dashy-windows.zip">Download for Windows</a></div>
+    <div class="file"><h3>For your phone</h3><p>Android. About 30 MB, an APK file.</p><a class="btn main" href="https://github.com/khaledwaleed100/dashy/releases/latest/download/dashy.apk">Download for Android</a></div>
+  </div>
+  <dl class="req">
+    <div><dt>Laptop</dt><dd>64-bit Windows 10 or 11.</dd></div>
+    <div><dt>Phone</dt><dd>Android 7 or newer. There is no iPhone version.</dd></div>
+    <div><dt>Network</dt><dd>Both on the same Wi‑Fi, not a guest network. It does not work away from home yet.</dd></div>
+  </dl>
+</div></section>
+
+<section class="band sky" id="privacy"><div class="in cols">
+  <div class="head"><h2>Your things stay yours</h2></div>
+  <ul class="facts">
+    <li><h3>No account</h3><p>Nothing to sign up for. The phone and laptop pair by scanning a code.</p></li>
+    <li><h3>Straight from one to the other</h3><p>Files, copies and the screen go over your Wi‑Fi, not through a server of ours. There isn’t one.</p></li>
+    <li><h3>Not encrypted yet</h3><p>The link between phone and laptop isn’t encrypted, so use Dashy on a Wi‑Fi you trust.</p></li>
+    <li><h3>When the internet is used</h3><p>Lyrics are looked up on lrclib.net using the song’s details, YouTube runs in your laptop’s browser, and paper scanning needs internet the first time.</p></li>
+    <li><h3>This page</h3><p>It asks for no email and has no tracking. The downloads come from GitHub.</p></li>
+  </ul>
+</div></section>
+
+<section class="band" id="help"><div class="in cols">
+  <div class="head"><h2>If something goes wrong</h2></div>
+  <div>
+    <details><summary>The app says it can’t reach the laptop</summary><p>Check the laptop is awake, Dashy is running (its icon is beside the clock) and both are on the same Wi‑Fi. Tap <b>Try now</b>.</p></details>
+    <details><summary>It worked before and now it doesn’t</summary><p>The laptop’s address may have changed. Start Dashy again and scan the new code.</p></details>
+    <details><summary>Windows says “Windows protected your PC”</summary><p>Click <b>More info</b>, then <b>Run anyway</b>.</p></details>
+    <details><summary>I closed the firewall question</summary><p>In Windows Settings, open the firewall’s “Allow an app” list and tick <b>Private</b> for node.exe.</p></details>
+    <details><summary>It disconnects when I use another app</summary><p>Turn on <b>Settings → Alerts → Stay connected in the background</b>, and let Dashy run in the background if Android asks.</p></details>
+    <details><summary>The touchpad doesn’t turn sideways</summary><p>Switch on <b>Auto-rotate</b> on the phone.</p></details>
+    <details><summary>Music isn’t shown, or the wrong player is</summary><p>If several players are open, tap the source chips above the controls. Still wrong? Double-click <b>Diagnose.bat</b> in the Dashy folder while a song plays.</p></details>
+    <details><summary>Something broke after an update</summary><p>Update both the phone and the laptop to the same version.</p></details>
+  </div>
+</div></section>
+
+<section class="band" id="new"><div class="in cols">
+  <div class="head"><h2>What’s new</h2></div>
+  <div>
+    <div class="ver"><b>0.15.1</b><p>A <b>Copy</b> button on every row of the laptop’s Copies page. A screenshot that Windows copies twice is listed once.</p></div>
+    <div class="ver"><b>0.15.0</b><p>See the laptop’s screen beside the touchpad. Stay connected in the background. Quicker live screen.</p></div>
+    <details><summary>Earlier versions</summary>
+      <div class="ver"><b>0.14</b><p>A new icon, and new icons inside the app and the laptop window.</p></div>
+      <div class="ver"><b>0.13</b><p>The new laptop window and the small panel by the clock. Discord mute and deafen.</p></div>
+      <div class="ver"><b>0.12</b><p>Files of any size both ways, sharing from any app, Ring my phone and Copies.</p></div>
+      <div class="ver"><b>0.11</b><p>The Home button, History, Alerts and start with Windows.</p></div>
+      <div class="ver"><b>0.10</b><p>Screen and Files.</p></div>
+      <div class="ver"><b>0.9</b><p>Touchpad, keyboard and Slides.</p></div>
+    </details>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="in"><span>Dashy for Windows and Android</span><a href="https://github.com/khaledwaleed100/dashy">Source code</a><a href="https://github.com/khaledwaleed100/dashy/releases">All versions</a><a href="#top">Back to top</a></div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id),stage=$('stage'),scr=$('scr'),note=$('note'),song=$('song'),osd=$('osd'),got=$('got'),al=$('alert');
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const HOUSE=['0001000','0011100','0111110','1111111','0111110','0110110','0110110'].join('');
+let x=44,y=36,vol=40,playing=true,hot=false,heard=false,osdT,used=false;
+const say=t=>note.textContent=t;
+const move=(dx,dy)=>{x=Math.max(1,Math.min(matchMedia('(max-width:600px)').matches?94:60,x+dx));y=Math.max(2,Math.min(86,y+dy));stage.style.setProperty('--x',x+'%');stage.style.setProperty('--y',y+'%')};
+const click=()=>{const p=$('ping');p.classList.remove('go');void p.offsetWidth;p.classList.add('go');say('Clicked on the laptop.')};
+const picture=(c,r)=>Math.hypot(c-6.5,r-2.5)<1.8?'#ffd166':r>6+Math.sin(c*.8)?'#1f6f5c':r>5?'#4fa58a':'#f7b28a';
+got.innerHTML=Array.from({length:80},(_,i)=>`<i style="--c:${picture(i%10,i/10|0)};--dx:${260+i%10*14}px;--dy:${130-(i/10|0)*4}px;--t:${i*37%80*7}ms"></i>`).join('');
+
+function show(name,quiet){
+  scr.replaceChildren($('t-'+name).content.cloneNode(true));
+  if(name!=='home'){
+    const h=document.createElement('button');h.type='button';h.className='home';h.setAttribute('aria-label','Back to the home screen');h.dataset.go='home';
+    h.innerHTML=[...HOUSE].map(c=>`<i${c==='0'?' class="o"':''}></i>`).join('');scr.append(h);
+  }
+  song.style.display=name==='media'?'grid':'none';
+  al.style.display=name==='stats'&&hot?'block':'none';
+  if(name!=='media')osd.style.display='none';
+  if(name==='touch'){say('Drag on the phone to move the pointer.');wirePad()}
+  if(name==='media'){$('vol').value=vol;paint();say('The music is on the laptop. Pause it or change the volume.')}
+  if(name==='files'){got.classList.remove('go');say('Send a photo to the laptop.')}
+  else got.classList.remove('go');
+  if(name==='stats'){heatUp();say('The laptop’s temperature, on your phone.')}
+  if(name==='home')say('Try it: tap a tile on the phone.');
+  if(!quiet){const f=scr.querySelector('button,#pad,input');if(f)f.focus({preventScroll:true})}
+}
+function paint(){$('pp').textContent=playing?'Pause':'Play';$('st').textContent=playing?'Playing':'Paused'}
+function heatUp(){
+  const t=hot?91:62,len=2*Math.PI*42,part=hot?.82:.3;
+  $('temp').textContent=t+'°';$('mood').textContent=hot?'Hot':'Cool';
+  const a=$('arc');a.setAttribute('stroke-dasharray',`${len*part} ${len}`);a.style.stroke=hot?'var(--hot)':'';
+  $('heat').textContent=hot?'Close the game':'Start a heavy game';al.style.display=hot?'block':'none';
+}
+function wirePad(){
+  const pad=$('pad');let last,moved=0;
+  pad.onpointerdown=e=>{last=e;moved=0;pad.setPointerCapture(e.pointerId);pad.textContent=''};
+  pad.onpointermove=e=>{if(!last)return;const dx=e.clientX-last.clientX,dy=e.clientY-last.clientY;moved+=Math.abs(dx)+Math.abs(dy);move(dx*.55,dy*.7);last=e};
+  pad.onpointerup=()=>{if(last&&moved<4)click();last=null};pad.onpointercancel=()=>last=null;
+  pad.onkeydown=e=>{const d={ArrowLeft:[-4,0],ArrowRight:[4,0],ArrowUp:[0,-5],ArrowDown:[0,5]}[e.key];if(d){move(...d);e.preventDefault()}else if(e.key==='Enter'){click();e.preventDefault()}};
+}
+stage.addEventListener('pointerdown',()=>used=true);stage.addEventListener('keydown',()=>used=true);
+scr.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;used=true;
+  if(b.dataset.go)return show(b.dataset.go,e.detail>0);
+  if('click' in b.dataset)click();
+  if(b.dataset.say)say(b.dataset.say+' on the laptop.');
+  if(b.id==='pp'){playing=!playing;paint()}
+  if(b.id==='snd'){const on=got.classList.toggle('go');b.textContent=on?'Take it back':'Send a photo';say(on?'The photo is on the laptop.':'Send a photo to the laptop.')}
+  if(b.id==='heat'){hot=!hot;heatUp();if(hot)say('Too hot: your phone tells you.')}
+});
+scr.addEventListener('input',e=>{if(e.target.id!=='vol')return;vol=+e.target.value;stage.style.setProperty('--v',vol+'%');$('vn').textContent=vol;osd.style.display='flex';clearTimeout(osdT);osdT=setTimeout(()=>osd.style.display='none',1400)});
+$('qr').innerHTML=Array.from({length:81},(_,i)=>{const c=i%9,r=i/9|0,eye=(a,b)=>c>=a&&c<a+3&&r>=b&&r<b+3&&!(c===a+1&&r===b+1);return `<i${eye(0,0)||eye(6,0)||eye(0,6)||((i*7+r*3)%5<2&&(c>3||r>3)&&!(c>=6&&r<3)&&!(c<3&&r>=5))?'':' class="o"'}></i>`}).join('');
+show('home',true);
+/* Shows what the page is about without a tap: the phone opens Media and the laptop starts playing. */
+if(!calm)setTimeout(()=>{if(!used&&scrollY<200){show('media',true);say('Media opened on the phone, and the laptop shows the song. Now you try.')}},1800);
+}
+</script>
+</body>
+</html>

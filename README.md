@@ -27,7 +27,9 @@ If it can't connect, the app tells you what is wrong (laptop not reachable, or t
 
 Camera not working? Under the code, click **Copy code**, paste it in the app and tap **Connect**.
 
-**Updating?** Update both (files and links need the same version on each). Install the new `.apk` over the old app. On the laptop, quit Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired. A new folder gets a new code, so you would have to scan again.
+**Updating?** Update both (they need the same version). Install the new `.apk` over the old app. On the laptop, quit Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Your phone stays paired. A new folder gets a new code, so you would have to scan again.
+
+**Coming from 0.15 or older?** This version encrypts the link between phone and laptop, so after updating both you need to **scan the code once more**.
 
 ## Everyday use
 - Start **Start Dashy.bat** on the laptop, then open the app. You can close the Dashy window: the icon next to the clock keeps it running. Click that icon for a small panel (send files or a link, ring the phone, quit), or double-click it for the full window.
@@ -80,6 +82,7 @@ Update the phone **and** the laptop each time. Versions 0.5.0 to 0.15.0 were tes
 
 | Version | What it added |
 |---|---|
+| **0.16.0-beta.1** (test build) | Everything between the phone and the laptop is now **encrypted**. Each phone gets its own key, and the QR code stops working once a phone has used it. Update both, then scan once more. |
 | **0.15.1** | **Copy** on every row of the laptop's **Copies** page. A screenshot that Windows copies twice is listed once. This README brought up to date. |
 | **0.15.0** | Turn the phone sideways on the **Touchpad** to see the laptop's screen beside the pad, with zoom. **Stay connected in the background**. 3 PowerShell programs at rest instead of 7. Quicker **Live** on Screen. |
 | **0.14.0, 0.14.1** | The new icon and new icons inside the app and the laptop window. 0.14.1 replaces 0.14.0, which would not install. |

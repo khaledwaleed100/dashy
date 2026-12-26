@@ -1,13 +1,25 @@
-# Protocol (v0)
+# Protocol (v2)
 
-One WebSocket, JSON text messages, plain `ws://` on the LAN.
+One WebSocket on the LAN (`ws://`). Everything after the first two frames is encrypted: `Noise_NNpsk0_25519_AESGCM_SHA256` (`agent/src/noise.ts`, `app/src/app/noise.ts`, `net/Noise.java`; all three pass the same published test vector). The JSON messages described below travel inside it.
 
-1. Client connects and must send `{"type":"hello","token":"<token>"}` within 3 s.
-   Wrong token, bad message or timeout: server closes the socket (code 1008).
-2. Server replies `{"type":"ready","name":"<laptop's computer name>","version":"<agent version>"}` (`name` and `version` are optional; an older agent sends a bare `ready`, and the phone then shows "Your laptop"). A 1008 close with reason `unauthorized` before `ready` means the token is wrong, and the phone reads it as "that code is old".
+## The encrypted link
+
+1. The phone's first frame is binary: `0x02 | length of id (1 byte) | id | Noise message 1`, within 3 s. The id is `pair`, `local` or a phone's 12 hex characters. The prologue is `dashy/2|<id>`.
+2. The laptop answers with Noise message 2, one binary frame. An unknown id, a wrong key or anything else: close 1008 `unauthorized`. A text first frame is an app from before encryption: close 4001 `update`.
+3. After that each JSON message is one or more binary frames, each one Noise transport message of `flag | at most 65518 bytes` (1 = more follows, 0 = last).
+
+**Keys** (32 bytes each, never logged):
+- `pair`: the secret in the QR code, `{"v":2,"url":"ws://<ip>:8787","secret":"<64 hex>"}`.
+- A phone's own id: its own key. A phone signed in as `pair` that lists `key` in `can` is sent `{"type":"key","id","key"}`; it saves it and connects again with it. The first sign-in with the new key replaces the QR secret. At most 8 phones.
+- `local`: SHA-256 of `dashy local` followed by the token in `config.json`, for programs on the laptop itself; accepted from loopback only.
+
+## Messages
+
+1. The first message is `{"type":"hello"}` (with `name`, `can` and `role` as described below).
+2. Server replies `{"type":"ready","name":"<laptop's computer name>","version":"<agent version>"}` (`name` and `version` are optional). A 1008 close with reason `unauthorized` before `ready` means the key is no longer accepted, and the phone reads it as "that code is old".
 3. Server then pushes `{"type":"stats","ts":<ms>,"cpu":{"load":0-100},"ram":{"used":bytes,"total":bytes},"gpu":{"load":0-100,"temp":celsius}}` every second.
 
-Messages over 4096 bytes close the socket. Commands (`{id, cmd, args}` -> `{id, ok, error?}`) are described below.
+A message before sign-in over 4096 bytes closes the socket. Commands (`{id, cmd, args}` -> `{id, ok, error?}`) are described below.
 
 ## Commands (Phase 2)
 After `ready`, the client may send `{"type":"cmd","id":<int>,"cmd":"<name>","args":{"level":0-100}}`; the server answers `{"type":"result","id":<same>,"ok":true,"data":...}` or `{"ok":false,"error":"<message for the user>"}`. A command with an unknown name or non-integer id is ignored; a bad `level` gets an error reply.
@@ -161,7 +173,7 @@ Before login only 4 KB messages are accepted; after login up to 16 MB (clipboard
 `hello` may carry `name` (the phone's model, cut to 40 characters) and `can` (at most 10 short strings; the laptop only pushes what a connection lists). The app sends `["xfer","link","sent"]`, the watch connection `["xfer","link","sent","ring","discord"]`.
 
 ### The `files` connection
-`{"type":"hello","token","role":"files","device":"<random id, required>","name","can":["xfer"]}`. The phone's native service moves the bytes over it. It gets `ready`, then only `result` and `xfer` messages, and does not count as a phone. It accepts only `xfer.*` (not `xfer.room`) and `ring.found`; others answer "That isn't allowed here." At most 4 at once (a fifth is closed with 1013 `too many`); a new one with the same `device` closes the old one (1000 `replaced`). Ping every 5 s, dropped after 20 s of silence. A message is at most 400,000 characters.
+`{"type":"hello","role":"files","device":"<random id, required>","name","can":["xfer"]}`. The phone's native service moves the bytes over it. It gets `ready`, then only `result` and `xfer` messages, and does not count as a phone. It accepts only `xfer.*` (not `xfer.room`) and `ring.found`; others answer "That isn't allowed here." At most 4 at once (a fifth is closed with 1013 `too many`); a new one with the same `device` closes the old one (1000 `replaced`). Ping every 5 s, dropped after 20 s of silence. A message is at most 400,000 characters.
 
 ### Offers
 `offerId`: 24 lower-case hex characters, made by the sender. 1 to 100 files, numbered from 0; sizes are whole numbers from 0 to 2^53-1, and so is their sum.
@@ -211,7 +223,7 @@ A string of at most 2,000 characters that `new URL()` accepts, `http:` or `https
 ## Watch connection (alerts in the background)
 A second kind of connection, for the phone's background service. The laptop's `ready` (to ordinary phones and watchers alike) carries `features: ["watch","history","alerts","xfer","link","sent","ring","discord","hidden","follow"]`. An older laptop sends no `features` and treats a watcher as an ordinary phone, so the service disconnects unless `watch` is listed.
 
-Login: `{"type":"hello","token":"<token>","role":"watch","since":<id>,"device":"<random id>"}`. Any other `role`, or none, is an ordinary phone.
+Login: `{"type":"hello","role":"watch","since":<id>,"device":"<random id>"}`. Any other `role`, or none, is an ordinary phone.
 - `since` (optional): the last alert number seen, a number of 0 or more. Left out on a first connection (or if invalid): nothing old is sent, only new alerts. Higher than every alert the laptop holds: nothing old is sent.
 - `device` (optional, at most 64 characters): made up once by the phone. A new watcher with the same `device` replaces the old one (closed with 1000 `replaced`).
 

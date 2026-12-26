@@ -84,6 +84,7 @@ header .btn{min-height:44px;padding:0 18px;border-radius:13px}
 .k{min-height:48px;border-radius:14px;border:1px solid var(--edge);background:var(--glass);font-weight:600;padding:0 14px}
 .k.main{background:var(--accent);border-color:var(--accent);color:var(--on)}
 .pad{flex:1;min-height:120px;border-radius:18px;border:1px solid var(--edge);background:var(--glass);touch-action:none;display:grid;place-items:center;text-align:center;font-size:14px;color:var(--dim);padding:10px;cursor:crosshair;user-select:none}
+.three .k{padding:0 4px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .ph input[type=range]{width:100%;height:36px;accent-color:var(--fill);margin:0}
 .num{display:flex;justify-content:space-between;align-items:baseline}.num b{font:700 30px/1 BarlowC}
@@ -106,6 +107,13 @@ header .btn{min-height:44px;padding:0 18px;border-radius:13px}
 .feat.big{grid-template-columns:minmax(0,1fr);gap:30px}.feat.big ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 28px}
 .win picture,.win img{width:100%}
 
+/* away from home: planned */
+.soon{display:inline-block;border:2px solid var(--accent);color:var(--accent);border-radius:20px;padding:5px 14px;font-weight:600;font-size:15px;margin-bottom:14px}
+.route{display:grid;grid-template-columns:minmax(0,1fr) 56px minmax(0,1fr) 56px minmax(0,1fr);align-items:stretch;margin-top:44px}
+.route li{border:2px dashed var(--line);border-radius:22px;padding:22px;background:var(--glass)}.route li.link{border:0;background:none;padding:0;display:grid;align-content:center}
+.link:before{content:"";height:8px;background:repeating-linear-gradient(90deg,var(--fill) 0 8px,transparent 8px 12px)}
+.route p{color:var(--dim);margin-top:6px}
+.plan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 28px;margin-top:30px}.facts.plan li,.facts.plan li:first-child{border-top:1px solid var(--line);padding-top:18px}
 /* install */
 .steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;margin-top:44px;counter-reset:s}
 .steps li{counter-increment:s;display:flex;flex-direction:column;gap:12px}
@@ -137,7 +145,8 @@ footer{border-top:1px solid var(--line);padding:34px 0 46px;font-size:15px;color
 footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a{padding:8px 0}
 
 @media(max-width:1000px){.hero{grid-template-columns:minmax(0,1fr);gap:30px;padding-top:36px}.stage{max-width:640px;width:100%;margin-inline:auto}.steps{grid-template-columns:1fr 1fr}.cols{grid-template-columns:minmax(0,1fr);gap:28px}}
-@media(max-width:760px){header nav{display:none}.feat{grid-template-columns:minmax(0,1fr);gap:30px}.feat.flip .shots{order:0}.feat.big ul{grid-template-columns:minmax(0,1fr)}.files{grid-template-columns:minmax(0,1fr)}.req{grid-template-columns:minmax(0,1fr);gap:16px}.band{padding:60px 0}.feat{margin-top:52px}}
+@media(max-width:960px){header nav{display:none}}
+@media(max-width:760px){.feat{grid-template-columns:minmax(0,1fr);gap:30px}.feat.flip .shots{order:0}.feat.big ul{grid-template-columns:minmax(0,1fr)}.files{grid-template-columns:minmax(0,1fr)}.route{grid-template-columns:minmax(0,1fr)}.route li.link{height:44px;justify-items:center}.link:before{width:8px;height:100%;background:repeating-linear-gradient(var(--fill) 0 8px,transparent 8px 12px)}.plan{grid-template-columns:minmax(0,1fr)}.req{grid-template-columns:minmax(0,1fr);gap:16px}.band{padding:60px 0}.feat{margin-top:52px}}
 @media(max-width:600px){
 .stage{padding:0 0 0}.lap{aspect-ratio:3/2}.lw{font-size:11px}.doc{width:66%;top:6%}.song{width:66%;top:52%}.got{width:34%;left:56%;top:42%}.alert{width:70%}.osd{width:70%;left:15%}
 .hero{padding:24px 0 56px;gap:22px}.hero h1{font-size:42px}.hero .lead{margin:12px 0 18px;font-size:17px}.hero .row{flex-wrap:nowrap;gap:8px}.hero .btn{padding:0 14px;font-size:16px;flex:auto;text-align:center}.tiny{margin-top:10px}
@@ -151,7 +160,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="in">
   <a class="brand" href="#top">{logo} Dashy</a>
-  <nav aria-label="Sections"><a href="#features">Features</a><a href="#install">Install</a><a href="#privacy">Privacy</a><a href="#help">Help</a><a href="#new">What’s new</a></nav>
+  <nav aria-label="Sections"><a href="#features">Features</a><a href="#away">Away from home</a><a href="#install">Install</a><a href="#privacy">Privacy</a><a href="#help">Help</a><a href="#new">What’s new</a></nav>
   <a class="btn main" href="#download">Download</a>
 </div></header>
 
@@ -161,7 +170,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
     <h1>Your phone is your laptop’s remote</h1>
     <p class="lead">Dashy lets an Android phone control a Windows laptop over your home Wi‑Fi: touchpad, sound, music, files and temperatures. Free, with no account.</p>
     <div class="row"><a class="btn main" href="#download">Get Dashy free</a><a class="btn" href="#install">See how to install</a></div>
-    <p class="tiny">Windows 10 or 11, and Android 7 or newer.</p>
+    <p class="tiny">Windows 10 or 11, and Android 7 or newer. <a href="#away">Use away from home is coming next.</a></p>
   </div>
   <div class="stage" id="stage" style="--x:44%;--y:36%;--v:40%">
     <div role="img" aria-label="A laptop screen that the phone controls" id="lapwrap">
@@ -222,6 +231,22 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
   </div>
 </div></section>
 
+<section class="band" id="away"><div class="in">
+  <div class="head"><span class="soon">Coming next, not available yet</span><h2>Your laptop, from anywhere</h2><p class="lead">Today Dashy works on your home Wi‑Fi. We are planning a way to reach your laptop from mobile data or any other Wi‑Fi.</p></div>
+  <ol class="route">
+    <li><h3>Your phone, anywhere</h3><p>Locks each message before it leaves.</p></li>
+    <li class="link" aria-hidden="true"></li>
+    <li><h3>A server in the middle</h3><p>Only passes messages along. It will not have the key to read them.</p></li>
+    <li class="link" aria-hidden="true"></li>
+    <li><h3>Your laptop, at home</h3><p>Has to be switched on, awake and online.</p></li>
+  </ol>
+  <ul class="plan facts">
+    <li><h3>Touchpad and live screen</h3><p>Both are part of the plan, not only stats and music.</p></li>
+    <li><h3>Off until you say</h3><p>You will turn it on yourself, on the laptop.</p></li>
+    <li><h3>Lost your phone?</h3><p>You will be able to remove it from the laptop.</p></li>
+  </ul>
+</div></section>
+
 <section class="band sky" id="install"><div class="in">
   <div class="head"><h2>Ready in four steps</h2><p class="lead">You do this once. After that, start Dashy on the laptop and open the app.</p></div>
   <ol class="steps">
@@ -241,7 +266,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
   <dl class="req">
     <div><dt>Laptop</dt><dd>64-bit Windows 10 or 11.</dd></div>
     <div><dt>Phone</dt><dd>Android 7 or newer. There is no iPhone version.</dd></div>
-    <div><dt>Network</dt><dd>Both on the same Wi‑Fi, not a guest network. It does not work away from home yet.</dd></div>
+    <div><dt>Network</dt><dd>Both on the same Wi‑Fi, not a guest network. <a href="#away">Away from home</a> is not available yet.</dd></div>
   </dl>
 </div></section>
 

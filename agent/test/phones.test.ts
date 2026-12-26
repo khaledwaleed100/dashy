@@ -12,14 +12,15 @@ const make = (d = dir()) => {
   return { d, config, keys: createKeyring(config, () => saveConfig(d, config)) };
 };
 
-test('settings from before keep their token and gain a pairing secret, which then stays', () => {
+test('settings from before encryption gain a pairing secret and a new token, which then stay', () => {
   const d = dir();
   writeFileSync(join(d, 'config.json'), JSON.stringify({ token: 'old', port: 8787 }));
   const a = loadOrCreateConfig(d);
-  assert.equal(a.token, 'old');
+  assert.notEqual(a.token, 'old');
   assert.match(a.pairSecret, /^[0-9a-f]{64}$/);
   assert.deepEqual(a.phones, []);
-  assert.equal(loadOrCreateConfig(d).pairSecret, a.pairSecret);
+  const b = loadOrCreateConfig(d);
+  assert.deepEqual([b.pairSecret, b.token], [a.pairSecret, a.token]);
 });
 
 test('a damaged list of phones costs the bad entries only', () => {
@@ -57,14 +58,25 @@ test('unknown ids have no key; the key for this computer comes from the token', 
   assert.equal(keys.psk('local')!.length, 32);
 });
 
-test('at most 8 phones: one that never signed in goes first', () => {
+test('at most 8 phones: the one unused longest makes room, only when a new one has really joined', () => {
   const { config, keys } = make();
-  const ids = Array.from({ length: 8 }, () => keys.enrol().id);
-  ids.forEach((id, n) => { if (n !== 2) keys.signedIn(id); });
+  const ids = Array.from({ length: 8 }, () => { const id = keys.enrol().id; assert.equal(keys.signedIn(id), true); return id; });
+  assert.equal(keys.signedIn(ids[0]), false); // in use again, so no longer the oldest
   const extra = keys.enrol().id;
+  assert.ok(ids.every((id) => keys.psk(id)), 'a phone that never finishes removes nobody');
+  assert.ok(keys.psk(extra));
+  assert.equal(keys.signedIn(extra), true);
   assert.equal(config.phones.length, 8);
-  assert.equal(keys.psk(ids[2]), null);
+  assert.equal(keys.psk(ids[1]), null);
   assert.ok(keys.psk(ids[0]) && keys.psk(extra));
+});
+
+test('keys handed out and never used do not pile up, and go when a phone joins', () => {
+  const { config, keys } = make();
+  const ids = Array.from({ length: 20 }, () => keys.enrol().id);
+  assert.ok(config.phones.length <= 4);
+  keys.signedIn(ids[19]);
+  assert.deepEqual(config.phones.map((p) => p.id), [ids[19]]);
 });
 
 test('a new code forgets every phone; a failed save changes nothing', () => {

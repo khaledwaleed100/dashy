@@ -10,8 +10,10 @@ One WebSocket on the LAN (`ws://`). Everything after the first two frames is enc
 
 **Keys** (32 bytes each, never logged):
 - `pair`: the secret in the QR code, `{"v":2,"url":"ws://<ip>:8787","secret":"<64 hex>"}`.
-- A phone's own id: its own key. A phone signed in as `pair` that lists `key` in `can` is sent `{"type":"key","id","key"}`; it saves it and connects again with it. The first sign-in with the new key replaces the QR secret. At most 8 phones.
-- `local`: SHA-256 of `dashy local` followed by the token in `config.json`, for programs on the laptop itself; accepted from loopback only.
+- A phone's own id: its own key. A connection made with `pair` can do one thing: if its `hello` lists `key` in `can`, it is sent `{"type":"key","id","key"}` and nothing else (without `key`, only `ready`: a test of the code). Any `role` is refused, and it is closed after 10 s. The phone saves the key and connects again with it. The first sign-in with a new key replaces the QR secret, removes every other key not yet used, cuts `pair` connections and shows a notice on the laptop. At most 8 phones; the one unused longest makes room.
+- `local`: SHA-256 of `dashy local` followed by the token in `config.json`. Only for asking whether Dashy is already running (`role: "watch"`), from loopback and without an `Origin` header. The token is replaced on updating from a version without encryption.
+
+Before sign-in the laptop allows 8 connections from one address and 32 in all.
 
 ## Messages
 

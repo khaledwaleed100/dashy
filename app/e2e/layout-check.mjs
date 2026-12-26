@@ -44,8 +44,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Round B: the agent's FAKE mode answers mixer.list (Chrome with a long name, Spotify, an inactive Discord), mixer.set/mute,
 // power.get (mode 'balanced') and power.keepAwake/power.mode. It starts with Keep awake off, so switch it on (1 hour) from a side
 // connection: the Controls page then renders the "until" line and the length chips too.
-async function primeAgent(port, token) {
-  const c = await (await agentTools(AGENT)).local(port, token);
+async function primeAgent(port) {
+  const c = await tools.phone(port);
   c.send({ type: 'hello' });
   const reply = c.next((m) => m.type === 'result' && m.id === 1, 'power.keepAwake');
   c.send({ type: 'cmd', id: 1, cmd: 'power.keepAwake', args: { on: true, minutes: 60, screen: false } });
@@ -1129,12 +1129,12 @@ async function main() {
   const fail = (route, check, detail) => failures.push(`${route}: ${check}: ${detail}`);
   let server, browser;
   try {
-    const { token, port, pairSecret } = await readConfig();
+    const { port, pairSecret } = await readConfig();
     await waitForPort(port);
-    await primeAgent(port, token);
     server = await serve();
     const base = `http://127.0.0.1:${server.address().port}/`;
     const pairing = await (tools = await agentTools(AGENT)).enrol(port, pairSecret);
+    await primeAgent(port);
 
     browser = await chromium.launch();
     const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'reduce' });

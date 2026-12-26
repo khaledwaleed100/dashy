@@ -99,7 +99,7 @@ jobs:
           gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
           **What's new in 0.16.0**
           - Everything between your phone and your laptop is now **encrypted**, on your own Wi-Fi too: taps, the screen, copies and files.
-          - Each phone gets its own key. The QR code lets one new phone in, then changes.
+          - Each phone gets its own key. The QR code lets one new phone in, then changes, and the laptop tells you a phone was added.
           - The app no longer lets Android put its saved data into phone backups.
 
           **Update the phone and the laptop, both, then scan the code once more.** Install the new `.apk` over the old app. On the laptop, quit Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Open the Dashy window, **Settings → Phones → Show code**, and scan it with the app.

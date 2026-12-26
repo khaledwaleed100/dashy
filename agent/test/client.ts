@@ -1,12 +1,15 @@
 // A phone for the tests: a `ws` socket that does the handshake and encrypts, so tests read and write plain messages.
-// `token` stands for the laptop's token: it signs in with the key kept for this computer (id 'local').
+// `token` stands for the laptop: by default it signs in as a phone that already has its own key there.
+import { createHash } from 'node:crypto';
 import { WebSocket, type ClientOptions } from 'ws';
 import { createKeyring, type Keyring } from '../src/phones.ts';
 import type { Config } from '../src/config.ts';
 import { initiate, type Session } from '../src/noise.ts';
 import { createJoiner, helloFrame, prologue, records } from '../src/secure.ts';
 
-export const settings = (token: string): Config => ({ token, port: 0, pairSecret: '1'.repeat(64), phones: [] });
+export const PHONE = 'feedfacecafe';
+export const phoneKey = (token: string) => createHash('sha256').update(`test phone ${token}`).digest();
+export const settings = (token: string): Config => ({ token, port: 0, pairSecret: '1'.repeat(64), phones: [{ id: PHONE, key: phoneKey(token).toString('hex'), confirmed: true }] });
 export const keys = (token: string, config = settings(token), save: () => void = () => {}): Keyring => createKeyring(config, save);
 
 export class Phone extends WebSocket {
@@ -16,7 +19,7 @@ export class Phone extends WebSocket {
   readonly #id: string;
   readonly #psk: Buffer;
 
-  constructor(url: string, token: string, { id = 'local', psk, ...options }: ClientOptions & { id?: string; psk?: Buffer } = {}) {
+  constructor(url: string, token: string, { id = PHONE, psk, ...options }: ClientOptions & { id?: string; psk?: Buffer } = {}) {
     super(url, options);
     this.#id = id;
     this.#psk = psk ?? keys(token).psk(id)!;

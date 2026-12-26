@@ -120,6 +120,7 @@ function fakeCopies(): CopySource {
   return { seq: async () => (seq = Math.min(seq + 1, made.length + 1)), peek: async () => made[seq - 2] ?? { kind: 'none' }, put: async () => { console.log('[fake] copied again'); } };
 }
 let server: Awaited<ReturnType<typeof startServer>>;
+let showInTerminal: () => Promise<void> = async () => {}; // set once the pairing code can be shown
 let saveHistory: () => Promise<void> = async () => {}; // a second launch that never gets the port must not write
 let saveAlerts: () => Promise<void> = async () => {};
 let alertSent: Promise<void> = Promise.resolve(); // the latest alert on its way to the watching phones
@@ -208,6 +209,12 @@ const youtube: YouTube = win ? createYouTube((launch) => choice.connect(launch),
 const startup = win ? createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }) : process.env.FAKE ? fakeStartup() : undefined;
 server = await startServer({
   port, keys, info, input, xfer, phoneLink,
+  // the code is good for one phone: say that one has used it, and show the next
+  onPhoneAdded: () => {
+    tray?.balloon('A phone was added to Dashy. Not yours? Open Settings, Phones and make a new code.');
+    console.log(`${stamp()} A new phone was added.`);
+    void showInTerminal();
+  },
   onOldPhone: () => { tray?.balloon('Update Dashy on your phone, then scan the code again.'); console.warn(`${stamp()} An older Dashy app tried to connect. Update it on the phone, then scan the code again.`); },
   watch: { missed: (since) => alerts.missed(since), status: () => statusOf(latest, Date.now()) },
   getStats: process.env.FAKE ? () => fakeStats(Date.now(), noCpuTemp) : collector.full,
@@ -279,7 +286,7 @@ recorder.start();
 hidden.start(); // only as the agent that owns the port
 // The icon beside the clock. Only now that this agent owns the port.
 const exe = join(resolve(agentDir, '..'), 'Dashy.exe'), trayIcon = join(agentDir, 'src', 'tray.ico');
-const panel = createPanel({ api: uiApi, send: (line) => tray?.panel?.(line) ?? false, show: showWindow, say: (text) => { tray?.balloon(text); }, secret: () => config.token });
+const panel = createPanel({ api: uiApi, send: (line) => tray?.panel?.(line) ?? false, show: showWindow, say: (text) => { tray?.balloon(text); }, secret: () => [config.token, config.pairSecret] });
 tray = real ? createTray({
   // its own file, not Dashy.exe's: Windows can't replace the .exe in an update while Dashy runs, and the old icon would stay
   icon: existsSync(trayIcon) ? trayIcon : existsSync(exe) ? exe : process.execPath,
@@ -324,17 +331,13 @@ fileStore.cleanStale().catch((e) => console.warn(`${stamp()} could not clean old
     : (e as Error).message);
   process.exit(1);
 }
-const showInTerminal = async () => {
+// Written past the console, which also goes to dashy.log: the code's picture there would be a copy of the secret.
+showInTerminal = async () => {
+  if (quiet) return;
   const payload = pairingPayload(ip, port, config.pairSecret);
-  console.log(await QRCode.toString(payload, { type: 'terminal', small: true }));
-  console.log('Pairing code (scan the QR or paste this in the app):\n' + payload);
+  process.stdout.write(`${await QRCode.toString(payload, { type: 'terminal', small: true })}\nPairing code (scan the QR or paste this in the app):\n${payload}\n`);
 };
-if (!quiet) {
-  await showInTerminal();
-  // the code is good for one phone: show the next one when it has been used
-  const signedIn = keys.signedIn;
-  keys.signedIn = (id) => { const before = config.pairSecret; signedIn(id); if (config.pairSecret !== before) void showInTerminal(); };
-}
+await showInTerminal();
 ui = await startUiServer({ agentDir, api: uiApi });
 if (!ui) console.error("Dashy's window could not be started.");
 if (!atStartup) showWindow();

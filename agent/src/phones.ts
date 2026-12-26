@@ -3,14 +3,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Config } from './config.ts';
 
-const MAX_PHONES = 8;
+const MAX_PHONES = 8, MAX_UNUSED = 4; // unused: keys handed out whose phone has not yet signed in with them
 
 export const localKey = (token: string) => createHash('sha256').update(`dashy local${token}`).digest();
 
 export type Keyring = {
   psk(id: string): Buffer | null; // the 32-byte key for 'pair', 'local' or a phone's id
   enrol(): { id: string; key: string };
-  signedIn(id: string): void; // the first time a new phone uses its key, the QR secret is replaced
+  signedIn(id: string): boolean; // true the first time a new phone uses its key: it has joined, and the QR secret is replaced
   reset(): void; // "New code": every phone has to scan again
 };
 
@@ -31,18 +31,27 @@ export function createKeyring(config: Config, save: () => void): Keyring {
     enrol() {
       const phone = { id: randomBytes(6).toString('hex'), key: randomBytes(32).toString('hex') };
       change(() => {
-        const list = [...config.phones, { ...phone, confirmed: false }];
-        while (list.length > MAX_PHONES) list.splice(Math.max(0, list.findIndex((p) => !p.confirmed)), 1);
-        config.phones = list;
+        // a phone that has joined is never removed by one that may not finish
+        const unused = config.phones.filter((p) => !p.confirmed).slice(1 - MAX_UNUSED);
+        config.phones = [...config.phones.filter((p) => p.confirmed), ...unused, { ...phone, confirmed: false }];
       });
       return phone;
     },
     signedIn(id) {
-      if (config.phones.find((p) => p.id === id)?.confirmed !== false) return;
+      const phone = config.phones.find((p) => p.id === id);
+      if (!phone) return false;
+      // the list is kept in the order the phones were last used
+      const joined = () => config.phones.filter((p) => p.confirmed && p.id !== id);
+      if (phone.confirmed) {
+        if (config.phones.filter((p) => p.confirmed).at(-1)?.id !== id) change(() => { config.phones = [...joined(), phone, ...config.phones.filter((p) => !p.confirmed)]; });
+        return false;
+      }
+      // whatever else was made with the same QR secret goes with it
       change(() => {
-        config.phones.find((p) => p.id === id)!.confirmed = true;
+        config.phones = [...joined(), { ...phone, confirmed: true }].slice(-MAX_PHONES);
         config.pairSecret = randomBytes(32).toString('hex');
       });
+      return true;
     },
     reset() {
       change(() => {

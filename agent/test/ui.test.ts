@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { Phone, keys } from './client.ts';
+import { Phone, keys, settings } from './client.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
@@ -209,6 +209,7 @@ test('new code: saved, old token refused, new accepted, browser and alerts kept;
   base.config.browser = 'edge';
   base.config.alerts = base.deps.alerts.set({ low: { limit: 30 } });
   const old = base.config.token;
+  base.config.phones = settings(old).phones; // a phone that joined earlier
   phone = await startServer({ port: 0, keys: ring, intervalMs: 20, input: { fast() {}, release: async () => { released.push(1); } } as never, watch: { missed: () => [], status: () => ({ cpu: null, temp: null, battery: null, plugged: null }) } });
   const connect = (token: string, role?: string) => new Promise<{ ready: boolean; ws: WebSocket; closed: Promise<void> }>((resolve) => {
     const ws = new Phone(`ws://127.0.0.1:${phone.port}`, token);
@@ -237,6 +238,7 @@ test('new code: saved, old token refused, new accepted, browser and alerts kept;
   assert.deepEqual(JSON.parse(r.code), { v: 2, url: 'ws://192.168.1.5:8787', secret: saved.pairSecret });
   assert.match(r.svg, /^<svg/);
   assert.equal((await connect(old)).ready, false);
+  base.config.phones = settings(saved.token).phones; // the phone scans again
   const fresh = await connect(saved.token);
   assert.ok(fresh.ready);
   assert.deepEqual(await s.api.actions['/api/code']({}), r);

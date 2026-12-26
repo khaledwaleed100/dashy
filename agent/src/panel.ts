@@ -22,7 +22,7 @@ const degrees = (temp: number | null | undefined, load: number | null | undefine
 const title = (t: UiState['transfers'][number]) => (t.count === 1 ? file(t.files[0]?.name ?? 'file', 32) : many(t.count, 'file'));
 const flag = (v: boolean) => (v ? '1' : '0');
 
-export function panelLine(s: UiState, secret = ''): string {
+export function panelLine(s: UiState, secret: string | string[] = ''): string {
   const out: string[][] = [['look', s.look.theme, s.look.mode, flag(s.look.photo !== null)]];
   const live = s.transfers.filter((t) => t.state === 'running' || t.state === 'waiting' || t.state === 'asking');
   const phones = s.phones || s.background;
@@ -50,7 +50,7 @@ export function panelLine(s: UiState, secret = ''): string {
   out.push(['stats', degrees(r?.cpuTemp, r?.cpu), degrees(r?.gpuTemp, r?.gpu), r?.battery ? `${Math.round(r.battery.percent)}%` : '–']);
   if (s.clips.on) {
     out.push(['copies']);
-    const items = s.clips.items.filter((c) => !secret || !c.text?.includes(secret)).slice(0, 2);
+    const items = s.clips.items.filter((c) => ![secret].flat().some((x) => x && c.text?.includes(x))).slice(0, 2);
     for (const c of items) out.push(['copy', c.id, c.kind === 'text' ? clean(c.text ?? '') : 'Copied picture', flag(c.kind === 'text' ? s.can.link : s.can.files)]);
   }
   return out.map((f) => f.join(FIELD)).join(RECORD);
@@ -61,7 +61,7 @@ export function createPanel(o: {
   send(line: string): boolean; // to the tray helper
   show(page?: 'link' | 'phones'): void; // the full window
   say(text: string): void;
-  secret?: () => string;
+  secret?: () => string | string[];
   every?: (fn: () => void) => () => void; // returns what stops it
 }) {
   const every = o.every ?? ((fn: () => void) => { const h = setInterval(fn, EVERY); h.unref(); return () => clearInterval(h); });

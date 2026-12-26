@@ -45,7 +45,8 @@ function readConfig(file: string, deps: ConfigDeps): (Config & { fresh?: boolean
     if (typeof c.token !== 'string' || !c.token) return 'damaged';
     const { browser, alerts, port, receivedDir, look, widget, recentCopies, pairSecret, phones, ...rest } = c;
     return {
-      ...rest, ...(isSecret(pairSecret) ? { pairSecret } : { pairSecret: newSecret(), fresh: true }), phones: readPhones(phones), port: Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 8787, // a bad port is not worth the pairing
+      ...rest, // no pairSecret: from before encryption, when the token travelled unprotected, so it is replaced too
+      ...(isSecret(pairSecret) ? { pairSecret } : { pairSecret: newSecret(), token: randomBytes(16).toString('hex'), fresh: true }), phones: readPhones(phones), port: Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 8787, // a bad port is not worth the pairing
       ...(isBrowserId(browser) ? { browser } : {}), ...(alerts === undefined ? {} : { alerts: readAlertSettings(alerts) }),
       ...(typeof receivedDir === 'string' && isAbsolute(receivedDir) ? { receivedDir } : {}),
       ...(look === undefined ? {} : { look: readLook(look) }),

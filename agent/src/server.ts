@@ -17,7 +17,7 @@ import { stamp } from './log.ts';
 
 export const isLoopback = (address: string | undefined) => address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 
-export type ServerOpts = { port: number; info?: { name: string; version: string }; keys: Keyring; onOldPhone?: () => void; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub; heartbeat?: { pingMs?: number; deadMs?: number }; watch?: WatchOpts; xfer?: Xfer; phoneLink?: PhoneLink; filesHeartbeat?: { pingMs?: number; deadMs?: number } };
+export type ServerOpts = { port: number; info?: { name: string; version: string }; keys: Keyring; onOldPhone?: () => void; onPhoneAdded?: () => void; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub; heartbeat?: { pingMs?: number; deadMs?: number }; watch?: WatchOpts; xfer?: Xfer; phoneLink?: PhoneLink; filesHeartbeat?: { pingMs?: number; deadMs?: number } };
 
 const SLOW_COMMANDS = new Set<Cmd>(['pc.boost']); // trimming every app's memory takes many seconds on a real laptop
 // Commands with their own limit. Each is shorter than what the phone waits (setBrowser 15 s, signin 20 s, clip.get 30 s, tasks.info 45 s, tasks.scan 150 s), so the laptop's own message always arrives first.
@@ -27,6 +27,9 @@ export const COMMAND_TIMEOUTS_MS: Partial<Record<Cmd, number>> = { 'yt.setBrowse
 const STARTUP_TIMEOUTS_MS: Partial<Record<Cmd, number>> = { 'startup.get': 12_000, 'startup.set': 12_000 };
 const MAX_AUTHED_MESSAGE = 16_000_000; // clipboard pictures; before login only 4 KB is accepted
 const MAX_FRAME = 70_000; // one encrypted record
+const MAX_UNSIGNED = 32, MAX_UNSIGNED_EACH = 8; // connections not signed in yet, in all and from one address
+const QR_LIMIT = 10_000; // how long a connection made with the QR code's secret lasts
+const OLD_PHONE_EVERY = 60_000; // one notice a minute about an app that needs updating
 const FEATURES = ['watch', 'history', 'alerts', 'xfer', 'link', 'sent', 'ring', 'discord', 'hidden', 'follow'];
 // A phone's "files" connections: its background service moving file bytes. They hear no stats and are not phones.
 const MAX_FILE_SOCKETS = 4, MAX_FILE_MESSAGE = 400_000;
@@ -153,13 +156,32 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     beat.unref();
 
     wss.on('error', (e: NodeJS.ErrnoException) => { clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat); clearInterval(fileBeat); watchers.close(); reject(e.code === 'EADDRINUSE' ? new Error('PORT_IN_USE') : e); });
+    const unsigned = new Map<WebSocket, string>(); // their addresses
+    const keyIds = new Map<WebSocket, string>(); // which key each connection's handshake used
+    let oldPhoneAt = -Infinity;
+    // Keys replaced or dropped, and whatever still holds the old QR secret, must not stay connected.
+    const cutStale = () => { for (const [ws, id] of keyIds) if (id === 'pair' || (id !== 'local' && !o.keys.psk(id))) ws.terminate(); };
     wss.on('connection', (ws, req) => {
-      const timer = setTimeout(() => ws.close(1008, 'hello timeout'), helloTimeoutMs);
       ws.on('error', () => ws.terminate());
+      const from = req.socket.remoteAddress ?? '';
+      if (unsigned.size >= MAX_UNSIGNED || [...unsigned.values()].filter((a) => a === from).length >= MAX_UNSIGNED_EACH) return ws.terminate();
+      unsigned.set(ws, from);
+      let turnedAway = false;
+      // a close handshake the other side never answers would keep the socket for 30 s
+      const refuse = (code: number, reason: string) => {
+        if (turnedAway) return;
+        turnedAway = true;
+        ws.close(code, reason);
+        setTimeout(() => ws.terminate(), 1000).unref();
+      };
+      const timer = setTimeout(() => refuse(1008, 'hello timeout'), helloTimeoutMs);
+      let qrTimer: NodeJS.Timeout | undefined;
       let watching = false; // stays true once said, so a watcher turned away or replaced can't log in again as a phone
       let filer: { device: string; phone: string } | undefined; // the same: a "files" connection stays one
       ws.on('close', () => {
         clearTimeout(timer);
+        clearTimeout(qrTimer);
+        unsigned.delete(ws); keyIds.delete(ws);
         watchers.remove(ws);
         o.phoneLink?.leave(ws);
         if (filer) dropFiler(filer.device, ws);
@@ -176,26 +198,33 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
       const join = createJoiner(() => (welcomed ? MAX_AUTHED_MESSAGE : 4096));
       // The first frame: which key, and the first handshake message. An old app starts with text instead.
       const handshake = (frame: Buffer, isBinary: boolean) => {
-        if (!isBinary) { o.onOldPhone?.(); return ws.close(4001, 'update'); }
+        if (!isBinary) {
+          if (Date.now() - oldPhoneAt >= OLD_PHONE_EVERY) { oldPhoneAt = Date.now(); o.onOldPhone?.(); }
+          return refuse(4001, 'update');
+        }
         const hello = parseHello(frame);
-        const psk = hello && (hello.id !== 'local' || isLoopback(req.socket.remoteAddress)) ? o.keys.psk(hello.id) : null;
-        if (!hello || !psk) return ws.close(1008, 'unauthorized');
+        // the key for this computer: from this computer, and not from a web page open on it
+        const psk = hello && (hello.id !== 'local' || (isLoopback(req.socket.remoteAddress) && !req.headers.origin)) ? o.keys.psk(hello.id) : null;
+        if (!hello || !psk) return refuse(1008, 'unauthorized');
         try {
           const { message, session } = respond(psk, hello.message, { prologue: prologue(hello.id) });
           key = hello.id;
           ws.send(message);
           sessions.set(ws, session);
-        } catch { ws.close(1008, 'unauthorized'); }
+          keyIds.set(ws, key);
+        } catch { refuse(1008, 'unauthorized'); }
       };
       ws.on('message', async (frame: Buffer, isBinary) => {
+        if (turnedAway) return;
         const session = sessions.get(ws);
         if (!session) return handshake(frame, isBinary);
         let data: Buffer | null;
         try {
           if (!isBinary) throw new Error('not encrypted');
           data = join(session.open(frame));
-        } catch (e) { return ws.close(welcomed && (e as Error).message === 'message too large' ? 1009 : 1008, 'unauthorized'); }
+        } catch (e) { return refuse(welcomed && (e as Error).message === 'message too large' ? 1009 : 1008, 'unauthorized'); }
         if (!data) return;
+        if (key === 'pair' && welcomed) return;
         if (watching) return watchers.message(ws);
         if (filer) {
           if (filers.get(filer.device) !== ws) return; // replaced or cut off
@@ -226,12 +255,25 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
           return;
         }
         // Decrypting it proves the phone holds the key (a copied first frame alone does not).
-        if (msg?.type !== 'hello') return ws.close(1008, 'unauthorized');
+        if (msg?.type !== 'hello') return refuse(1008, 'unauthorized');
+        // the key for this computer only asks whether Dashy is here; the QR secret only gets a phone its own key
+        if ((key === 'local' && msg.role !== 'watch') || (key === 'pair' && msg.role !== undefined)) return refuse(1008, 'unauthorized');
         clearTimeout(timer);
+        unsigned.delete(ws);
         welcomed = true;
-        try { o.keys.signedIn(key); } catch (e) { console.warn(`${stamp()} could not save the phone's key: ${(e as Error).message}`); }
+        let added = false;
+        try { added = o.keys.signedIn(key); } catch (e) { console.warn(`${stamp()} could not save the phone's key: ${(e as Error).message}`); }
+        if (added) { cutStale(); o.onPhoneAdded?.(); }
         const ready: ServerMsg = { type: 'ready', ...(o.info ? { name: o.info.name, version: o.info.version } : {}), ...(o.watch ? { features: FEATURES } : {}) };
         const can = msg.can ?? [];
+        if (key === 'pair') { // nothing else is heard or said on this connection
+          qrTimer = setTimeout(() => ws.close(1000, 'done'), QR_LIMIT);
+          if (!can.includes('key')) return send(ws, ready); // a test of the code
+          try { return send(ws, { type: 'key', ...o.keys.enrol() }); } catch (e) {
+            console.warn(`${stamp()} could not save the phone's key: ${(e as Error).message}`);
+            return ws.close(1011, 'not saved');
+          }
+        }
         // what a phone that joins has not heard yet
         const enter = (kind: 'app' | 'watch') => {
           if (ws.readyState !== WebSocket.OPEN) return;
@@ -258,10 +300,6 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         hub.snapshot().forEach((m) => send(ws, m)); // late joiners get the current song at once
         send(ws, clip.snapshot());
         enter('app');
-        // a phone that came in with the QR code gets its own key
-        if (key === 'pair' && can.includes('key')) {
-          try { send(ws, { type: 'key', ...o.keys.enrol() }); } catch (e) { console.warn(`${stamp()} could not save the phone's key: ${(e as Error).message}`); }
-        }
       });
     });
     wss.on('listening', () => {

@@ -1,5 +1,4 @@
 // How the checks talk to the laptop program: the same handshake and records as a phone, using the program's own code.
-import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -42,8 +41,8 @@ export async function agentTools(agentDir) {
   }
 
   return {
-    // the key for programs on the laptop itself
-    local: (port, token) => connect(port, 'local', createHash('sha256').update(`dashy local${token}`).digest()),
+    // as the phone enrol() made
+    phone: (port) => connect(port, phone.id, Buffer.from(phone.key, 'hex')),
     // join as a new phone and get its own key: what the app under test is then given as its saved pairing
     async enrol(port, secret) {
       const c = await connect(port, 'pair', Buffer.from(secret, 'hex'));

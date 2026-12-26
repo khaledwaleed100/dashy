@@ -292,7 +292,7 @@ try {
   $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 } catch { $mgr = $null }
 $pickApp = ''
-# The video Dashy's own YouTube plays belongs to the YouTube panel: a browser session with that title is left out of Media.
+# The video Rabtix's own YouTube plays belongs to the YouTube panel: a browser session with that title is left out of Media.
 $hideTitles = @()
 function Get-PlainTitle($t) { return (([string]$t) -replace '^\(\d+\+?\)\s*', '' -replace '\s+-\s+YouTube$', '').Trim() }
 function Test-Own($s) {
@@ -314,7 +314,7 @@ function Get-Sess {
 }
 function Get-Props($s) { Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) 2000 }
 
-# Media keys go to whatever Windows likes, which may be Dashy's video: while that has a session, tell the shown player directly.
+# Media keys go to whatever Windows likes, which may be Rabtix's video: while that has a session, tell the shown player directly.
 function Send-Media($method, $vk) {
   if ($mgr -and @($mgr.GetSessions() | Where-Object { Test-Own $_ }).Count) {
     $s = Get-Sess

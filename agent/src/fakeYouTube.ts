@@ -56,7 +56,7 @@ export function fakeYouTube(opts: { onAccount?: (a: YtAccount, timedOut: boolean
     prev: async () => { need(); if (queue === null || queue === 0) throw new Error("There's no previous video here."); play(queue - 1); },
     jump: async (id) => { const i = QUEUE.findIndex((q) => q.id === id); if (i < 0) throw new Error("Couldn't jump to that video."); play(i); },
     signIn: async () => { const t = setTimeout(() => { signedIn = true; opts.onAccount?.({ signedIn: true, avatar: null, name: null }, false); }, 3000); t.unref?.(); },
-    account: async (): Promise<YtAccount> => ({ signedIn, avatar: signedIn ? FAKE_AVATAR : null, name: signedIn ? 'Dashy tester' : null }),
+    account: async (): Promise<YtAccount> => ({ signedIn, avatar: signedIn ? FAKE_AVATAR : null, name: signedIn ? 'Rabtix tester' : null }),
     browsers: async () => [{ id: 'chrome' as const, name: 'Chrome', current: browser === 'chrome' }, { id: 'edge' as const, name: 'Edge', current: browser === 'edge' }],
     setBrowser: async (id) => { if (id !== 'chrome' && id !== 'edge') throw new Error("That browser isn't installed on this laptop."); browser = id; },
   };

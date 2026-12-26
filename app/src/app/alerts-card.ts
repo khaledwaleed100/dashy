@@ -30,7 +30,7 @@ const ROWS: Row[] = [
         <button class="switch" role="switch" [attr.aria-checked]="watch.on()" [disabled]="!watch.status() || watch.busy() || (old() && !watch.on())" (click)="toggle()">
           <span>Stay connected in the background</span><i class="knob" aria-hidden="true"></i>
         </button>
-        <p class="hint">For alerts, files, links and Ring my phone when Dashy is not open.</p>
+        <p class="hint">For alerts, files, links and Ring my phone when Rabtix is not open.</p>
         <div class="warns" role="status">
           @if (watch.problem()) { <p class="warn">{{ watch.problem() }}</p> }
           @if (watch.on() && (watch.settling() || watch.status()?.state === 'connecting')) { <p class="hint">Connecting to your laptop…</p> }
@@ -40,14 +40,14 @@ const ROWS: Row[] = [
               <button class="btn ghost small rip" [disabled]="watch.busy()" (click)="watch.enable()">Start again</button>
             }
             @if (s.state === 'refused') { <p class="warn">Your laptop refused the code. Scan its code again to get alerts.</p> }
-            @if (old() || s.state === 'old-laptop') { <p class="warn">Update Dashy on your laptop to use alerts.</p> }
+            @if (old() || s.state === 'old-laptop') { <p class="warn">Update Rabtix on your laptop to use alerts.</p> }
             @if (s.state === 'unreachable') { <p class="warn">Your phone can't reach the laptop. Alerts resume when both are on the same Wi-Fi.</p> }
             @if (watch.on() && !s.notifications) { <p class="warn">Notifications are blocked, so alerts can't show.</p> }
             @if (!s.notifications && (watch.on() || watch.problem())) {
               <button class="btn ghost small rip" (click)="watch.openNotificationSettings()">Open notification settings</button>
             }
             @if (watch.on() && !s.batteryUnrestricted) {
-              <p class="warn">Battery saving may stop alerts. Let Dashy run in the background.</p>
+              <p class="warn">Battery saving may stop alerts. Let Rabtix run in the background.</p>
               <button class="btn ghost small rip" (click)="watch.openBatterySettings()">Open battery setting</button>
             }
           }
@@ -95,7 +95,7 @@ const ROWS: Row[] = [
             <p class="hint" role="status">{{ tested() }}</p>
           }
         } @else if (old()) {
-          @if (!watch.status()) { <p class="warn">Update Dashy on your laptop to use alerts.</p> }
+          @if (!watch.status()) { <p class="warn">Update Rabtix on your laptop to use alerts.</p> }
         } @else if (session.conn.state() !== 'online') {
           <p class="hint">Can't reach your laptop. Its alert settings show once it's back.</p>
         } @else if (failed()) {
@@ -244,7 +244,7 @@ export class AlertsCard {
   private arrival(): string {
     const s = this.watch.status();
     if (s?.state === 'unreachable') return "It may arrive late: this phone can't reach the laptop.";
-    if (s?.state === 'old-laptop') return "It can't arrive: update Dashy on your laptop.";
+    if (s?.state === 'old-laptop') return "It can't arrive: update Rabtix on your laptop.";
     if (s?.state !== 'watching') return "It can't arrive yet: this phone is still connecting to your laptop.";
     return s.notifications ? 'Sent. It should appear in a few seconds.' : "It can't show: notifications are blocked.";
   }

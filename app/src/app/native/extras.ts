@@ -2,10 +2,10 @@ import { InjectionToken } from '@angular/core';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { Picked } from './files';
 
-/** Contract C: sharing into Dashy, the document scanner, links and the phone's clipboard. */
+/** Contract C: sharing into Rabtix, the document scanner, links and the phone's clipboard. */
 export type SharedItem = { kind: 'files'; files: Picked[] } | { kind: 'text'; text: string } | { kind: 'link'; url: string } | { kind: 'sent' } | { kind: 'program'; name: string }; // a tapped notification: "Text from your laptop", or a program worth a look
 export type ExtrasPlugin = {
-  shared(): Promise<{ item: SharedItem | null; error?: string }>; // what was shared to Dashy; handed over once
+  shared(): Promise<{ item: SharedItem | null; error?: string }>; // what was shared to Rabtix; handed over once
   scan(): Promise<{ file: Picked & { pages: number } } | { cancelled: true }>;
   openLink(o: { url: string }): Promise<void>;
   copy(o: { text: string }): Promise<void>;
@@ -21,7 +21,7 @@ export const EXTRAS_PLUGIN = new InjectionToken<ExtrasPlugin | null>('extras-plu
     ?? (Capacitor.isNativePlatform() ? registerPlugin<ExtrasPlugin>('Extras') : null),
 });
 
-/** Test stand-in: `share` plays Android handing something to Dashy. */
+/** Test stand-in: `share` plays Android handing something to Rabtix. */
 export function fakeExtras() {
   let next: { item: SharedItem | null; error?: string } = { item: null };
   let listener: (() => void) | null = null;

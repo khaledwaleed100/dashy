@@ -107,14 +107,14 @@ describe('HistoryPage', () => {
   it('says so when there is nothing yet', async () => {
     reply = { step: MIN, points: [] };
     const { el, text } = await render();
-    expect(text()).toContain('History starts when Dashy starts on your laptop');
+    expect(text()).toContain('History starts when Rabtix starts on your laptop');
     expect(el.querySelector('app-history-chart')).toBeNull();
   });
 
   it('asks an old laptop to update, without sending', async () => {
     features.set([]);
     const { text } = await render();
-    expect(text()).toContain('Update Dashy on your laptop to see history');
+    expect(text()).toContain('Update Rabtix on your laptop to see history');
     expect(send).not.toHaveBeenCalled();
   });
 

@@ -25,7 +25,7 @@ export const XFER_MSG = {
 } as const;
 // The "To phone" folder (file.list / file.read), and what an old phone app is told.
 export const MSG = {
-  update: 'Update Dashy on your phone to send files.',
+  update: 'Update Rabtix on your phone to send files.',
   chunk: "That part of the file isn't valid.",
   notOut: "That file isn't in the To phone folder any more.",
   folder: "Couldn't read the To phone folder.",
@@ -488,7 +488,7 @@ export function memoryFileStore(opts: { free?: number } = {}): FileStore & {
   const files = new Map<string, Uint8Array>(), out = new Map<string, { data: Uint8Array; at: number }>();
   const parts = new Map<string, Uint8Array>(), chunks = new Map<string, Uint8Array[]>();
   const log: unknown[][] = [];
-  let n = 0, tick = 0, folder = 'Downloads\\Dashy';
+  let n = 0, tick = 0, folder = 'Downloads\\Rabtix';
   const free = async () => opts.free ?? 1e15;
   return {
     files, parts, out, log,

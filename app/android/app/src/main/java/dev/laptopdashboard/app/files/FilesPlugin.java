@@ -180,7 +180,7 @@ public class FilesPlugin extends Plugin {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         intent.setClipData(clip);
         if (TransferService.start(getContext(), intent)) call.resolve(new JSObject().put("id", id.toString()));
-        else call.reject("Android didn't let the files start. Open Dashy and try again.");
+        else call.reject("Android didn't let the files start. Open Rabtix and try again.");
     }
 
     @PluginMethod
@@ -197,7 +197,7 @@ public class FilesPlugin extends Plugin {
     @PermissionCallback
     private void storageAnswered(PluginCall call) {
         if (getPermissionState("storage") == PermissionState.GRANTED) reply(call, true);
-        else call.reject("Allow storage so Dashy can save the files.");
+        else call.reject("Allow storage so Rabtix can save the files.");
     }
 
     private void reply(PluginCall call, boolean accept) {
@@ -210,7 +210,7 @@ public class FilesPlugin extends Plugin {
             QuickAnswer.send(getContext().getApplicationContext(), "xfer.answer", Offers.answer(offer.id, false, false), () -> {});
         } else if (!TransferService.start(getContext(), new Intent(getContext(), TransferService.class)
             .setAction(TransferService.RECEIVE).putExtra(TransferService.OFFER, offer.json().toString()))) {
-            call.reject("Android didn't let the files start. Open Dashy and try again.");
+            call.reject("Android didn't let the files start. Open Rabtix and try again.");
             return;
         }
         call.resolve();

@@ -513,11 +513,11 @@ describe('ScreenPage', () => {
     await click('Peek');
     await click('Save');
     expect(btn('Saving…').disabled).toBe(true);
-    done({ where: 'Documents/Dashy' });
+    done({ where: 'Documents/Rabtix' });
     await tick();
     expect(save).toHaveBeenCalledTimes(1);
     expect(btn('Save').disabled).toBe(false);
-    expect(say).toHaveBeenCalledWith('Saved in Documents/Dashy');
+    expect(say).toHaveBeenCalledWith('Saved in Documents/Rabtix');
   });
 
   it('offline: says so and disables Peek', async () => {

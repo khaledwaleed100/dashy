@@ -8,7 +8,7 @@ import { parsePairing } from './pairing';
 const STATES = ['off', 'connecting', 'watching', 'unreachable', 'old-laptop', 'refused', 'stopped'] as const;
 export type WatchState = (typeof STATES)[number];
 const CANT_STOP = "Couldn't turn alerts off. Free some space on your phone and try again.";
-const NOT_ALLOWED = "Alerts stay off: Dashy isn't allowed to show notifications. Allow them, then turn this on again.";
+const NOT_ALLOWED = "Alerts stay off: Rabtix isn't allowed to show notifications. Allow them, then turn this on again.";
 const WANTED = 'alerts-wanted'; // alerts were on when a refused code ended the pairing: the next scan turns them on again
 const SETTLE_LOOKS = 10; // one a second after a start, while the service comes up
 export type WatchStatus = { running: boolean; state: WatchState; notifications: boolean; batteryUnrestricted: boolean };

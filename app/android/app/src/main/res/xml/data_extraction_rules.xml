@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Nothing of Dashy's goes into backups or to a new phone: it holds the key to the laptop. -->
+<!-- Nothing of Rabtix's goes into backups or to a new phone: it holds the key to the laptop. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" />

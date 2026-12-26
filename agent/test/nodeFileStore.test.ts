@@ -11,7 +11,7 @@ const tmp = () => fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'dashy-store-
 // Everything counts as old at once. Not 0: a file just written can carry a time a fraction of a millisecond ahead of
 // Date.now() (which drops the fraction), and would then be kept now and then.
 const AT_ONCE = -1000;
-const mk = () => { const root = tmp(), dir = join(root, 'Dashy'), outDir = join(dir, 'To phone'); return { root, dir, outDir, store: nodeFileStore({ dir, listTtlMs: 0, staleAfterMs: AT_ONCE }) }; };
+const mk = () => { const root = tmp(), dir = join(root, 'Rabtix'), outDir = join(dir, 'To phone'); return { root, dir, outDir, store: nodeFileStore({ dir, listTtlMs: 0, staleAfterMs: AT_ONCE }) }; };
 const bytes = (s: string) => new Uint8Array(Buffer.from(s));
 
 test('create / append / finalize: byte-identical, no .part left, handle is opaque', async () => {
@@ -63,7 +63,7 @@ test('finalize refuses a name that escapes the folder', async () => {
   const { root, dir, store } = mk();
   const { handle } = await store.createPart('x');
   for (const bad of ['../evil.txt', '..\\evil.txt', '/abs.txt', '']) await assert.rejects(store.finalize(handle, bad));
-  assert.deepEqual(fs.readdirSync(root), ['Dashy']);
+  assert.deepEqual(fs.readdirSync(root), ['Rabtix']);
   assert.deepEqual(fs.readdirSync(dir).filter((n) => !n.endsWith('.part') && n !== 'To phone'), []);
 });
 
@@ -251,9 +251,9 @@ test('cleanStale: one undeletable part does not stop the sweep (later leftovers 
 });
 
 test('a folder the user chose is never made again; parts stay with the folder they started in', async () => {
-  const root = tmp(), first = join(root, 'Dashy'), chosen = join(root, 'mine');
+  const root = tmp(), first = join(root, 'Rabtix'), chosen = join(root, 'mine');
   const store = nodeFileStore({ dir: first, home: root });
-  assert.equal((await store.room()).folder, 'Dashy');
+  assert.equal((await store.room()).folder, 'Rabtix');
   const { handle } = await store.createPart('a.txt');
   fs.mkdirSync(chosen);
   await store.setDir(chosen, false);

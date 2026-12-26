@@ -121,7 +121,7 @@ describe('Alerts card', () => {
     ['battery saving', { state: 'watching', batteryUnrestricted: false }, 'Battery saving may stop alerts'],
     ['unreachable', { state: 'unreachable' }, "Your phone can't reach the laptop"],
     ['refused', { state: 'refused' }, 'Your laptop refused the code'],
-    ['old laptop', { state: 'old-laptop' }, 'Update Dashy on your laptop to use alerts.'],
+    ['old laptop', { state: 'old-laptop' }, 'Update Rabtix on your laptop to use alerts.'],
   ];
   for (const [name, status, line] of warnings) {
     it(`warns: ${name}`, async () => {
@@ -188,7 +188,7 @@ describe('Alerts card', () => {
   it('with an old laptop program says to update it and asks nothing', async () => {
     conn.features.set([]);
     await render();
-    expect(text()).toContain('Update Dashy on your laptop to use alerts.');
+    expect(text()).toContain('Update Rabtix on your laptop to use alerts.');
     expect(button('Stay connected in the background')!.disabled).toBe(true);
     expect(send).not.toHaveBeenCalled();
     expect(button('Too hot')).toBeUndefined();
@@ -307,7 +307,7 @@ describe('Alerts card', () => {
   const testLines: [string, Parameters<ReturnType<typeof fakePlugin>['set']>[0], string][] = [
     ['connecting', { state: 'connecting' }, "It can't arrive yet: this phone is still connecting to your laptop."],
     ['unreachable', { state: 'unreachable' }, "It may arrive late: this phone can't reach the laptop."],
-    ['old laptop', { state: 'old-laptop' }, "It can't arrive: update Dashy on your laptop."],
+    ['old laptop', { state: 'old-laptop' }, "It can't arrive: update Rabtix on your laptop."],
     ['blocked', { state: 'watching', notifications: false }, "It can't show: notifications are blocked."],
   ];
   for (const [name, status, line] of testLines) {

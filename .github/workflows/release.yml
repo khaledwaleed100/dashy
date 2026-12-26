@@ -1,8 +1,8 @@
 name: Release
-# Publishes the phone app and the laptop zip with the VERSION IN THEIR FILE NAMES (dashy-v0.9.0-beta.1.apk,
-# dashy-windows-v0.9.0-beta.1.zip), so two downloads can never be mixed up.
-# A normal release ALSO carries the fixed names dashy.apk and dashy-windows.zip, so
-# https://github.com/OWNER/REPO/releases/latest/download/dashy.apk always points at the newest stable version.
+# Publishes the phone app and the laptop zip with the VERSION IN THEIR FILE NAMES (rabtix-v0.9.0-beta.1.apk,
+# rabtix-windows-v0.9.0-beta.1.zip), so two downloads can never be mixed up.
+# A normal release ALSO carries the fixed names rabtix.apk and rabtix-windows.zip, so
+# https://github.com/OWNER/REPO/releases/latest/download/rabtix.apk always points at the newest stable version.
 # A test build (tag with a hyphen, a pre-release) carries only the versioned names.
 # Run it by pushing a tag (git tag v0.1.0 && git push origin v0.1.0) or from the Actions tab.
 on:
@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: 8.0.x }   # builds Dashy.exe
+        with: { dotnet-version: 8.0.x }   # builds Rabtix.exe
       - name: Agent tests
         timeout-minutes: 3
         working-directory: agent
@@ -70,52 +70,55 @@ jobs:
             export DASHY_KEYSTORE_PASSWORD="$(openssl rand -hex 16)" DASHY_KEY_ALIAS=throwaway
             export DASHY_KEY_PASSWORD="$DASHY_KEYSTORE_PASSWORD"
             keytool -genkeypair -keystore "$DASHY_KEYSTORE" -storetype PKCS12 -alias throwaway -keyalg RSA -keysize 2048 -validity 3650 \
-              -storepass "$DASHY_KEYSTORE_PASSWORD" -keypass "$DASHY_KEY_PASSWORD" -dname "CN=Dashy throwaway"
+              -storepass "$DASHY_KEYSTORE_PASSWORD" -keypass "$DASHY_KEY_PASSWORD" -dname "CN=Rabtix throwaway"
           fi
           export DASHY_VERSION_CODE="$GITHUB_RUN_NUMBER" DASHY_VERSION_NAME="${TAG#v}"
           (cd android && ./gradlew assembleRelease)
-          cp android/app/build/outputs/apk/release/app-release.apk ../dashy.apk
+          cp android/app/build/outputs/apk/release/app-release.apk ../rabtix.apk
       - name: Show which key signed the APK
         run: |
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
-          "$APKSIGNER" verify --print-certs dashy.apk | tee signer.txt
+          "$APKSIGNER" verify --print-certs rabtix.apk | tee signer.txt
           grep -q "SHA-256 digest" signer.txt
           { echo "### APK signing certificate"; echo '```'; grep "SHA-256 digest" signer.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Build the Windows download
         run: |
-          DASHY_VERSION="${TAG#v}" ./scripts/make-windows-zip.sh dashy-windows.zip
-          unzip -Z1 dashy-windows.zip | grep -qx 'Dashy/Dashy.exe'
+          DASHY_VERSION="${TAG#v}" ./scripts/make-windows-zip.sh rabtix-windows.zip
+          unzip -Z1 rabtix-windows.zip | grep -qx 'Rabtix/Rabtix.exe'
       - name: Publish the release
         if: github.event_name != 'workflow_dispatch' || inputs.publish
         run: |
           # A tag with a hyphen (v0.5.0-beta.1) is a test build: publish it as a pre-release.
           PRE=""; HEAD=""
           case "$TAG" in *-*) PRE="--prerelease"; HEAD="**Test build (pre-release)**"$'\n\n';; esac
-          APK="dashy-$TAG.apk"; ZIP="dashy-windows-$TAG.zip"
-          cp dashy.apk "$APK"; cp dashy-windows.zip "$ZIP"
+          APK="rabtix-$TAG.apk"; ZIP="rabtix-windows-$TAG.zip"
+          cp rabtix.apk "$APK"; cp rabtix-windows.zip "$ZIP"
           FILES=("$APK" "$ZIP")
           # fixed names only on a normal release: the README's "latest" links point at them
-          if [ -z "$PRE" ]; then FILES+=(dashy.apk dashy-windows.zip); fi
-          gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Dashy $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
+          if [ -z "$PRE" ]; then
+            cp rabtix.apk dashy.apk; cp rabtix-windows.zip dashy-windows.zip # the names used before the rename: links already shared keep working
+            FILES+=(rabtix.apk rabtix-windows.zip dashy.apk dashy-windows.zip)
+          fi
+          gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Rabtix $TAG" $PRE --notes "$HEAD$(cat <<'NOTES'
           **What's new in 0.16.0**
           - Everything between your phone and your laptop is now **encrypted**, on your own Wi-Fi too: taps, the screen, copies and files.
           - Each phone gets its own key. The QR code lets one new phone in, then changes, and the laptop tells you a phone was added.
           - The app no longer lets Android put its saved data into phone backups.
 
-          **Update the phone and the laptop, both, then scan the code once more.** Install the new `.apk` over the old app. On the laptop, quit Dashy, then extract the new `.zip` into the folder that **contains** your `Dashy` folder and choose **Replace the files in the destination**. Open the Dashy window, **Settings → Phones → Show code**, and scan it with the app.
+          **Dashy is now called Rabtix.** Update the phone and the laptop, both, then scan the code once more. Install the new `.apk` over the old app. On the laptop, quit Dashy, **rename your `Dashy` folder to `Rabtix`**, then extract the new `.zip` into the folder that **contains** it and choose **Replace the files in the destination**. You can then delete `Dashy.exe` and `Start Dashy.bat`; use `Start Rabtix.bat`. Open the Rabtix window, **Settings → Phones → Show code**, and scan it with the app.
 
-          **New here?** Install the `.apk`, unzip the laptop file, double-click **Start Dashy.bat**, and scan the code shown in the Dashy window (**Phones**) with the app. Both on the same Wi-Fi.
+          **New here?** Install the `.apk`, unzip the laptop file, double-click **Start Rabtix.bat**, and scan the code shown in the Rabtix window (**Phones**) with the app. Both on the same Wi-Fi.
 
-          **Windows or your antivirus may warn you** because the app is new and unsigned: in "Windows protected your PC" click **More info**, then **Run anyway**. If your antivirus removes a file, allow the Dashy folder.
+          **Windows or your antivirus may warn you** because the app is new and unsigned: in "Windows protected your PC" click **More info**, then **Run anyway**. If your antivirus removes a file, allow the Rabtix folder.
 
           **Limits**
-          - With Dashy closed on the phone, files, links and ringing need **Stay connected in the background** turned on.
+          - With Rabtix closed on the phone, files, links and ringing need **Stay connected in the background** turned on.
           - Windows notifications have no Open button. Dropped files are copied first. The widget is a small card, not a Windows 11 widget.
           - "Total silence" or being off the Wi-Fi keeps ringing quiet. "Force stop", battery savers or a sleeping laptop stop a file.
           - Files over 4 GB don't fit on a FAT32 USB drive. Some cloud files must be saved on the phone before sharing.
           - Scanning needs internet the first time. Copied pictures still use Windows' temporary folder while a phone is connected.
-          - On the phone, files now land in `Download/Dashy`.
-          - Discord doesn't tell Dashy whether you are muted. The hidden apps check isn't an antivirus, and learns for 3 days.
+          - On the phone, files now land in `Download/Rabtix`.
+          - Discord doesn't tell Rabtix whether you are muted. The hidden apps check isn't an antivirus, and learns for 3 days.
           - A YouTube tab you open yourself in your own browser still shows in Media.
 
           See the README for troubleshooting.

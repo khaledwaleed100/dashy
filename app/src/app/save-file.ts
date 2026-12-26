@@ -6,12 +6,12 @@ import { toBase64 } from './bytes';
 
 // The one way the app keeps a file on the phone (Files, Screen and Clipboard).
 // Android's WebView has neither Web Share nor downloads, so in the app the bytes are written by the Filesystem
-// plugin into Documents/Dashy; if the phone refuses that, into the cache and from there to the share sheet.
+// plugin into Documents/Rabtix; if the phone refuses that, into the cache and from there to the share sheet.
 
 /** Bytes per write: a multiple of 3, so every piece is whole base64. */
 export const PIECE = 786_432;
-const FOLDER = 'Dashy';
-const DOCUMENTS = 'Documents/Dashy';
+const FOLDER = 'Rabtix';
+const DOCUMENTS = 'Documents/Rabtix';
 const SHARED = 'the app you chose';
 const MAX_NAME = 255; // Android's limit, in bytes
 const KEEP_CACHED_MS = 600_000; // the app that was given a file may still be reading it

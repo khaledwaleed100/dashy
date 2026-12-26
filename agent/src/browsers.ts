@@ -54,7 +54,7 @@ export function createBrowserChoice(o: {
   let chosen: BrowserId | undefined = o.saved();
   let switching = false; // while true nothing may start a browser: it would be the OLD one coming back on the port
   let chain: Promise<unknown> = Promise.resolve(); // switches run one after another, in request order
-  // The saved browser if still installed, else Chrome, else Edge (what Dashy always did).
+  // The saved browser if still installed, else Chrome, else Edge (what Rabtix always did).
   const current = (found: FoundBrowser[]): FoundBrowser | undefined =>
     found.find((b) => b.id === chosen) ?? found.find((b) => b.id === 'chrome') ?? found.find((b) => b.id === 'edge');
 
@@ -70,7 +70,7 @@ export function createBrowserChoice(o: {
       await o.closeBrowser();
       const deadline = now() + waitMs;
       while (await o.portBusy()) {
-        if (now() >= deadline) throw new Error(`Close the Dashy window of ${old?.name ?? 'the old browser'} and try again.`);
+        if (now() >= deadline) throw new Error(`Close the Rabtix window of ${old?.name ?? 'the old browser'} and try again.`);
         await sleep(250);
       }
       const before = chosen;

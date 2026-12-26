@@ -20,7 +20,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Writes a received file into Download/Dashy. Nothing shows under its real name until it is whole. */
+/** Writes a received file into Download/Rabtix. Nothing shows under its real name until it is whole. */
 final class Saver {
 
     private static final Pattern PART = Pattern.compile("dashy-[0-9a-f]{16}\\.part");
@@ -104,7 +104,7 @@ final class Saver {
 
     @SuppressWarnings("deprecation") // Android 7 to 9 have only the public folder
     private static File folder() {
-        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Dashy");
+        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Rabtix");
     }
 
     private static TransferEngine.Sink plain(Context context, String name) throws IOException {

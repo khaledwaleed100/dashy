@@ -42,7 +42,7 @@ import { has } from '../features';
             @if (t.canEnd && !t.odd) {
               <span class="ghostlike"><app-hold-button label="End task" (confirmed)="end(t)" /></span>
             } @else {
-              <span class="self">Dashy</span>
+              <span class="self">Rabtix</span>
             }
           </div>
         </section>

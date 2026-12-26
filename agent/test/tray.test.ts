@@ -19,7 +19,7 @@ function harness(broken = false) {
     kids.push(c);
     return c;
   };
-  const tray = createTray({ spawn: spawnKid, icon: 'C:\\دليل\\Dashy.exe', onCommand: (c) => got.push(c), log: (m) => logs.push(m), setTimer: (fn) => timers.push(fn) });
+  const tray = createTray({ spawn: spawnKid, icon: 'C:\\دليل\\Rabtix.exe', onCommand: (c) => got.push(c), log: (m) => logs.push(m), setTimer: (fn) => timers.push(fn) });
   return { tray, seen, kids, got, logs, timers, spawnKid };
 }
 const tick = () => new Promise((r) => setImmediate(r));
@@ -36,7 +36,7 @@ test('tray: commands from the helper, balloons to it, nothing of ours on the com
   assert.deepEqual(h.got, ['open', 'pair', 'quit']);
   assert.equal(h.tray.balloon('two\nlines'), true);
   await tick();
-  assert.equal(h.kids[0].sent, 'icon C:\\دليل\\Dashy.exe\nballoon - two lines\n');
+  assert.equal(h.kids[0].sent, 'icon C:\\دليل\\Rabtix.exe\nballoon - two lines\n');
 });
 
 test('tray: restarted at most 3 times, and said once', () => {
@@ -98,23 +98,23 @@ test('tray: the widget state is sent again after a restart, with where it was dr
   h.tray.widget({ on: true, connected: false }); // before start: kept
   h.tray.start();
   await tick();
-  assert.equal(h.kids[0].sent, 'icon C:\\دليل\\Dashy.exe\nwidget alone\nwidget on - -\n');
+  assert.equal(h.kids[0].sent, 'icon C:\\دليل\\Rabtix.exe\nwidget alone\nwidget on - -\n');
   h.tray.widget({ on: true, x: 10.4, y: -5, connected: true });
   await tick();
   assert.ok(h.kids[0].sent.endsWith('widget connected\nwidget on 10 -5\n'));
   h.kids[0].stdout.write('widget-moved 300 400\n');
   await tick();
   h.kids[0].emit('close'); h.timers.shift()!(); await tick();
-  assert.equal(h.kids[1].sent, 'icon C:\\دليل\\Dashy.exe\nwidget connected\nwidget on 300 400\n');
+  assert.equal(h.kids[1].sent, 'icon C:\\دليل\\Rabtix.exe\nwidget connected\nwidget on 300 400\n');
   h.kids[1].stdout.write('widget-closed\n');
   await tick();
   h.kids[1].emit('close'); h.timers.shift()!(); await tick();
-  assert.equal(h.kids[2].sent, 'icon C:\\دليل\\Dashy.exe\nwidget connected\nwidget off\n');
+  assert.equal(h.kids[2].sent, 'icon C:\\دليل\\Rabtix.exe\nwidget connected\nwidget off\n');
 });
 
 test('tray script: the widget, its rules, and a command line Windows accepts', () => {
   const cs = TRAY_PS1.slice(TRAY_PS1.indexOf('@"') + 2, TRAY_PS1.indexOf('\n"@'));
-  for (const s of ['"Phone connected"', '"No phone"', '"Open Dashy"', '"Hide this"', 'ShowWithoutActivation', '0x08000000', '0x00000080', '"widget-open"', '"widget-closed"', '"widget-moved "', '"balloon "', 'AppsUseLightTheme', 'UnhandledExceptionMode.CatchException', 'SetProcessDPIAware']) {
+  for (const s of ['"Phone connected"', '"No phone"', '"Open Rabtix"', '"Hide this"', 'ShowWithoutActivation', '0x08000000', '0x00000080', '"widget-open"', '"widget-closed"', '"widget-moved "', '"balloon "', 'AppsUseLightTheme', 'UnhandledExceptionMode.CatchException', 'SetProcessDPIAware']) {
     assert.ok(cs.includes(s), s);
   }
   assert.doesNotMatch(cs, /\?\.|nameof\(|\$"|=> /);
@@ -144,7 +144,7 @@ test('tray script: the panel is its own file, and the tray works without it', ()
   const panel = readFileSync(new URL('../src/trayPanel.cs', import.meta.url), 'utf8');
   assert.doesNotMatch(panel, /[$`]|\?\.|nameof\(/);
   assert.match(panel, /^[\x00-\x7f]*$/, 'ASCII, so PowerShell reads it the same everywhere');
-  for (const s of ['namespace Dashy', 'class Panel : Flyout', 'Keys.Escape', 'OnDeactivate', 'AccessibleName', 'NoPrefix', 'Shell_TrayWnd', '"panel-open"', '"panel-closed"', 'DwmSetWindowAttribute', '"Full window"', '"Send files"', '"Send a link"', '"Ring my phone"', '"Add a phone"', '"Cancel"', '"Receive"', '"Decline"', '"Copies"']) assert.ok(panel.includes(s), s);
+  for (const s of ['namespace Rabtix', 'class Panel : Flyout', 'Keys.Escape', 'OnDeactivate', 'AccessibleName', 'NoPrefix', 'Shell_TrayWnd', '"panel-open"', '"panel-closed"', 'DwmSetWindowAttribute', '"Full window"', '"Send files"', '"Send a link"', '"Ring my phone"', '"Add a phone"', '"Cancel"', '"Receive"', '"Decline"', '"Copies"']) assert.ok(panel.includes(s), s);
   assert.match(TRAY_PS1, /DASHY_PANEL/);
   assert.match(TRAY_PS1, /catch \{\s*Add-Type -TypeDefinition \$source/);
   assert.ok(TRAY_PS1.includes('MouseDoubleClick'));

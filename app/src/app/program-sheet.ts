@@ -11,7 +11,7 @@ const SCAN: Record<string, string> = {
   found: 'Windows Defender flagged this file. Open Windows Security on your laptop to see what it found.',
   missing: "Windows Defender isn't available on this laptop.",
   off: 'Windows Defender is turned off on this laptop.',
-  unreadable: "Windows doesn't let Dashy see this.",
+  unreadable: "Windows doesn't let Rabtix see this.",
   error: "The scan didn't finish.",
 };
 
@@ -27,7 +27,7 @@ const SCAN: Record<string, string> = {
           <p class="hint">{{ !p.running ? 'Not running now.' : p.window ? 'Has a window.' : 'No window.' }}@if (p.windows) { Part of Windows. }</p>
           <dl>
             <dt>Publisher</dt><dd>{{ p.publisher ?? 'Unknown' }} · {{ signature(p) }}</dd>
-            <dt>Folder</dt><dd>{{ p.folder ?? "Windows doesn't let Dashy see this." }}</dd>
+            <dt>Folder</dt><dd>{{ p.folder ?? "Windows doesn't let Rabtix see this." }}</dd>
             <dt>Starts with Windows</dt><dd>{{ p.startup === null ? 'Unknown' : p.startup ? 'Yes' : 'No' }}</dd>
           </dl>
           <table>
@@ -38,15 +38,15 @@ const SCAN: Record<string, string> = {
               @if (p.gpu !== null) { <tr><th scope="row">Graphics</th><td>{{ percent(p.gpu) }}</td><td>{{ percent(p.normal?.gpu) }}</td></tr> }
             </tbody>
           </table>
-          @if (!p.normal) { <p class="hint">Dashy needs 3 days to learn what is normal for it.</p> }
-          @if (p.running && p.cpu === null && p.mem === null) { <p class="hint">Windows doesn't let Dashy measure this one, so it can't alert you about it.</p> }
-          @if (p.running && p.odd) { <p class="hint">A real part of Windows has the same name, so Dashy can't safely close only this one. Scan it first, then end it in Task Manager on your laptop.</p> }
+          @if (!p.normal) { <p class="hint">Rabtix needs 3 days to learn what is normal for it.</p> }
+          @if (p.running && p.cpu === null && p.mem === null) { <p class="hint">Windows doesn't let Rabtix measure this one, so it can't alert you about it.</p> }
+          @if (p.running && p.odd) { <p class="hint">A real part of Windows has the same name, so Rabtix can't safely close only this one. Scan it first, then end it in Task Manager on your laptop.</p> }
           @else if (p.running && canEnd()) { <span class="ghostlike"><app-hold-button label="End task" (confirmed)="end()" /></span> }
           <button class="btn ghost rip" [disabled]="scanning()" (click)="scan()">{{ scanning() ? 'Scanning…' : 'Scan with Windows Defender' }}</button>
           <p class="hint" role="status">{{ scanned() }}</p>
           <button class="btn ghost rip" (click)="normal(!p.ignored)">{{ p.ignored ? 'Alert me about this again' : 'This is normal' }}</button>
           @if (p.ignored) { <p class="hint">No alerts about this program.</p> }
-          <p class="hint">Dashy isn't an antivirus: it only shows what is worth a look.</p>
+          <p class="hint">Rabtix isn't an antivirus: it only shows what is worth a look.</p>
         </div>
       } @else {
         <p class="hint" role="status">{{ failed() || 'Reading your laptop…' }}</p>

@@ -349,7 +349,7 @@ public class LiveAgentTest {
     }
 
     private JSONObject call(Request.Builder request) throws Exception {
-        try (Response r = http.newCall(request.header("X-Dashy-Key", key).build()).execute()) {
+        try (Response r = http.newCall(request.header("X-Rabtix-Key", key).build()).execute()) {
             JSONObject o = new JSONObject(r.body().string());
             assertTrue(o.toString(), o.optBoolean("ok", true));
             return o;

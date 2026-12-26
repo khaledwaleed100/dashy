@@ -237,7 +237,7 @@ describe('YoutubeTab browser picker', () => {
     await t.settle();
     expect(t.send).toHaveBeenCalledWith('yt.setBrowser', { browser: 'brave' }, 15_000);
     expect(t.el.textContent).toContain('Plays in: Brave');
-    expect(document.body.textContent).toContain('Opens in a separate Dashy window of Brave. Sign in to Google there once.');
+    expect(document.body.textContent).toContain('Opens in a separate Rabtix window of Brave. Sign in to Google there once.');
     expect(group.querySelectorAll('[role="radio"]')[1].getAttribute('aria-checked')).toBe('true');
   });
 
@@ -253,6 +253,6 @@ describe('YoutubeTab browser picker', () => {
     expect(t.say).toHaveBeenCalledWith("That browser isn't installed on this laptop.", true);
     expect(t.el.textContent).toContain('Plays in: Chrome');
     expect(radios[0].getAttribute('aria-checked')).toBe('true');
-    expect(document.body.textContent).not.toContain('Opens in a separate Dashy window');
+    expect(document.body.textContent).not.toContain('Opens in a separate Rabtix window');
   });
 });

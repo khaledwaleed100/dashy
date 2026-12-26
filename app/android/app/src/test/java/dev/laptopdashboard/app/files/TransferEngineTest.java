@@ -73,7 +73,7 @@ public class TransferEngineTest {
         assertEquals(SIZES.length, laptop.got.size());
         assertEquals(SIZES.length, laptop.sinksOpened);
         assertEquals(0, laptop.sinksAborted);
-        assertEquals("Download/Dashy", transfer().optString("where"));
+        assertEquals("Download/Rabtix", transfer().optString("where"));
         assertFalse(engine.busy());
     }
 

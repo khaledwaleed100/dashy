@@ -10,12 +10,12 @@ import { lacks } from './features';
 
 export const CONNECT_WAIT = 15_000;
 
-/** What was shared to Dashy from another app. Kept until it can go to the laptop. */
+/** What was shared to Rabtix from another app. Kept until it can go to the laptop. */
 @Component({
   selector: 'app-share-sheet',
   imports: [Sheet],
   template: `
-    <app-sheet title="Shared to Dashy" [open]="open()" (openChange)="$event || close()">
+    <app-sheet title="Shared to Rabtix" [open]="open()" (openChange)="$event || close()">
       @if (item(); as it) {
         @if (it.kind === 'files') { <p dir="auto">{{ names() }}</p> }
         @else if (it.kind === 'link') { <p class="what" dir="ltr">{{ url() ?? it.url }}</p> }

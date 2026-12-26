@@ -62,7 +62,7 @@ final class TransferEngine {
         void idle(); // nothing left to do
     }
 
-    static final String WHERE = "Download/Dashy";
+    static final String WHERE = "Download/Rabtix";
     private static final int WINDOW = 4, RUNNING = 2, LIVE = 4, KEPT = 20, TRIES = 3;
     private static final long ANSWER = 35_000, END_ANSWER = 70_000, HELLO = 15_000, LOST_AFTER = 600_000, CANCEL_WAIT = 15_000;
     private static final long ROOM_SPARE = 268_435_456, RUN_SPARE = 52_428_800, CHECK_EVERY = 67_108_864;

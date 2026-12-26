@@ -44,9 +44,9 @@ test('dispatcher: media.pick passes the app name on and rejects anything that is
   for (const bad of [undefined, 5 as any, 'x'.repeat(201)]) await assert.rejects(d('media.pick', { app: bad }), /source/);
 });
 
-test('diagnostics: shows the end of dashy.log, or says there is none', () => {
+test('diagnostics: shows the end of rabtix.log, or says there is none', () => {
   const d = mkdtempSync(join(tmpdir(), 'dashy-diag-'));
-  assert.equal(logTail(d), 'No dashy.log yet.');
-  writeFileSync(join(d, 'dashy.log'), 'a\nb\nc\n');
-  assert.equal(logTail(d, 2), 'Last lines of dashy.log:\nb\nc');
+  assert.equal(logTail(d), 'No rabtix.log yet.');
+  writeFileSync(join(d, 'rabtix.log'), 'a\nb\nc\n');
+  assert.equal(logTail(d, 2), 'Last lines of rabtix.log:\nb\nc');
 });

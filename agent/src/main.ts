@@ -9,7 +9,7 @@ import { loadOrCreateConfig, saveConfig } from './config.ts';
 import { installLog } from './log.ts';
 import { BROWSER_IDS, createBrowserChoice, findBrowsers, profileDir } from './browsers.ts';
 import { pairingPayload, pickLanAddress, waitForAddress } from './network.ts';
-import { isDashyRunning } from './running.ts';
+import { isRabtixRunning } from './running.ts';
 import { createPowerWatch } from './powerWatch.ts';
 import { createStartup, fakeStartup } from './startup.ts';
 import { startServer } from './server.ts';
@@ -66,7 +66,7 @@ const agentDir = dirname(fileURLToPath(import.meta.url)) + '/..';
 // --startup: started by Windows at sign-in (see startup.ts), so files and the network may not be there yet, and nothing pops up.
 const atStartup = process.argv.includes('--startup');
 let config: ReturnType<typeof loadOrCreateConfig>;
-// --quiet: started by Dashy.exe, with no console: nobody would see the QR code or the pairing code.
+// --quiet: started by Rabtix.exe, with no console: nobody would see the QR code or the pairing code.
 const quiet = process.argv.includes('--quiet');
 let ui: UiServer | null = null;
 const log = installLog(agentDir, { secrets: () => [config?.token, config?.pairSecret, ...(config?.phones.map((p) => p.key) ?? []), ui?.key].filter((v): v is string => !!v) });
@@ -74,7 +74,7 @@ try { config = loadOrCreateConfig(agentDir, { patient: atStartup }); } catch (e)
 const { token, port } = config;
 const keys = createKeyring(config, () => saveConfig(agentDir, config));
 const ip = atStartup ? await waitForAddress({ interfaces: networkInterfaces }) : pickLanAddress(networkInterfaces());
-if (!ip) { log.fatal('No network connection found. Connect to Wi-Fi and start Dashy again.'); process.exit(1); }
+if (!ip) { log.fatal('No network connection found. Connect to Wi-Fi and start Rabtix again.'); process.exit(1); }
 
 let version = '0.0.0';
 try { version = JSON.parse(readFileSync(dirname(fileURLToPath(import.meta.url)) + '/../package.json', 'utf8')).version || version; } catch { /* keep 0.0.0 */ }
@@ -89,7 +89,7 @@ const windows = createWindows({
     if (ui && !process.env.NO_BROWSER) openWindow(findBrowsers(existsSync, process.env), page ? `${ui.url}/${page}` : ui.url, agentDir);
   },
   onGone: () => { // said once, ever
-    if (config.windowHintShown || !tray?.balloon('Dashy is still running beside the clock.')) return;
+    if (config.windowHintShown || !tray?.balloon('Rabtix is still running beside the clock.')) return;
     config.windowHintShown = true;
     try { saveConfig(agentDir, config); } catch { /* said again next time */ }
   },
@@ -145,7 +145,7 @@ const inputWin = win?.input;
 const fakeSink = fakeInputSink();
 const input = createInput({ sink: inputWin ?? (process.env.FAKE && process.env.DASHY_FAKE_INPUT_LOG ? loggingSink(fakeSink, process.env.DASHY_FAKE_INPUT_LOG) : fakeSink) });
 const screen = createScreen({ source: win ? windowsScreenSource() : fakeScreenSource() });
-const filesDir = real ? join(homedir(), 'Downloads', 'Dashy') : (process.env.DASHY_FAKE_FILES_DIR || join(tmpdir(), 'dashy-fake-files'));
+const filesDir = real ? join(homedir(), 'Downloads', 'Rabtix') : (process.env.DASHY_FAKE_FILES_DIR || join(tmpdir(), 'dashy-fake-files'));
 // The "To phone" folder stays in the usual place when another folder is picked for received files.
 const fileStore = nodeFileStore({ dir: filesDir, outDir: join(filesDir, 'To phone') });
 if (config.receivedDir) await fileStore.setDir(config.receivedDir, false);
@@ -163,7 +163,7 @@ setInterval(() => { fileStore.cleanStale().catch(() => {}); }, 60_000).unref(); 
 process.on('exit', () => power.close());
 // Ctrl+C / closing the window: let go of any held button or key, save the history and the alert state, and let a queued alert out
 const release = installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent, () => xfer.close().then(() => outbox.clear())]);
-// Quit ends everything Dashy started: its window, the browser it opened for YouTube, the icon; then as above.
+// Quit ends everything Rabtix started: its window, the browser it opened for YouTube, the icon; then as above.
 let quitting = false;
 quit = () => {
   if (quitting) return;
@@ -211,11 +211,11 @@ server = await startServer({
   port, keys, info, input, xfer, phoneLink,
   // the code is good for one phone: say that one has used it, and show the next
   onPhoneAdded: () => {
-    tray?.balloon('A phone was added to Dashy. Not yours? Open Settings, Phones and make a new code.');
+    tray?.balloon('A phone was added to Rabtix. Not yours? Open Settings, Phones and make a new code.');
     console.log(`${stamp()} A new phone was added.`);
     void showInTerminal();
   },
-  onOldPhone: () => { tray?.balloon('Update Dashy on your phone, then scan the code again.'); console.warn(`${stamp()} An older Dashy app tried to connect. Update it on the phone, then scan the code again.`); },
+  onOldPhone: () => { tray?.balloon('Update Rabtix on your phone, then scan the code again.'); console.warn(`${stamp()} An older Rabtix app tried to connect. Update it on the phone, then scan the code again.`); },
   watch: { missed: (since) => alerts.missed(since), status: () => statusOf(latest, Date.now()) },
   getStats: process.env.FAKE ? () => fakeStats(Date.now(), noCpuTemp) : collector.full,
   clipboard: win ? win.clipboard : fakeClip.source,
@@ -255,7 +255,7 @@ const showWidget = () => {
 setInterval(() => { if (isConnected() !== connected) showWidget(); }, 1000).unref();
 const saveWidget = (part: { on?: boolean; x?: number; y?: number }) => {
   config.widget = { on: false, ...config.widget, ...part };
-  try { saveConfig(agentDir, config); } catch { /* kept until Dashy stops */ }
+  try { saveConfig(agentDir, config); } catch { /* kept until Rabtix stops */ }
 };
 uiApi = createUiApi({
   ...info, ip, config, save: (c) => saveConfig(agentDir, c), keys, rekey: () => server.rekey(),
@@ -264,7 +264,7 @@ uiApi = createUiApi({
   files: received,
   xfer, link: phoneLink, outbox, store: fileStore, usualDir: filesDir, copies, photo: createPhoto(agentDir),
   picker: real ? createPicker({ run: runSta }) : fakePicker(), widget: showWidget,
-  logFile: join(agentDir, 'dashy.log'), show: () => showWindow(), window: windows, quit: () => quit(),
+  logFile: join(agentDir, 'rabtix.log'), show: () => showWindow(), window: windows, quit: () => quit(),
 });
 // Record only as the agent that owns the port.
 const recorder = createRecorder({
@@ -285,10 +285,10 @@ if (powerWatch) {
 recorder.start();
 hidden.start(); // only as the agent that owns the port
 // The icon beside the clock. Only now that this agent owns the port.
-const exe = join(resolve(agentDir, '..'), 'Dashy.exe'), trayIcon = join(agentDir, 'src', 'tray.ico');
+const exe = join(resolve(agentDir, '..'), 'Rabtix.exe'), trayIcon = join(agentDir, 'src', 'tray.ico');
 const panel = createPanel({ api: uiApi, send: (line) => tray?.panel?.(line) ?? false, show: showWindow, say: (text) => { tray?.balloon(text); }, secret: () => [config.token, config.pairSecret] });
 tray = real ? createTray({
-  // its own file, not Dashy.exe's: Windows can't replace the .exe in an update while Dashy runs, and the old icon would stay
+  // its own file, not Rabtix.exe's: Windows can't replace the .exe in an update while Rabtix runs, and the old icon would stay
   icon: existsSync(trayIcon) ? trayIcon : existsSync(exe) ? exe : process.execPath,
   onCommand: (c) => (c === 'quit' ? quit() : showWindow(c === 'pair' ? 'phones' : undefined)),
   onBalloon: (tag) => void notices.click(tag).catch(() => {}),
@@ -315,15 +315,15 @@ setInterval(() => void history.flush(), 600_000).unref();
 // Only now that this agent owns the port: a second launch must not delete the first agent's in-flight parts.
 outbox.clear().catch(() => {}); // copies left by an earlier run
 copies.set(config.recentCopies === true);
-// A Start-with-Windows shortcut from an older version starts the .bat: point it at Dashy.exe.
+// A Start-with-Windows shortcut from an older version starts the .bat: point it at Rabtix.exe.
 if (real) void createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }).refresh().catch(() => {});
 fileStore.cleanStale().catch((e) => console.warn(`${stamp()} could not clean old partial files: ${(e as Error).message}`)); // never fatal
 } catch (e) {
-  // Dashy is already open: bring its window up. Started by Windows, there is nothing to say or show.
-  if ((e as Error).message === 'PORT_IN_USE' && await isDashyRunning(port, token)) {
+  // Rabtix is already open: bring its window up. Started by Windows, there is nothing to say or show.
+  if ((e as Error).message === 'PORT_IN_USE' && await isRabtixRunning(port, token)) {
     if (atStartup || await askToShow(agentDir)) process.exit(0);
     // The running copy can't show itself (an older version, say): say so, or double-clicking seems to do nothing.
-    log.fatal('Dashy is already running, maybe an older version. Close it, then start Dashy again.');
+    log.fatal('Rabtix is already running, maybe an older version. Close it, then start Rabtix again.');
     process.exit(1);
   }
   log.fatal((e as Error).message === 'PORT_IN_USE'
@@ -331,7 +331,7 @@ fileStore.cleanStale().catch((e) => console.warn(`${stamp()} could not clean old
     : (e as Error).message);
   process.exit(1);
 }
-// Written past the console, which also goes to dashy.log: the code's picture there would be a copy of the secret.
+// Written past the console, which also goes to rabtix.log: the code's picture there would be a copy of the secret.
 showInTerminal = async () => {
   if (quiet) return;
   const payload = pairingPayload(ip, port, config.pairSecret);
@@ -339,5 +339,5 @@ showInTerminal = async () => {
 };
 await showInTerminal();
 ui = await startUiServer({ agentDir, api: uiApi });
-if (!ui) console.error("Dashy's window could not be started.");
+if (!ui) console.error("Rabtix's window could not be started.");
 if (!atStartup) showWindow();

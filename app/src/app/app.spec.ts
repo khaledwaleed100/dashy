@@ -19,7 +19,7 @@ describe('App', () => {
   it('shows pairing screen when not paired', async () => {
     const f = await open();
     expect(TestBed.inject(Router).url).toBe('/pair');
-    expect(f.nativeElement.querySelector('h1')?.textContent).toContain('Dashy');
+    expect(f.nativeElement.querySelector('h1')?.textContent).toContain('Rabtix');
     expect(f.nativeElement.querySelector('app-home-button')).toBeNull();
   });
 

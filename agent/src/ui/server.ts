@@ -73,9 +73,9 @@ export function startUiServer(deps: { api: UiApi; agentDir: string; pageDir?: st
       const data = file && await readFile(join(deps.pageDir ?? PAGE, file[0])).catch(() => null);
       return data ? reply(res, 200, data, file[1]) : reply(res, 404, 'Not found');
     }
-    if (!right(req.headers['x-dashy-key'])) return reply(res, 403, 'Refused');
+    if (!right(req.headers['x-rabtix-key'])) return reply(res, 403, 'Refused');
     try {
-      if (req.method === 'GET' && path === '/api/state') return json(res, 200, await deps.api.state(String(req.headers['x-dashy-window'] ?? '')));
+      if (req.method === 'GET' && path === '/api/state') return json(res, 200, await deps.api.state(String(req.headers['x-rabtix-window'] ?? '')));
       if (req.method === 'GET' && path === '/api/photo') {
         const photo = await deps.api.photo();
         return photo ? void res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/jpeg' }).end(photo) : reply(res, 404, 'Not found');
@@ -115,7 +115,7 @@ export function startUiServer(deps: { api: UiApi; agentDir: string; pageDir?: st
       const bound = (server.address() as { port: number }).port;
       host = `127.0.0.1:${bound}`;
       // for a second launch, which asks this one to bring its window up
-      try { writeFileSync(file, JSON.stringify({ port: bound, key }), { mode: 0o600 }); } catch { console.warn('Could not write ui.json: starting Dashy again will not bring this window up.'); }
+      try { writeFileSync(file, JSON.stringify({ port: bound, key }), { mode: 0o600 }); } catch { console.warn('Could not write ui.json: starting Rabtix again will not bring this window up.'); }
       process.on('exit', forget);
       resolve({
         url: `http://${host}/#k=${key}`, port: bound, key,
@@ -126,12 +126,12 @@ export function startUiServer(deps: { api: UiApi; agentDir: string; pageDir?: st
   });
 }
 
-// From a second launch: ask the running Dashy to bring its window up. false if it couldn't be asked.
+// From a second launch: ask the running Rabtix to bring its window up. false if it couldn't be asked.
 export async function askToShow(agentDir: string): Promise<boolean> {
   try {
     const { port, key } = JSON.parse(readFileSync(join(agentDir, 'ui.json'), 'utf8')) as { port: number; key: string };
     if (!Number.isInteger(port)) return false;
-    const r = await fetch(`http://127.0.0.1:${port}/api/show`, { method: 'POST', headers: { 'X-Dashy-Key': key }, body: '{}', signal: AbortSignal.timeout(3000) });
+    const r = await fetch(`http://127.0.0.1:${port}/api/show`, { method: 'POST', headers: { 'X-Rabtix-Key': key }, body: '{}', signal: AbortSignal.timeout(3000) });
     return ((await r.json()) as { ok?: unknown }).ok === true;
   } catch { return false; }
 }

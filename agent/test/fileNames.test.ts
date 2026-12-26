@@ -181,7 +181,7 @@ test('uniqueName: gives up after 10 000 tries by throwing', () => {
 
 test('isInside: windows', () => {
   const w = { platform: 'win32' } as const;
-  const base = 'C:\\Users\\me\\Downloads\\Dashy';
+  const base = 'C:\\Users\\me\\Downloads\\Rabtix';
   assert.equal(isInside(base, `${base}\\x`, w), true);
   assert.equal(isInside(base, `${base}\\sub\\x.txt`, w), true);
   assert.equal(isInside(base, `${base}/x`, w), true);
@@ -194,7 +194,7 @@ test('isInside: windows', () => {
   assert.equal(isInside(base, `${base}2\\x`, w), false);
   assert.equal(isInside(base, `${base}x`, w), false);
   assert.equal(isInside(base, 'C:\\x', w), false);
-  assert.equal(isInside(base, 'D:\\Users\\me\\Downloads\\Dashy\\x', w), false);
+  assert.equal(isInside(base, 'D:\\Users\\me\\Downloads\\Rabtix\\x', w), false);
   assert.equal(isInside(base, '\\\\server\\share\\x', w), false);
   assert.equal(isInside(base, '\\\\?\\C:\\x', w), false);
   assert.equal(isInside(base, 'x', w), false);
@@ -202,40 +202,40 @@ test('isInside: windows', () => {
   assert.equal(isInside(base, 'C:x', w), false);
   assert.equal(isInside(base, '', w), false);
   assert.equal(isInside(base, `${base}\\x\u0000`, w), false);
-  assert.equal(isInside('C:\\Dashy', 'C:\\Dashy', w), false);
-  assert.equal(isInside('C:\\Dashy', 'C:\\Dashy2\\x', w), false);
-  assert.equal(isInside('C:\\Dashy', 'C:\\Dashy\\..\\x', w), false);
-  assert.equal(isInside('C:\\Dashy\\', 'C:\\Dashy\\a', w), true);
+  assert.equal(isInside('C:\\Rabtix', 'C:\\Rabtix', w), false);
+  assert.equal(isInside('C:\\Rabtix', 'C:\\Rabtix2\\x', w), false);
+  assert.equal(isInside('C:\\Rabtix', 'C:\\Rabtix\\..\\x', w), false);
+  assert.equal(isInside('C:\\Rabtix\\', 'C:\\Rabtix\\a', w), true);
   assert.equal(isInside('C:\\', 'C:\\a', w), true);
   assert.equal(isInside('C:\\', 'C:\\', w), false);
   assert.equal(isInside('relative', 'relative\\x', w), false);
 });
 
 test('isInside: windows is case-insensitive by default, and the option can turn it off', () => {
-  const base = 'C:\\Dashy';
-  assert.equal(isInside(base, 'c:\\DASHY\\x', { platform: 'win32' }), true);
-  assert.equal(isInside(base, 'c:\\DASHY\\x', { platform: 'win32', caseInsensitive: false }), false);
-  assert.equal(isInside(base, 'C:\\Dashy\\x', { platform: 'win32', caseInsensitive: false }), true);
-  assert.equal(isInside('/srv/Dashy', '/srv/dashy/x', { platform: 'posix' }), false);
-  assert.equal(isInside('/srv/Dashy', '/srv/dashy/x', { platform: 'posix', caseInsensitive: true }), true);
+  const base = 'C:\\Rabtix';
+  assert.equal(isInside(base, 'c:\\RABTIX\\x', { platform: 'win32' }), true);
+  assert.equal(isInside(base, 'c:\\RABTIX\\x', { platform: 'win32', caseInsensitive: false }), false);
+  assert.equal(isInside(base, 'C:\\Rabtix\\x', { platform: 'win32', caseInsensitive: false }), true);
+  assert.equal(isInside('/srv/Rabtix', '/srv/rabtix/x', { platform: 'posix' }), false);
+  assert.equal(isInside('/srv/Rabtix', '/srv/rabtix/x', { platform: 'posix', caseInsensitive: true }), true);
 });
 
 test('isInside: posix', () => {
   const p = { platform: 'posix' } as const;
-  assert.equal(isInside('/srv/dashy', '/srv/dashy/x', p), true);
-  assert.equal(isInside('/srv/dashy', '/srv/dashy/a/b/../c', p), true);
-  assert.equal(isInside('/srv/dashy', '/srv/dashy', p), false);
-  assert.equal(isInside('/srv/dashy', '/srv/dashy/', p), false);
-  assert.equal(isInside('/srv/dashy', '/srv/dashy2/x', p), false);
-  assert.equal(isInside('/srv/dashy', '/srv/dashy/../x', p), false);
-  assert.equal(isInside('/srv/dashy', '/etc/passwd', p), false);
-  assert.equal(isInside('/srv/dashy', 'x', p), false);
-  assert.equal(isInside('/srv/dashy', '/srv/dashy/x\u0000', p), false);
-  assert.equal(isInside('/srv/dashy/', '/srv/dashy/x', p), true);
+  assert.equal(isInside('/srv/rabtix', '/srv/rabtix/x', p), true);
+  assert.equal(isInside('/srv/rabtix', '/srv/rabtix/a/b/../c', p), true);
+  assert.equal(isInside('/srv/rabtix', '/srv/rabtix', p), false);
+  assert.equal(isInside('/srv/rabtix', '/srv/rabtix/', p), false);
+  assert.equal(isInside('/srv/rabtix', '/srv/rabtix2/x', p), false);
+  assert.equal(isInside('/srv/rabtix', '/srv/rabtix/../x', p), false);
+  assert.equal(isInside('/srv/rabtix', '/etc/passwd', p), false);
+  assert.equal(isInside('/srv/rabtix', 'x', p), false);
+  assert.equal(isInside('/srv/rabtix', '/srv/rabtix/x\u0000', p), false);
+  assert.equal(isInside('/srv/rabtix/', '/srv/rabtix/x', p), true);
   assert.equal(isInside('/', '/x', p), true);
   assert.equal(isInside('/', '/', p), false);
   // a backslash is an ordinary character on POSIX
-  assert.equal(isInside('/srv/dashy', '/srv/dashy/..\\x', p), true);
+  assert.equal(isInside('/srv/rabtix', '/srv/rabtix/..\\x', p), true);
 });
 
 test('isInside: non-strings are never inside', () => {
@@ -244,7 +244,7 @@ test('isInside: non-strings are never inside', () => {
 });
 
 test('sanitized names joined to a base are always inside it (both platforms)', () => {
-  const cases: Array<[string, 'win32' | 'posix']> = [['C:\\Users\\me\\Dashy', 'win32'], ['/srv/dashy', 'posix']];
+  const cases: Array<[string, 'win32' | 'posix']> = [['C:\\Users\\me\\Rabtix', 'win32'], ['/srv/rabtix', 'posix']];
   const sep = { win32: '\\', posix: '/' } as const;
   for (const [base, platform] of cases) {
     for (const raw of ['..\\..\\x', 'C:\\x', '\\\\server\\share\\x', '/etc/passwd', 'con', '..', '.', 'a:b', 'x'.repeat(400)]) {
@@ -282,7 +282,7 @@ test('uniqueName: the result never exceeds 150 UTF-16 units and keeps the extens
 
 test('isInside: components ending in dot or space, or containing a colon, are not inside', () => {
   const w = { platform: 'win32' } as const;
-  const base = 'C:\\Dashy';
+  const base = 'C:\\Rabtix';
   for (const bad of ['x.', 'x ', 'sub.\\x', 'sub \\x', 'a:b', 'x.txt:Zone.Identifier', 'x\\y:', 'x\\..\\y.']) {
     assert.equal(isInside(base, `${base}\\${bad}`, w), false, bad);
   }

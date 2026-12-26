@@ -40,7 +40,7 @@ import java.util.concurrent.Executors;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Sharing into Dashy, the document scanner, links and the clipboard (Contract C). */
+/** Sharing into Rabtix, the document scanner, links and the clipboard (Contract C). */
 @CapacitorPlugin(name = "Extras")
 public class ExtrasPlugin extends Plugin {
 
@@ -241,7 +241,7 @@ public class ExtrasPlugin extends Plugin {
             return;
         }
         try {
-            ((ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Dashy", text));
+            ((ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Rabtix", text));
             call.resolve();
         } catch (RuntimeException e) {
             call.reject("That text can't be copied.");

@@ -18,7 +18,7 @@ const QUICK = { tries: 5, gap: 200 }, PATIENT = { tries: 25, gap: 500 }; // abou
 const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 // null when there is no file. Any failure to read is tried again (antivirus, a sync tool, a file still to be
-// downloaded), then stops Dashy: making a new token would unpair every phone.
+// downloaded), then stops Rabtix: making a new token would unpair every phone.
 function readText(file: string, { read = (f) => readFileSync(f, 'utf8'), sleep = pause, patient }: ConfigDeps): string | null {
   const { tries, gap } = patient ? PATIENT : QUICK;
   for (let i = 1; ; i++) {
@@ -26,7 +26,7 @@ function readText(file: string, { read = (f) => readFileSync(f, 'utf8'), sleep =
       const code = (e as NodeJS.ErrnoException).code ?? 'unknown error';
       if (i < tries) { sleep(gap); continue; }
       if (code === 'ENOENT' && !existsSync(file)) return null;
-      throw new Error(`Dashy couldn't read ${basename(file)} (${code}). Antivirus or a sync program such as OneDrive may be holding it. Wait a moment, then start Dashy again.`);
+      throw new Error(`Rabtix couldn't read ${basename(file)} (${code}). Antivirus or a sync program such as OneDrive may be holding it. Wait a moment, then start Rabtix again.`);
     }
   }
 }

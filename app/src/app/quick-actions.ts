@@ -5,7 +5,7 @@ export const QUICK_MAX = 8;
 const KEY = 'quick-actions-v1';
 const ICONS_KEY = 'quick-icons-v1';
 
-/** Buttons Dashy brings itself. They sit in Quick actions like programs, but press Discord's mute or deafen key. */
+/** Buttons Rabtix brings itself. They sit in Quick actions like programs, but press Discord's mute or deafen key. */
 export const DISCORD = [
   { id: 'discord:mute', name: 'Discord mute', kind: 'mute', path: 'M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z' },
   { id: 'discord:deafen', name: 'Discord deafen', kind: 'deafen', path: 'M12 1a9 9 0 0 0-9 9v7a3 3 0 0 0 3 3h3v-8H5v-2a7 7 0 0 1 14 0v2h-4v8h3a3 3 0 0 0 3-3v-7a9 9 0 0 0-9-9z' },

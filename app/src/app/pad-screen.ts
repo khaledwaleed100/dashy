@@ -45,7 +45,7 @@ export class PadScreen {
   private readonly old = computed(() => lacks(this.conn, 'follow'));
   private readonly online = computed(() => this.conn.state() === 'online');
   private readonly visible = pageVisible();
-  protected readonly says = computed(() => (this.old() ? 'Update Dashy on your laptop to see its screen here.'
+  protected readonly says = computed(() => (this.old() ? 'Update Rabtix on your laptop to see its screen here.'
     : !this.online() ? 'Connect to your laptop to see its screen.' : this.error() || (this.shot() ? '' : 'Getting the picture…')));
   protected readonly at = computed(() => {
     const s = this.shot(), v = this.pane.view(), f = this.pane.size();

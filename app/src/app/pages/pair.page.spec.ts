@@ -23,8 +23,8 @@ describe('PairPage', () => {
     const f = TestBed.createComponent(PairPage);
     await f.whenStable();
     const el = f.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Start Dashy on your laptop');
-    expect(el.textContent).toContain('Start Dashy.bat');
+    expect(el.textContent).toContain('Start Rabtix on your laptop');
+    expect(el.textContent).toContain('Start Rabtix.bat');
     expect(el.textContent).not.toContain('Next');
     expect(el.querySelectorAll('.bar i.on').length).toBe(2);
     const ta = el.querySelector('textarea')!;

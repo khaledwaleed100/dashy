@@ -43,7 +43,7 @@ test('list is cached for ttlMs: two calls inside it read the source once, a call
   assert.equal(s.reads, 2);
 });
 
-test('Dashy itself: the agent pid and its descendants (by ppid) make canEnd false for a group made only of them', async () => {
+test('Rabtix itself: the agent pid and its descendants (by ppid) make canEnd false for a group made only of them', async () => {
   const { source } = src([p(100, 'node', { ppid: 1 }), p(101, 'powershell', { ppid: 100 }), p(102, 'conhost', { ppid: 101 }), p(200, 'explorer', { ppid: 1 })]);
   const g = await createTasks({ source, selfPid: 100 }).list();
   const by = (n: string) => g.find((x) => x.name === n)!;
@@ -53,25 +53,25 @@ test('Dashy itself: the agent pid and its descendants (by ppid) make canEnd fals
   assert.equal(by('explorer').canEnd, true);
 });
 
-test('a group that mixes Dashy and other processes (3 node: one is the agent) is endable', async () => {
+test('a group that mixes Rabtix and other processes (3 node: one is the agent) is endable', async () => {
   const { source } = src([p(100, 'node'), p(300, 'node'), p(301, 'node')]);
   const g = await createTasks({ source, selfPid: 100 }).list();
   assert.equal(g[0].count, 3);
   assert.equal(g[0].canEnd, true);
 });
 
-test('end kills every non-Dashy pid of the group, never the agent, and returns { ended, refused }', async () => {
+test('end kills every non-Rabtix pid of the group, never the agent, and returns { ended, refused }', async () => {
   const { s, source } = src([p(100, 'node'), p(101, 'node', { ppid: 100 }), p(300, 'Node.exe'), p(301, 'node'), p(5, 'other')]);
   const r = await createTasks({ source, selfPid: 100 }).end('node');
   assert.deepEqual(r, { ended: 2, refused: 0 });
   assert.deepEqual(s.killed.sort(), [300, 301]);
 });
 
-test('end on a group of only Dashy processes rejects with "Dashy can\'t close itself from here."', async () => {
+test('end on a group of only Rabtix processes rejects with "Rabtix can\'t close itself from here."', async () => {
   const { s, source } = src([p(100, 'node'), p(101, 'powershell', { ppid: 100 })]);
   const hub = createTasks({ source, selfPid: 100 });
-  await assert.rejects(hub.end('node'), /^Error: Dashy can't close itself from here\.$/);
-  await assert.rejects(hub.end('powershell'), /Dashy can't close itself/);
+  await assert.rejects(hub.end('node'), /^Error: Rabtix can't close itself from here\.$/);
+  await assert.rejects(hub.end('powershell'), /Rabtix can't close itself/);
   assert.deepEqual(s.killed, []);
 });
 
@@ -130,13 +130,13 @@ test('dispatcher: tasks.* validate name, route to the hub, cooldown applies to a
   await assert.rejects(createDispatcher(fakeControls())('tasks.list'), /Tasks are not available on this laptop\./);
 });
 
-test('the command shell that started Dashy (cmd.exe parent) is protected, with its console host; an unrelated cmd stays endable', async () => {
+test('the command shell that started Rabtix (cmd.exe parent) is protected, with its console host; an unrelated cmd stays endable', async () => {
   const { source } = src([p(50, 'cmd.exe', { ppid: 1 }), p(51, 'conhost.exe', { ppid: 50 }), p(100, 'node.exe', { ppid: 50 }), p(60, 'cmd.exe', { ppid: 1 }), p(200, 'explorer.exe', { ppid: 1 })]);
   const g = await createTasks({ source, selfPid: 100 }).list();
   const by = (n: string) => g.find((x) => x.name === n)!;
   assert.equal(by('conhost').canEnd, false);
   assert.equal(by('node').canEnd, false);
-  assert.equal(by('cmd').canEnd, true); // pid 60 is not Dashy's, so the group is mixed: ending it skips pid 50
+  assert.equal(by('cmd').canEnd, true); // pid 60 is not Rabtix's, so the group is mixed: ending it skips pid 50
   const { source: s2, s } = (() => { const r = src([p(50, 'cmd.exe'), p(51, 'conhost.exe', { ppid: 50 }), p(100, 'node.exe', { ppid: 50 })]); return { source: r.source, s: r.s }; })();
   const hub = createTasks({ source: s2, selfPid: 100 });
   await assert.rejects(hub.end('conhost'), /can't close itself/);

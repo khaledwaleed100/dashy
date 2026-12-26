@@ -140,10 +140,10 @@ describe('CPU temperature guide', () => {
     expect(text()).toContain('CPU temperature is working');
   });
 
-  it('says to update an old Dashy program that never answers', async () => {
+  it('says to update an old Rabtix program that never answers', async () => {
     fail = TIMEOUT;
     await guide();
-    expect(text()).toContain('Update Dashy on your laptop.');
+    expect(text()).toContain('Update Rabtix on your laptop.');
     expect(text()).not.toContain('open this guide again');
     expect(text()).not.toContain('Download');
   });

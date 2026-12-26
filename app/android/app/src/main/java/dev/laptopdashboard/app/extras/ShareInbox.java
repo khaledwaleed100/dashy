@@ -7,7 +7,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** What another app shared to Dashy, checked, until the page takes it. Anything may arrive here. */
+/** What another app shared to Rabtix, checked, until the page takes it. Anything may arrive here. */
 public final class ShareInbox {
 
     private static final int FROM_RECENTS = 0x00100000; // Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY
@@ -63,7 +63,7 @@ public final class ShareInbox {
         return new JSONObject().put("kind", "files").put("files", a);
     }
 
-    /** Only content another app serves: never a path, and never Dashy's own private files. */
+    /** Only content another app serves: never a path, and never Rabtix's own private files. */
     private boolean otherApps(String uri) {
         if (!uri.startsWith("content://")) return false;
         int end = 10;

@@ -1,7 +1,7 @@
 import type { Session } from './session';
 import { lacks } from './features';
 
-/** A link Dashy will open, or null: http or https with a host, no user name or password (the same rules as the laptop). */
+/** A link Rabtix will open, or null: http or https with a host, no user name or password (the same rules as the laptop). */
 export function webLink(s: unknown): string | null {
   if (typeof s !== 'string' || s.length > 2000 || !/^\s*https?:\/\/\S+\s*$/i.test(s)) return null;
   try {
@@ -14,7 +14,7 @@ export function webLink(s: unknown): string | null {
 export async function openOnLaptop(session: Session, url: string): Promise<boolean> {
   const link = webLink(url);
   if (!link) { session.say("That isn't a web link.", true); return false; }
-  if (lacks(session.conn, 'link')) { session.say('Update Dashy on your laptop to open links there.', true); return false; }
+  if (lacks(session.conn, 'link')) { session.say('Update Rabtix on your laptop to open links there.', true); return false; }
   if (!(await session.run('link.open', { url: link }, 15_000)).ok) return false; // Windows may take 10 s to open it
   session.say(`Opened on ${session.laptopName()}.`);
   return true;

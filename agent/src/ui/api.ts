@@ -24,10 +24,10 @@ import { fileSource, MAX_FILES, type FileStore, type UiRoom, type UiTransfer, ty
 import { stamp } from '../log.ts';
 
 export type UiState = {
-  closeWindow?: true; // another window has taken over, or Dashy is quitting
+  closeWindow?: true; // another window has taken over, or Rabtix is quitting
   version: string; name: string;
-  phones: number; // with Dashy open
-  background: number; // connected while Dashy is not open: what counts when phones is 0
+  phones: number; // with Rabtix open
+  background: number; // connected while Rabtix is not open: what counts when phones is 0
   phoneName?: string; // the one phone's own name; left out when unknown or not just one
   reading: Omit<Reading, 't'> | null;
   temps: { t: number; cpu: number | null }[]; // 24 h of processor temperature
@@ -65,7 +65,7 @@ export type UiApiDeps = {
   outbox: Outbox;
   picker: { files(): Promise<string[]>; folder(start: string): Promise<string | null> };
   store: Pick<FileStore, 'room' | 'setDir'>;
-  usualDir: string; // Downloads\Dashy, used until another folder is picked
+  usualDir: string; // Downloads\Rabtix, used until another folder is picked
   copies: ReturnType<typeof createRecentCopies>;
   photo: Photo;
   widget(): void; // the widget was turned on or off
@@ -75,8 +75,8 @@ export type UiApiDeps = {
 const STALE = 2 * 60_000; // an older reading says nothing about now
 const PLAYING_FRESH = 5000, PLAYING_EVERY = 900, STARTUP_EVERY = 30_000;
 const WATCHED = 3000, SHOWN_TEXT = 300;
-const NOBODY = 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.';
-const OLD = 'Update Dashy on your phone first.';
+const NOBODY = 'Open Rabtix on your phone, or turn on Stay connected in the background in its Settings.';
+const OLD = 'Update Rabtix on your phone first.';
 const BUSY = 'Wait until the files have arrived, then change the folder.';
 
 export type UiApi = ReturnType<typeof createUiApi>;
@@ -153,7 +153,7 @@ export function createUiApi(d: UiApiDeps) {
       must('files');
       const paths = await d.picker.files();
       if (!paths.length) return { cancelled: true };
-      if (paths.length > MAX_FILES) throw new Error('Dashy can send up to 100 files at once.');
+      if (paths.length > MAX_FILES) throw new Error('Rabtix can send up to 100 files at once.');
       return d.xfer.offerOut(await Promise.all(paths.map(fileSource)));
     },
     '/api/send/drop': async (b) => { must('files'); return { drop: await d.outbox.start(b.files) }; },
@@ -180,7 +180,7 @@ export function createUiApi(d: UiApiDeps) {
       const dir = await d.picker.folder(d.config.receivedDir ?? d.usualDir);
       if (dir === null) return { cancelled: true };
       const test = join(dir, `dashy-test-${randomBytes(6).toString('hex')}`);
-      try { await writeFile(test, '', { flag: 'wx' }); await rm(test); } catch { throw new Error("Dashy can't save into that folder. Pick another."); }
+      try { await writeFile(test, '', { flag: 'wx' }); await rm(test); } catch { throw new Error("Rabtix can't save into that folder. Pick another."); }
       notBusy(); // the folder window can be open for minutes
       return useFolder(dir);
     },

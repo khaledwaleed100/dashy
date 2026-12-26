@@ -136,7 +136,7 @@ test('config: earlier damaged copies are never written over, and at most 3 are k
   assert.equal(readFileSync(join(dir, 'config.bad.json'), 'utf8'), 'bad 1');
 });
 
-test('config: a file that cannot be read is tried again, then stops Dashy without making a new token', async () => {
+test('config: a file that cannot be read is tried again, then stops Rabtix without making a new token', async () => {
   const { existsSync, readdirSync, readFileSync, writeFileSync } = await import('node:fs');
   const good = JSON.stringify({ pairSecret, token: 'a1'.repeat(16), port: 9000 });
   for (const code of ['EBUSY', 'EPERM', 'EACCES', 'UNKNOWN', 'EIO', 'EMFILE', 'ENOENT']) {

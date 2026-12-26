@@ -1,5 +1,5 @@
 // What is running on the laptop, grouped by program, and the rules for bringing one to the front or ending it.
-// Any program can be ended; the only exception is Dashy itself (the agent and its descendants), found by pid, never by name.
+// Any program can be ended; the only exception is Rabtix itself (the agent and its descendants), found by pid, never by name.
 export type ProcInfo = { pid: number; ppid: number; name: string; cpu: number; memBytes: number };
 export type TaskGroup = { name: string; count: number; cpu: number; mem: number; canEnd: boolean };
 export type KillResult = 'ended' | 'refused' | 'gone';
@@ -11,7 +11,7 @@ const stripExe = (n: string) => n.replace(/\.exe$/i, '');
 const keyOf = (n: string) => stripExe(n).toLowerCase();
 
 // The agent's pid, its parent when that is the command shell the .bat started, and every process whose parent chain reaches them
-// (that covers the shell's console host, so ending "Console Window Host" can't take Dashy down). Any other parent stays endable.
+// (that covers the shell's console host, so ending "Console Window Host" can't take Rabtix down). Any other parent stays endable.
 const SHELLS = new Set(['cmd', 'powershell', 'pwsh']);
 export function dashyPids(procs: { pid: number; ppid: number; name: string }[], selfPid: number): Set<number> {
   const self = new Set([selfPid]);
@@ -76,7 +76,7 @@ export function createTasks(o: { source: TaskSource; selfPid?: number; now?: () 
       if (!all.length) throw closed();
       const self = dashyPids(procs, selfPid);
       const pids = all.filter((x) => !self.has(x.pid)).map((x) => x.pid);
-      if (!pids.length) throw new Error("Dashy can't close itself from here.");
+      if (!pids.length) throw new Error("Rabtix can't close itself from here.");
       gen++; cache = null;
       let ended = 0, refused = 0;
       for (const pid of pids) {

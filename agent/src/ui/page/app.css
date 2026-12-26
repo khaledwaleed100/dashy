@@ -66,7 +66,7 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -2; background:
 header { display: flex; align-items: center; gap: 26px; width: 100%; max-width: 1240px; margin: 0 auto; padding: 16px 28px 6px; }
 header > b { display: flex; align-items: center; gap: 10px; font-size: 19px; }
 #logo { width: 33px; height: 33px; }
-/* icons like Dashy's own: an outline behind, clear glass in front, the colour on the glass (the phone app's icon.ts) */
+/* icons like Rabtix's own: an outline behind, clear glass in front, the colour on the glass (the phone app's icon.ts) */
 .ic { width: 25px; height: 25px; margin: -6px 7px -7px -3px; overflow: visible; stroke-linecap: round; stroke-linejoin: round; --pane: #3b404fd9; }
 :root[data-mode='light']:not([data-photo]) .ic { --pane: #ffffffd9; }
 .ic .back { fill: color-mix(in srgb, var(--text) 9%, transparent); stroke: color-mix(in srgb, var(--text) 62%, transparent); stroke-width: 1.4; }

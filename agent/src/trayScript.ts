@@ -43,7 +43,7 @@ public class Pill : Form {
     StartPosition = FormStartPosition.Manual;
     AutoScaleMode = AutoScaleMode.None;
     DoubleBuffered = true;
-    Text = "Dashy";
+    Text = "Rabtix";
     Size = new Size(Px(170), Px(36));
     Location = placed ? new Point(x, y) : Corner();
     KeepOnScreen();
@@ -53,7 +53,7 @@ public class Pill : Form {
       path.CloseFigure();
       Region = new Region(path);
     }
-    menu.Items.Add("Open Dashy").Click += delegate { Tray.Say("widget-open"); };
+    menu.Items.Add("Open Rabtix").Click += delegate { Tray.Say("widget-open"); };
     menu.Items.Add("Hide this").Click += delegate { Tray.HideWidget(); };
     // the menu has no focus to lose, so it closes itself once the mouse has been elsewhere for a moment
     menuWatch.Interval = 500;
@@ -256,7 +256,7 @@ public static class Tray {
       int space = rest.IndexOf(' ');
       if (space < 0 || space == rest.Length - 1) return;
       tag = rest.Substring(0, space);
-      icon.ShowBalloonTip(5000, "Dashy", rest.Substring(space + 1), ToolTipIcon.None);
+      icon.ShowBalloonTip(5000, "Rabtix", rest.Substring(space + 1), ToolTipIcon.None);
     }
     else if (line.StartsWith("widget ")) Widget(line.Substring(7));
     else if (line.StartsWith("panel ") && panel != null) {
@@ -287,7 +287,7 @@ public static class Tray {
 
   static void MakePanel() {
     try {
-      Type made = typeof(Tray).Assembly.GetType("Dashy.Panel");
+      Type made = typeof(Tray).Assembly.GetType("Rabtix.Panel");
       if (made != null) panel = (Flyout)Activator.CreateInstance(made);
     } catch (Exception) { panel = null; }
   }
@@ -306,7 +306,7 @@ public static class Tray {
     menu.Items.Add("Quit").Click += delegate { Say("quit"); };
     icon = new NotifyIcon();
     icon.Icon = SystemIcons.Application;
-    icon.Text = "Dashy";
+    icon.Text = "Rabtix";
     icon.ContextMenuStrip = menu;
     // pressing the icon takes the focus off an open panel, which shuts it: so look at it on the way down
     icon.MouseDown += delegate { wasOpen = panel != null && panel.OpenOrJustShut; };

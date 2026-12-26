@@ -7,7 +7,7 @@ export type PhoneTransfer = {
   id: string; dir: 'up' | 'down';
   state: 'connecting' | 'asking' | 'running' | 'waiting' | 'done' | 'declined' | 'cancelled' | 'expired' | 'failed';
   files: { name: string; size: number }[]; count: number; total: number; done: number;
-  rate: number | null; left: number | null; error?: string; where?: string; // where: 'Download/Dashy'
+  rate: number | null; left: number | null; error?: string; where?: string; // where: 'Download/Rabtix'
 };
 export type PhoneOffer = { offerId: string; count: number; total: number; files: { name: string; size: number }[]; secondsLeft: number; enough: boolean };
 export type FilesState = { transfers: PhoneTransfer[]; offers: PhoneOffer[]; free: number };

@@ -16,7 +16,7 @@ function setup(o: { free?: number; storeTimeoutMs?: number } = {}) {
   let t = 1_000_000, free = o.free ?? 1e15;
   const store = memoryFileStore();
   const pushed: { device: string; m: any }[] = [], announced: any[] = [], saved: unknown[] = [];
-  const x = createXfer({ store, room: async () => ({ drive: 'C:', folder: 'Downloads\\Dashy', free }), push: (device, m) => pushed.push({ device, m }), announce: (m) => announced.push(m), now: () => t, storeTimeoutMs: o.storeTimeoutMs });
+  const x = createXfer({ store, room: async () => ({ drive: 'C:', folder: 'Downloads\\Rabtix', free }), push: (device, m) => pushed.push({ device, m }), announce: (m) => announced.push(m), now: () => t, storeTimeoutMs: o.storeTimeoutMs });
   x.onSaved((e) => saved.push(e));
   const call = (cmd: string, args: any, device = 'd1') => x.handle(device, 'Phone', cmd, args) as Promise<any>;
   const offer = (id: string, sizes: number[], device = 'd1') => call('xfer.offer', { offerId: id, files: sizes.map((size, i) => ({ name: `f${i}.bin`, size })) }, device);

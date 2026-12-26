@@ -383,7 +383,7 @@ describe('HomePage', () => {
       const { f, el } = render();
       expect(send.mock.calls.filter((c) => c[0] === 'apps.icons')).toEqual([]);
       go(el).click(); await settle(f);
-      expect(el.querySelector('.sheet')!.textContent).toContain("doesn't tell Dashy");
+      expect(el.querySelector('.sheet')!.textContent).toContain("doesn't tell Rabtix");
       expect(send.mock.calls.filter((c) => c[0] === 'discord.press')).toEqual([]);
       button(el, 'Press it for me: Toggle Deafen').click(); await settle(f);
       expect(send).toHaveBeenLastCalledWith('discord.press', { kind: 'deafen' });
@@ -410,7 +410,7 @@ describe('HomePage', () => {
       features.set([]);
       const { f, el } = render();
       go(el).click(); await settle(f);
-      expect(session.say).toHaveBeenCalledWith('Update Dashy on your laptop to use this.', true);
+      expect(session.say).toHaveBeenCalledWith('Update Rabtix on your laptop to use this.', true);
       expect(send).not.toHaveBeenCalled();
       expect(el.querySelector('.sheet')).toBeNull();
     });

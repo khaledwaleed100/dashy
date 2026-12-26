@@ -65,10 +65,10 @@ os.networkInterfaces = () => { const l = real();
 syncBuiltinESMExports();`;
 // Round D: the agent's FAKE mode appends every remote-input call to this file (one JSON array per line).
 const INPUT_LOG = join(tmpdir(), `dashy-layout-check-input-${process.pid}.log`);
-// Round E: the fake agent saves received files here (its Downloads\\Dashy). Nested two levels inside a fresh temp folder, so that a
+// Round E: the fake agent saves received files here (its Downloads\\Rabtix). Nested two levels inside a fresh temp folder, so that a
 // name that climbs out with "..\\.." still lands where the whole-tree snapshot sees it.
 const FILES_ROOT = mkdtempSync(join(tmpdir(), 'dashy-layout-files-'));
-const FILES_DIR = join(FILES_ROOT, 'a', 'b', 'Dashy');
+const FILES_DIR = join(FILES_ROOT, 'a', 'b', 'Rabtix');
 const OUT_DIR = join(FILES_DIR, 'To phone');
 const cleanFiles = () => { try { rmSync(FILES_ROOT, { recursive: true, force: true }); } catch {} };
 let agent;
@@ -664,7 +664,7 @@ async function phoneWithPlugins(browser, base, pairing, route, { plugins = true,
     toPage = (m) => ws.send(JSON.stringify(m));
     ws.onMessage((m) => {
       const j = JSON.parse(String(m));
-      const answer = { 'xfer.room': { drive: 'C:', folder: 'Downloads\\Dashy', free: 90_194_313_216 }, 'link.open': { host: 'example.com' }, 'sent.get': { text: 'The wifi password is on the fridge.' } }[j.cmd];
+      const answer = { 'xfer.room': { drive: 'C:', folder: 'Downloads\\Rabtix', free: 90_194_313_216 }, 'link.open': { host: 'example.com' }, 'sent.get': { text: 'The wifi password is on the fridge.' } }[j.cmd];
       if (answer) ws.send(JSON.stringify({ type: 'result', id: j.id, ok: true, data: answer }));
       else server.send(m);
     });

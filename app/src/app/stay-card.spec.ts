@@ -25,7 +25,7 @@ describe('StayCard', () => {
 
   it('offers to stay connected, turns it on, then asks for the battery setting', async () => {
     await make();
-    expect(el.textContent).toContain('Stay connected when you leave Dashy');
+    expect(el.textContent).toContain('Stay connected when you leave Rabtix');
     await tap('Turn on');
     expect(plugin.start).toHaveBeenCalledOnce();
     expect(el.textContent).toContain('One more step');

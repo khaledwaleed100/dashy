@@ -11,7 +11,7 @@ import { DISCORD, QUICK_MAX, QuickActions, discordButton } from '../quick-action
 import { dropIndex } from '../quick-reorder';
 import { lacks } from '../features';
 
-const UPDATE = 'Update Dashy on your laptop to use this.';
+const UPDATE = 'Update Rabtix on your laptop to use this.';
 const SETUP_KEY = 'discord-setup-v1';
 const NOT_LISTED = "That program isn't in the list. Refresh and try again.";
 
@@ -83,7 +83,7 @@ function setupDone(): boolean {
       @for (d of buttons; track d.id) {
         <button class="btn ghost press" type="button" [attr.aria-label]="'Press it for me: Toggle ' + title(d.kind)" (click)="press(d.kind)">Toggle {{ title(d.kind) }}: Press it for me</button>
       }
-      <p class="hint">Discord doesn't tell Dashy whether you are muted, so these buttons never show on or off.</p>
+      <p class="hint">Discord doesn't tell Rabtix whether you are muted, so these buttons never show on or off.</p>
       <button class="btn done" type="button" (click)="finish()">Done</button>
     </app-sheet>`,
   styles: `
@@ -209,7 +209,7 @@ export class HomePage {
 
   protected title(kind: string): string { return kind === 'mute' ? 'Mute' : 'Deafen'; }
 
-  /** A laptop whose Dashy can't press these keys yet. Unknown (not connected) isn't "old". */
+  /** A laptop whose Rabtix can't press these keys yet. Unknown (not connected) isn't "old". */
   private tooOld(): boolean {
     if (!lacks(this.conn, 'discord')) return false;
     this.session.say(UPDATE, true);

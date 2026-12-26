@@ -14,13 +14,13 @@ import { Session } from '../session';
     @if (repair) { <a class="back" routerLink="/settings" aria-label="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z" /></svg></a> }
     <section class="pair">
       <div class="tile" aria-hidden="true"><app-logo /></div>
-      <h1>Dashy</h1>
+      <h1>Rabtix</h1>
       <p class="lead">See and control your Windows laptop from your phone.</p>
       <div class="bar" aria-hidden="true"><i [class.on]="step() >= 1"></i><i [class.on]="step() >= 2"></i><i [class.on]="step() >= 3"></i></div>
       <div class="card glass">
         @if (step() === 2) {
           <h2>{{ titles[0] }}</h2>
-          <p>Double-click <em>Start Dashy.bat</em>. A QR code opens in your browser.</p>
+          <p>Double-click <em>Start Rabtix.bat</em>. A QR code opens in your browser.</p>
           <h2 class="next">{{ titles[1] }}</h2>
         } @else {
           <h2>{{ titles[2] }}</h2>
@@ -87,9 +87,9 @@ export class PairPage {
   private readonly scanner = inject(PAIR_SCANNER);
   protected readonly canScan = this.scanner.canScan();
   protected readonly manual = signal(false);
-  protected readonly titles = ['Start Dashy on your laptop', 'Scan the QR code', 'Connecting'];
+  protected readonly titles = ['Start Rabtix on your laptop', 'Scan the QR code', 'Connecting'];
   protected readonly messages = PAIR_MESSAGES;
-  protected readonly step = signal(2); // 1 (start Dashy) is shown as done above the scan control
+  protected readonly step = signal(2); // 1 (start Rabtix) is shown as done above the scan control
   protected readonly probeStep = signal<ProbeStep>('opening');
   protected readonly failure = signal<'unreachable' | 'badCode' | 'other' | null>(null);
   private last: Pairing | null = null;

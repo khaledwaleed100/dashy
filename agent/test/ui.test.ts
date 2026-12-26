@@ -55,7 +55,7 @@ function setup(over: Partial<UiApiDeps> = {}) {
     media: { read: async () => ({ key: 'k', title: 'Song', artist: 'Band', album: '', playing: true, position: 0, duration: 1 }) },
     files: createReceived({ dir: () => config.receivedDir ?? filesDir, run: async (script, _ms, input) => { ran.push({ script, input: input! }); return '{"ok":true}'; } }),
     startup: fakeStartup(), alerts, youtube: fakeYouTube({ onAccount: () => {} }),
-    logFile: join(agentDir, 'dashy.log'), show: () => done.push('show'), quit: () => done.push('quit'),
+    logFile: join(agentDir, 'rabtix.log'), show: () => done.push('show'), quit: () => done.push('quit'),
     ...over,
   };
   // a phone that can do these things
@@ -77,17 +77,17 @@ async function started(over: Partial<UiApiDeps> = {}) {
       r.on('error', reject);
       r.end(o.body);
     });
-  const post = async (path: string, body: unknown = {}) => JSON.parse((await raw(path, { method: 'POST', headers: { 'X-Dashy-Key': ui.key }, body: JSON.stringify(body) })).body);
-  const put = async (path: string, body: string | Buffer, headers: Record<string, string> = {}) => JSON.parse((await raw(path, { method: 'PUT', headers: { 'X-Dashy-Key': ui.key, 'Content-Length': String(Buffer.byteLength(body)), ...headers }, body })).body);
-  const state = async () => JSON.parse((await raw('/api/state', { headers: { 'X-Dashy-Key': ui.key } })).body);
+  const post = async (path: string, body: unknown = {}) => JSON.parse((await raw(path, { method: 'POST', headers: { 'X-Rabtix-Key': ui.key }, body: JSON.stringify(body) })).body);
+  const put = async (path: string, body: string | Buffer, headers: Record<string, string> = {}) => JSON.parse((await raw(path, { method: 'PUT', headers: { 'X-Rabtix-Key': ui.key, 'Content-Length': String(Buffer.byteLength(body)), ...headers }, body })).body);
+  const state = async () => JSON.parse((await raw('/api/state', { headers: { 'X-Rabtix-Key': ui.key } })).body);
   return { ...s, ui, origin, raw, post, put, state };
 }
 
 test('no key, wrong key, wrong Host or foreign Origin: 403 and nothing happens', async () => {
   const s = await started();
-  const token = s.config.token, K = { 'X-Dashy-Key': s.ui.key };
+  const token = s.config.token, K = { 'X-Rabtix-Key': s.ui.key };
   const bad: Record<string, string>[] = [
-    {}, { 'X-Dashy-Key': 'x'.repeat(s.ui.key.length) }, { 'X-Dashy-Key': 'short' },
+    {}, { 'X-Rabtix-Key': 'x'.repeat(s.ui.key.length) }, { 'X-Rabtix-Key': 'short' },
     { ...K, Host: `localhost:${s.ui.port}` }, { ...K, Host: `evil.example:${s.ui.port}` }, { ...K, Host: '127.0.0.1' },
     { ...K, Origin: 'http://evil.example' }, { ...K, Origin: 'null' },
   ];
@@ -290,7 +290,7 @@ test('files: programs are never opened; open and show pass the path on stdin onl
 test('state tells a window to close, and a window can say goodbye', async () => {
   const said: string[] = [];
   const s = await started({ window: { seen: (id) => id === 'old', bye: (id) => said.push(id) } });
-  const get = async (id: string) => JSON.parse((await s.raw('/api/state', { headers: { 'X-Dashy-Key': s.ui.key, 'X-Dashy-Window': id } })).body);
+  const get = async (id: string) => JSON.parse((await s.raw('/api/state', { headers: { 'X-Rabtix-Key': s.ui.key, 'X-Rabtix-Window': id } })).body);
   assert.equal((await get('old')).closeWindow, true);
   assert.equal((await get('new')).closeWindow, undefined);
   await s.post('/api/bye', { id: 'old' });
@@ -305,7 +305,7 @@ const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 test('every new route refuses no key, a wrong Host and a foreign Origin, PUT included', async () => {
   const s = await started();
   s.phone('app', ['xfer', 'sent']);
-  const K = { 'X-Dashy-Key': s.ui.key };
+  const K = { 'X-Rabtix-Key': s.ui.key };
   const drop = (await s.post('/api/send/drop', { files: [{ name: 'a', size: 3 }] })).data.drop;
   const body = JSON.stringify({ on: true, url: 'https://example.com/', drop, theme: 'ice', files: [{ name: 'a', size: 1 }] });
   for (const headers of [{}, { ...K, Host: 'evil.example' }, { ...K, Origin: 'http://evil.example' }] as Record<string, string>[]) {
@@ -324,13 +324,13 @@ test('every new route refuses no key, a wrong Host and a foreign Origin, PUT inc
 
 test('drop: upload, check the length, offer; a phone reads it; bad paths are 404', async () => {
   const s = await started();
-  assert.equal((await s.post('/api/send/drop', { files: [{ name: 'a', size: 3 }] })).error, 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.');
+  assert.equal((await s.post('/api/send/drop', { files: [{ name: 'a', size: 3 }] })).error, 'Open Rabtix on your phone, or turn on Stay connected in the background in its Settings.');
   s.phone('app', []);
-  assert.equal((await s.post('/api/send/drop', { files: [{ name: 'a', size: 3 }] })).error, 'Update Dashy on your phone first.');
+  assert.equal((await s.post('/api/send/drop', { files: [{ name: 'a', size: 3 }] })).error, 'Update Rabtix on your phone first.');
   s.phone('app', ['xfer']);
   const drop = (await s.post('/api/send/drop', { files: [{ name: 'note.txt', size: 3 }] })).data.drop;
   for (const bad of [`${drop}/../0`, `../../config.json`, `${drop}/0/x`, `${drop}/..`]) {
-    assert.equal((await s.raw(`/api/send/drop/${bad}`, { method: 'PUT', headers: { 'X-Dashy-Key': s.ui.key, 'Content-Length': '3' }, body: 'abc' })).status, 404, bad);
+    assert.equal((await s.raw(`/api/send/drop/${bad}`, { method: 'PUT', headers: { 'X-Rabtix-Key': s.ui.key, 'Content-Length': '3' }, body: 'abc' })).status, 404, bad);
   }
   assert.equal((await s.put(`/api/send/drop/${drop}/0`, 'ab')).ok, false);
   assert.equal((await s.put(`/api/send/drop/${drop}/0`, 'abcd')).ok, false);
@@ -379,8 +379,8 @@ test('can, ring and links', async () => {
   const s = await started();
   let st = await s.state();
   assert.deepEqual(st.can, { files: false, link: false, ring: false, why: {
-    files: 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.',
-    link: 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.', ring: "Your phone isn't on this Wi-Fi right now." } });
+    files: 'Open Rabtix on your phone, or turn on Stay connected in the background in its Settings.',
+    link: 'Open Rabtix on your phone, or turn on Stay connected in the background in its Settings.', ring: "Your phone isn't on this Wi-Fi right now." } });
   assert.equal((await s.post('/api/ring', { on: true })).ok, false);
   assert.equal((await s.post('/api/link', { url: 'https://example.com' })).ok, false);
   s.phone('app', ['sent', 'xfer']);
@@ -436,7 +436,7 @@ test('folder: pick, refused while files arrive, reset; a missing folder gives no
   assert.equal((await s.post('/api/folder/reset')).error, 'Wait until the files have arrived, then change the folder.');
   await s.xfer.cancel('c'.repeat(24));
   s.picked.folder = join(other, 'nope');
-  assert.equal((await s.post('/api/folder/pick')).error, "Dashy can't save into that folder. Pick another.");
+  assert.equal((await s.post('/api/folder/pick')).error, "Rabtix can't save into that folder. Pick another.");
   s.picked.folder = other;
   assert.equal((await s.post('/api/folder/pick')).ok, true);
   assert.equal(loadOrCreateConfig(s.agentDir).receivedDir, other);
@@ -457,12 +457,12 @@ test('look, photo and widget', async () => {
   const s = await started();
   assert.deepEqual((await s.post('/api/look', { theme: 'violet', mode: 'dark' })).data, { theme: 'violet', mode: 'dark', photo: null });
   assert.deepEqual((await s.post('/api/look', { theme: 'neon', mode: 7, photo: 9 })).data, { theme: 'violet', mode: 'dark', photo: null });
-  assert.equal((await s.raw('/api/photo', { headers: { 'X-Dashy-Key': s.ui.key } })).status, 404);
+  assert.equal((await s.raw('/api/photo', { headers: { 'X-Rabtix-Key': s.ui.key } })).status, 404);
   assert.equal((await s.put('/api/photo', Buffer.from('not a jpeg'))).ok, false);
   assert.equal((await s.put('/api/photo', Buffer.concat([JPEG, Buffer.alloc(PHOTO_MAX)]))).ok, false);
   const r = await s.put('/api/photo', JPEG);
   assert.equal(typeof r.data.photo, 'number');
-  const got = await s.raw('/api/photo', { headers: { 'X-Dashy-Key': s.ui.key } });
+  const got = await s.raw('/api/photo', { headers: { 'X-Rabtix-Key': s.ui.key } });
   assert.deepEqual([got.status, got.headers['content-type']], [200, 'image/jpeg']);
   rmSync(join(s.agentDir, 'window-photo.jpg'));
   assert.equal((await s.state()).look.photo, null);

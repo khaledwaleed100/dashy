@@ -33,7 +33,7 @@ export class CpuGuidePrefs {
           }
           @case ('checking') { <p role="status">Checking your laptop…</p> }
           @case ('offline') { <p role="status">Can't reach your laptop. This carries on once it's back.</p> }
-          @case ('old') { <p role="status">Update Dashy on your laptop.</p> }
+          @case ('old') { <p role="status">Update Rabtix on your laptop.</p> }
           @case ('error') { <p role="status">Couldn't check your laptop. Trying again…</p> }
           @case ('off') {
             <p>Your laptop needs a free program called LibreHardwareMonitor.</p>

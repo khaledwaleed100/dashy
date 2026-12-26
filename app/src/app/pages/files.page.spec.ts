@@ -35,7 +35,7 @@ describe('FilesPage', () => {
     files = fakeFiles(); extras = fakeExtras(); watch = fakePlugin(); say = vi.fn();
     send = vi.fn(async (cmd: string) => {
       if (cmd === 'file.list') { if (list instanceof Error) throw list; return list; }
-      if (cmd === 'xfer.room') return { drive: 'C:', folder: 'Downloads\\Dashy', free };
+      if (cmd === 'xfer.room') return { drive: 'C:', folder: 'Downloads\\Rabtix', free };
       return null;
     });
     tr = { downloads, clearFinished: vi.fn(), download: vi.fn(), cancelDownload: vi.fn(), saveDownload: vi.fn(async () => undefined) };
@@ -66,7 +66,7 @@ describe('FilesPage', () => {
 
   it('says where the files go, asks for notifications once and sends what was picked', async () => {
     const { el } = await render();
-    expect(el.textContent).toContain('They go to C: drive, Downloads\\Dashy, 84.0 GB free on LAPTOP.');
+    expect(el.textContent).toContain('They go to C: drive, Downloads\\Rabtix, 84.0 GB free on LAPTOP.');
     files!.picked = [{ ref: 'r1', name: 'a', size: 1 }, { ref: 'r2', name: 'b', size: 2 }];
     await click(el, 'Choose files');
     await click(el, 'Choose files');
@@ -97,7 +97,7 @@ describe('FilesPage', () => {
     const words: [Partial<PhoneTransfer>, string][] = [
       [{ state: 'connecting' }, 'Connecting to LAPTOP…'], [{ state: 'asking' }, 'Waiting for a yes on LAPTOP…'], [{ state: 'asking', dir: 'down' }, 'Waiting for your answer…'],
       [{ state: 'running' }, 'Sending…'], [{ state: 'running', dir: 'down' }, 'Receiving…'], [{ state: 'waiting' }, 'Waiting for Wi-Fi…'],
-      [{ state: 'done' }, 'Sent to LAPTOP'], [{ state: 'done', dir: 'down', where: 'Download/Dashy' }, 'Saved in Download/Dashy'], [{ state: 'declined' }, 'LAPTOP said no.'],
+      [{ state: 'done' }, 'Sent to LAPTOP'], [{ state: 'done', dir: 'down', where: 'Download/Rabtix' }, 'Saved in Download/Rabtix'], [{ state: 'declined' }, 'LAPTOP said no.'],
       [{ state: 'cancelled' }, 'Cancelled'], [{ state: 'expired' }, 'No answer in time.'], [{ state: 'failed', error: 'Nope.' }, 'Nope.'], [{ state: 'failed' }, 'That did not work.'],
     ];
     for (const [o, text] of words) {
@@ -129,7 +129,7 @@ describe('FilesPage', () => {
     features.set([]);
     const a = await render();
     const card = a.el.querySelector('section')!;
-    expect(card.textContent).toContain('Update Dashy on your laptop to send files.');
+    expect(card.textContent).toContain('Update Rabtix on your laptop to send files.');
     expect(card.querySelector('button')).toBeNull();
     expect(a.el.querySelectorAll('section').length).toBe(2); // To phone keeps working
     a.f.destroy();
@@ -143,7 +143,7 @@ describe('FilesPage', () => {
   it('with no plugins (a browser) nothing breaks', async () => {
     files = null; extras = null;
     const { el } = await render();
-    expect(el.querySelector('section')!.textContent).toContain('Files work in the Dashy app on your phone.');
+    expect(el.querySelector('section')!.textContent).toContain('Files work in the Rabtix app on your phone.');
     expect(el.querySelector('section')!.querySelector('button')).toBeNull();
   });
 
@@ -225,7 +225,7 @@ describe('FilesPage', () => {
   it('an empty list shows the hint', async () => {
     list = [];
     const { el } = await render();
-    expect(el.textContent).toContain('Put files in Downloads\\Dashy\\To phone on your laptop');
+    expect(el.textContent).toContain('Put files in Downloads\\Rabtix\\To phone on your laptop');
   });
 
   it('Save starts a download; while it runs there is no second Save, only Cancel', async () => {
@@ -266,9 +266,9 @@ describe('FilesPage', () => {
     expect([...r().querySelectorAll('button')].map((b) => b.textContent!.trim())).toEqual(['Cancel']);
     btn(r(), 'Cancel').click();
     expect(tr.cancelDownload).toHaveBeenCalledWith('b.pdf');
-    downloads.set([dl({ name: 'b.pdf', size: 2048, state: 'done', savedIn: 'Documents/Dashy' })]);
+    downloads.set([dl({ name: 'b.pdf', size: 2048, state: 'done', savedIn: 'Documents/Rabtix' })]);
     f.detectChanges();
-    expect(r().querySelector('.st')!.textContent).toBe('Saved in Documents/Dashy');
+    expect(r().querySelector('.st')!.textContent).toBe('Saved in Documents/Rabtix');
   });
 
   it('a failed download shows the message and Retry', async () => {

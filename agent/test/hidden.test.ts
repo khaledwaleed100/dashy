@@ -74,7 +74,7 @@ test('at most one a program a day and three a day in all', async () => {
   assert.equal(r.said.length, 3);
 });
 
-test('never for Dashy or its helpers, parts of Windows, or when the alert is switched off', async () => {
+test('never for Rabtix or its helpers, parts of Windows, or when the alert is switched off', async () => {
   const sys = 'C:\\Windows\\System32\\svchost.exe';
   const r = rig({ signs: { [sys]: { microsoft: true } } });
   r.set([{ name: 'node', pid: 100, cpu: 30 }, { name: 'powershell', pid: 101, ppid: 100, cpu: 30 }, { name: 'svchost', pid: 5, cpu: 30, path: sys }, { name: 'System', pid: 4, cpu: 30, path: null }]);
@@ -155,7 +155,7 @@ test('the pretend laptop has a hidden program that gets said', async () => {
   assert.deepEqual(said, ['updater']);
 });
 
-test('a program Windows does not let Dashy measure shows no numbers and teaches nothing', async () => {
+test('a program Windows does not let Rabtix measure shows no numbers and teaches nothing', async () => {
   const kept: any[] = [];
   let at = 1_000 * DAY;
   const hub = createHidden({

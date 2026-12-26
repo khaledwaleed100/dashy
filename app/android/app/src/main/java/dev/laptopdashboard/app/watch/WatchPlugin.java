@@ -60,7 +60,7 @@ public class WatchPlugin extends Plugin {
         } catch (IOException e) {
             // they stay on: status() says "stopped", and opening the app tries again
         }
-        call.reject("Android didn't let alerts start. Open Dashy and try again.");
+        call.reject("Android didn't let alerts start. Open Rabtix and try again.");
     }
 
     @PluginMethod

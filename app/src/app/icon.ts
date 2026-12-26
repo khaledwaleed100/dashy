@@ -1,7 +1,7 @@
 import { Component, computed, input } from '@angular/core';
 import type { SectionId } from './sections';
 
-/** Drawn like Dashy's own icon, on 24 x 24: something in outline behind, a pane of clear glass in front, and the theme's colour on the glass. */
+/** Drawn like Rabtix's own icon, on 24 x 24: something in outline behind, a pane of clear glass in front, and the theme's colour on the glass. */
 export const ICONS: Record<Exclude<SectionId, 'history'>, { back: string; pane: string; fill?: string; line?: string }> = {
   stats: { back: 'M4.1 3h11.8a2.6 2.6 0 0 1 2.6 2.6v6.3a2.6 2.6 0 0 1-2.6 2.6h-11.8a2.6 2.6 0 0 1-2.6-2.6v-6.3a2.6 2.6 0 0 1 2.6-2.6zM1.5 18h7.5', pane: 'M12.8 6.5h6.9a2.8 2.8 0 0 1 2.8 2.8v10.4a2.8 2.8 0 0 1-2.8 2.8h-6.9a2.8 2.8 0 0 1-2.8-2.8v-10.4a2.8 2.8 0 0 1 2.8-2.8z', fill: 'M13.4 14.5h0.4a0.8 0.8 0 0 1 0.8 0.8v3.4a0.8 0.8 0 0 1-0.8 0.8h-0.4a0.8 0.8 0 0 1-0.8-0.8v-3.4a0.8 0.8 0 0 1 0.8-0.8zM16.1 9.5h0.4a0.8 0.8 0 0 1 0.8 0.8v8.4a0.8 0.8 0 0 1-0.8 0.8h-0.4a0.8 0.8 0 0 1-0.8-0.8v-8.4a0.8 0.8 0 0 1 0.8-0.8zM18.8 12h0.4a0.8 0.8 0 0 1 0.8 0.8v5.9a0.8 0.8 0 0 1-0.8 0.8h-0.4a0.8 0.8 0 0 1-0.8-0.8v-5.9a0.8 0.8 0 0 1 0.8-0.8z' },
   media: { back: 'M1.5 8.8a7.3 7.3 0 1 0 14.6 0a7.3 7.3 0 1 0-14.6 0zM7.2 8.8a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0z', pane: 'M12.8 8h6.9a2.8 2.8 0 0 1 2.8 2.8v8.9a2.8 2.8 0 0 1-2.8 2.8h-6.9a2.8 2.8 0 0 1-2.8-2.8v-8.9a2.8 2.8 0 0 1 2.8-2.8z', fill: 'M15.2 11.2l4.6-1v2.2l-2.9.65v4.7h-1.7zM12.9 17.9a2 2 0 1 0 4 0a2 2 0 1 0-4 0z' },
@@ -41,7 +41,7 @@ export class Icon {
   protected readonly icon = computed(() => ICONS[this.name()]);
 }
 
-/** Dashy's icon without its tile ("Two clear screens"): the laptop, seen through the phone, with an orange D. The same drawing as scripts/make-icons.mjs. */
+/** Rabtix's icon without its tile ("Two clear screens"): the laptop, seen through the phone, with an orange R. The same drawing as scripts/make-icons.mjs. */
 @Component({
   selector: 'app-logo',
   template: `
@@ -50,7 +50,7 @@ export class Icon {
       <rect y="39.3" width="24" height="3" rx="1.5" fill="#b1b8ca" />
       <rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="#3b404f" />
       <path d="M21 9.7h16.2a4 4 0 0 1 4 4v18.9a4 4 0 0 1-4 4H21" fill="none" stroke="#7f8390" stroke-width="2.1" />
-      <path d="M24.8 12.6h3a10.55 10.55 0 0 1 0 21.1h-3a1.5 1.5 0 0 1-1.5-1.5v-18.1a1.5 1.5 0 0 1 1.5-1.5z" fill="#f0712f" />
+      <path d="M23.2 13.6q0-1 1-1h7.3c4.4 0 6.7 2.4 6.7 6.2q0 4.2-3.6 5.9l3.9 9h-5.6l-3.2-8.1h-1.4v8.1h-5.1zM28.3 16.7v4.6h2.2q2.4 0 2.4-2.3t-2.4-2.3z" fill-rule="evenodd" fill="#f0712f" />
       <rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="none" stroke="#eef5ff" stroke-width="2" />
       <rect x="30.3" y="4.5" width="7.3" height="1.8" rx=".9" fill="#eef5ff" /><rect x="29.4" y="43.4" width="9.2" height="1.8" rx=".9" fill="#eef5ff" />
     </svg>`,

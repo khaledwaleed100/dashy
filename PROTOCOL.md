@@ -11,7 +11,7 @@ One WebSocket on the LAN (`ws://`). Everything after the first two frames is enc
 **Keys** (32 bytes each, never logged):
 - `pair`: the secret in the QR code, `{"v":2,"url":"ws://<ip>:8787","secret":"<64 hex>"}`.
 - A phone's own id: its own key. A connection made with `pair` can do one thing: if its `hello` lists `key` in `can`, it is sent `{"type":"key","id","key"}` and nothing else (without `key`, only `ready`: a test of the code). Any `role` is refused, and it is closed after 10 s. The phone saves the key and connects again with it. The first sign-in with a new key replaces the QR secret, removes every other key not yet used, cuts `pair` connections and shows a notice on the laptop. At most 8 phones; the one unused longest makes room.
-- `local`: SHA-256 of `dashy local` followed by the token in `config.json`. Only for asking whether Dashy is already running (`role: "watch"`), from loopback and without an `Origin` header. The token is replaced on updating from a version without encryption.
+- `local`: SHA-256 of `dashy local` followed by the token in `config.json`. Only for asking whether Rabtix is already running (`role: "watch"`), from loopback and without an `Origin` header. The token is replaced on updating from a version without encryption.
 
 Before sign-in the laptop allows 8 connections from one address and 32 in all.
 
@@ -44,28 +44,28 @@ Each command times out after 5 s with an error reply, except `pc.boost` (35 s), 
 | `pc.sleep`, `pc.shutdown` | | 5 s cooldown. Shutdown waits 10 s so it can be cancelled |
 | `pc.cancelShutdown` | | |
 | `pc.boost` | | `{freed: bytes}` (asks Windows to trim background apps' memory) |
-| `nowPlaying` | | never the video Dashy's own YouTube is playing (that lives in the `yt.*` commands), and media keys don't reach it |
+| `nowPlaying` | | never the video Rabtix's own YouTube is playing (that lives in the `yt.*` commands), and media keys don't reach it |
 | `media.shuffle`, `media.repeat` | | toggles shuffle; cycles repeat off → all → one. Only for players that support it (`nowPlaying.shuffle` / `.repeat` are `null` when they don't) |
 | `yt.state`, `yt.open`, `yt.search`, `yt.playPause`, `yt.seek`, `yt.volume`, `yt.fullscreen`, `yt.next`, `yt.prev` | see agent/src/controls.ts | YouTube remote |
 | `yt.jump` | `videoId` | plays that video from the current playlist (`yt.state.playlist` lists the queue) |
 | `clip.send`, `clip.use`, `clip.delete` | `kind`+`text`/`image`, `id` | shared clipboard; server pushes `clipList` / `clipAdd` / `clipDel`. `clip.use` writes the full picture (never the preview) back to the laptop's clipboard |
 | `clip.get` | `id` | `{image}`: the full picture of a clipboard item as a data URL (see "Clipboard pictures"). Errors: "That item isn't a picture.", "That clipboard item is gone.", "That picture is too big to send." |
 | `yt.browsers` | | `{id, name, current}[]`: the installed browsers among Chrome, Edge, Brave, Opera, Vivaldi (ids `chrome`, `edge`, `brave`, `opera`, `vivaldi`), in that order |
-| `yt.setBrowser` | `browser` (an id from `yt.browsers`) | Switches the browser YouTube plays in. Errors: "That browser isn't installed on this laptop.", "Switching browser… try again in a few seconds.", "Close the Dashy window of {name} and try again.", "Couldn't save the browser choice." The laptop allows 12 s, the phone 15 s |
+| `yt.setBrowser` | `browser` (an id from `yt.browsers`) | Switches the browser YouTube plays in. Errors: "That browser isn't installed on this laptop.", "Switching browser… try again in a few seconds.", "Close the Rabtix window of {name} and try again.", "Couldn't save the browser choice." The laptop allows 12 s, the phone 15 s |
 | `yt.account` | | `{signedIn, avatar, name}` (`avatar` and `name` may be `null`) |
 | `yt.signin` | | Opens Google's sign-in page in the chosen browser and starts the sign-in watcher (see `ytAccount`). The laptop allows 15 s (a cold browser can be slow to launch), the phone 20 s |
 
 ## Round A: Tasks, Apps and Quick actions
 | cmd | args | data |
 |---|---|---|
-| `tasks.list` | | `{name, count, cpu, mem, canEnd}[]`: running programs grouped by name (`cpu` in %, `mem` in bytes), at most 200 groups, sorted by CPU then memory. Cached 1.5 s. `canEnd` is `false` for a group made only of Dashy's own processes |
+| `tasks.list` | | `{name, count, cpu, mem, canEnd}[]`: running programs grouped by name (`cpu` in %, `mem` in bytes), at most 200 groups, sorted by CPU then memory. Cached 1.5 s. `canEnd` is `false` for a group made only of Rabtix's own processes |
 | `tasks.focus` | `name` (string, a program name) | Brings that program's window to the front (restores it if minimised). Errors: "That program has already closed.", "That program has no window to show." |
-| `tasks.end` | `name` (string, a program name) | Force-ends every process of the group except Dashy's own. Replies `{ended, refused}`: the phone says "(some parts Windows kept open)" when `refused` > 0. Errors: "Windows didn't allow closing that program." (every process refused), "That program has already closed.", "Dashy can't close itself from here." Dashy's own pids are the agent, the cmd/PowerShell that started it (only a shell, never e.g. explorer.exe) and everything below them (so its console host) |
+| `tasks.end` | `name` (string, a program name) | Force-ends every process of the group except Rabtix's own. Replies `{ended, refused}`: the phone says "(some parts Windows kept open)" when `refused` > 0. Errors: "Windows didn't allow closing that program." (every process refused), "That program has already closed.", "Rabtix can't close itself from here." Rabtix's own pids are the agent, the cmd/PowerShell that started it (only a shell, never e.g. explorer.exe) and everything below them (so its console host) |
 | `apps.list` | `refresh` (boolean, optional) | `{id, name}[]` of installed programs, sorted by name. Cached 5 minutes; `refresh: true` rescans. The first scan can take several seconds |
 | `apps.icons` | `appIds` (string[], at most 24) | `{[appId]: dataUrl\|null}`: 64 × 64 PNG data URLs, cached for the session; `null` means "use a letter tile" (also for ids not in the last scan). More than 24 ids: "Which programs?" |
 | `apps.open` | `appId` (string) | Opens that program on the laptop. Only an id from the laptop's own last scan is launched; anything else (a path, a command, an id a refresh dropped) is rejected with "That program isn't in the list. Refresh and try again." Not `{id}`: `id` is a number elsewhere |
 
-- **Dashy can't be ended.** The agent's own process and every process whose parent chain reaches it (the PowerShell helper and any children) are found by process id and parent id, never by name. Ending `node` closes the user's other Node programs and never the agent; a group made only of Dashy's own processes has `canEnd: false`. There is no protected-name list: anything else the user can end, can be ended.
+- **Rabtix can't be ended.** The agent's own process and every process whose parent chain reaches it (the PowerShell helper and any children) are found by process id and parent id, never by name. Ending `node` closes the user's other Node programs and never the agent; a group made only of Rabtix's own processes has `canEnd: false`. There is no protected-name list: anything else the user can end, can be ended.
 - **Limits.** `apps.list` and `apps.icons` run in their own short-lived PowerShell (never the shared helper, so volume, music and the clipboard are not held up). The laptop allows 15 s for each (`apps.open` too, since a cold first scan may run inside it; the agent also scans once at start) and the phone 20 s; `apps.icons` waits for a scan when none is cached, and the agent extracts icons one request at a time, as does the phone; every other Round A command uses the default (laptop 5 s, phone 6 s).
 - **Phone messages.** After `apps.open` fails with "isn't in the list", the phone says "That program isn't on this laptop any more." Quick actions are saved on the phone only (`quick-actions-v1`: `[{id, name}]`, at most 8; icons in `quick-icons-v1`).
 
@@ -130,22 +130,22 @@ All are ordinary commands (`{type:'cmd', id, cmd, args}` -> `result`). `id` is t
 - **Following the pointer** (feature `follow`; the touchpad's picture). `follow: true` shows the screen the pointer is on (`screenId` is then ignored) and adds `pointer: {x, y}` to the reply, in pixels of the picture. The phone zooms on its own side and asks for a larger `maxSide` when zoomed in. The phone asks for the next picture once the last one has arrived, about once a second when the pad has been left alone for 4 s, and gives up on one after 7 s so a dead link is still noticed.
 - **Errors:** "Which screen?" (`screenId` is not a whole number of 0 or more, or there is no such screen), "Couldn't capture the screen. The laptop may be locked." (any failed capture), "Screen peek is not available on this laptop." (no capture source). A locked laptop can also give a black picture instead of the message.
 - **Limits.** Agent 10 s, phone 14 s for both. Captures have a PowerShell of their own (9 s limit each), started by the first request and closed after 20 s without one, never the shared helper, so it cannot hold up volume, music or the clipboard. Captures run one at a time; identical requests that overlap share one picture. The script lowers the JPEG quality until the picture is at most 6,000,000 bytes, and the agent refuses one over 8,388,608 characters.
-- **Log.** A failure prints `screen.peek failed (<stage>/<type>)` (or `screen.list`) in the Dashy window, at most once a minute per kind, for example `screen.peek failed (capture/Win32Exception)`. No paths or message text are included.
+- **Log.** A failure prints `screen.peek failed (<stage>/<type>)` (or `screen.list`) in the Rabtix window, at most once a minute per kind, for example `screen.peek failed (capture/Win32Exception)`. No paths or message text are included.
 - **Phone.** It asks for `maxSide` = its own screen width in physical pixels, between 800 and 2000. **Live** asks for the next picture 0.5 s after the previous one arrived (2 s with a laptop that lacks `follow`), never two at once, and stops when the page is left, the app is hidden or the link drops. The zoom is kept while the picture size stays the same, and goes back to fit for another size or screen.
 
 ### Send files: the old commands
-Phone-to-laptop sending with `file.*` is gone (see **Transfers** below). `file.begin`, `file.chunk`, `file.status` and `file.end` answer "Update Dashy on your phone to send files."; `file.cancel` answers `{saved: false}`. The **To phone** folder below works as before: putting a file there counts as picking it.
+Phone-to-laptop sending with `file.*` is gone (see **Transfers** below). `file.begin`, `file.chunk`, `file.status` and `file.end` answer "Update Rabtix on your phone to send files."; `file.cancel` answers `{saved: false}`. The **To phone** folder below works as before: putting a file there counts as picking it.
 
 ### Send files: laptop to phone
 
 | cmd | args | data |
 |---|---|---|
-| `file.list` | none | `{name, size, at}[]`: the files in `Downloads\Dashy\To phone`, newest first (`at` = last change, epoch ms), at most 200. Cached 1 s |
+| `file.list` | none | `{name, size, at}[]`: the files in `Downloads\Rabtix\To phone`, newest first (`at` = last change, epoch ms), at most 200. Cached 1 s |
 | `file.read` | `name` (exactly as listed), `offset`, `length` (1 or more; at most 262,144 is returned) | `{data, size, eof}`: base64 bytes, the file's size now, and whether this reaches the end |
 
 - Only ordinary files directly in the folder are listed: no subfolders or links, no names starting with a dot, no `desktop.ini` or `Thumbs.db`. `file.read` serves only a listed name.
 - **Errors:** "Which file?" (no `name`), "That file isn't in the To phone folder any more.", "That part of the file isn't valid." (bad `offset` or `length`), "Couldn't read the To phone folder." (`file.list` and `file.read`).
-- **Phone.** It polls `file.list` every 5 s while the Files page is open. It saves files up to 209,715,200 bytes (200 MB), 2 at a time, fails if the size changes on the way, and when all bytes are in waits for a tap on **Save**. The Android app then writes the file to `Documents/Dashy` in 786,432-byte pieces under the temporary name `dashy-<16 hex>.part`, checks its size and renames it (`name (2).ext` when the name is taken; names are cut to 255 bytes). If Android refuses that folder, the file goes to the app's cache and the share sheet opens. A browser uses its own share sheet or download.
+- **Phone.** It polls `file.list` every 5 s while the Files page is open. It saves files up to 209,715,200 bytes (200 MB), 2 at a time, fails if the size changes on the way, and when all bytes are in waits for a tap on **Save**. The Android app then writes the file to `Documents/Rabtix` in 786,432-byte pieces under the temporary name `dashy-<16 hex>.part`, checks its size and renames it (`name (2).ext` when the name is taken; names are cut to 255 bytes). If Android refuses that folder, the file goes to the app's cache and the share sheet opens. A browser uses its own share sheet or download.
 
 ### Big replies and live links
 
@@ -165,12 +165,12 @@ Phone-to-laptop sending with `file.*` is gone (see **Transfers** below). `file.b
 The pairing page server (loopback only, port 8788) also answers `GET /status` with `{"phones":<number of phones logged in>}`. The QR page polls it and shows "Phone connected ✓ — you can close this tab" once a phone is connected.
 
 ### Browser profiles
-Each browser has its own Dashy profile folder, `agent/<id>-profile` (Chrome keeps `agent/chrome-profile`). The chosen browser is saved in `agent/config.json` as `browser`.
+Each browser has its own Rabtix profile folder, `agent/<id>-profile` (Chrome keeps `agent/chrome-profile`). The chosen browser is saved in `agent/config.json` as `browser`.
 
 Before login only 4 KB messages are accepted; after login up to 16 MB (clipboard pictures).
 
 ## Transfers, links and Ring my phone
-`ready.features` includes `xfer`, `link`, `sent`, `ring` and `discord`. A phone that finds `xfer` missing on its `files` connection closes it and says "Update Dashy on your laptop to send files."
+`ready.features` includes `xfer`, `link`, `sent`, `ring` and `discord`. A phone that finds `xfer` missing on its `files` connection closes it and says "Update Rabtix on your laptop to send files."
 
 `hello` may carry `name` (the phone's model, cut to 40 characters) and `can` (at most 10 short strings; the laptop only pushes what a connection lists). The app sends `["xfer","link","sent"]`, the watch connection `["xfer","link","sent","ring","discord"]`.
 
@@ -199,7 +199,7 @@ The laptop's limit is 30 s (the phone waits 35 s); `xfer.end` 60 s and 70 s.
 | `xfer.cancel` | `offerId`, `reason?: "no-room" \| "failed"` | `{}`, also for an unknown one |
 | `ring.found` | `id` | `{}` |
 
-`room` is `{drive, folder, free}`, e.g. `{"drive":"C:","folder":"Downloads\\Dashy","free":90194313216}`; `folder` is relative to the user's home folder when inside it, otherwise the path without the drive. Up to 4 chunks or reads may be on their way at once; the laptop handles them in order. After an error or a new connection the phone waits for what is on its way, asks `xfer.state` (uploads) or looks at its own file (downloads), and goes on from there; three tries in a row with no progress fail. An id that belongs to another device behaves as unknown. Received files are saved in the laptop's folder through a `dashy-<24 hex>.part` file; the final name appears only at `xfer.end` and never overwrites (`name (2).ext`).
+`room` is `{drive, folder, free}`, e.g. `{"drive":"C:","folder":"Downloads\\Rabtix","free":90194313216}`; `folder` is relative to the user's home folder when inside it, otherwise the path without the drive. Up to 4 chunks or reads may be on their way at once; the laptop handles them in order. After an error or a new connection the phone waits for what is on its way, asks `xfer.state` (uploads) or looks at its own file (downloads), and goes on from there; three tries in a row with no progress fail. An id that belongs to another device behaves as unknown. Received files are saved in the laptop's folder through a `dashy-<24 hex>.part` file; the final name appears only at `xfer.end` and never overwrites (`name (2).ext`).
 
 Errors (exact): "That transfer isn't running any more." "That file got out of order. Try again." "That part of the file isn't valid." "That list of files isn't valid." "That name isn't allowed." "Your laptop doesn't have enough free space for that." "Your phone doesn't have enough free space for that." "Too many transfers are waiting. Finish or cancel one first." "That file changed while it was being sent." "The laptop couldn't save that file." "The folder for received files isn't there. Pick another in Settings on the laptop." "The connection was gone for too long." "Nobody has said yes to that yet."
 
@@ -252,8 +252,8 @@ A watcher gets nothing else besides the pushes listed under **Transfers** (no st
 ## Start with Windows
 | cmd | args | data |
 |---|---|---|
-| `startup.get` | | `{supported, on, other?}`. `supported` is `false` on a laptop that isn't Windows (`on` is then `false`). `on` is `true` only when the shortcut in the Startup folder starts Dashy from the folder it is running in now. `other: true` (otherwise left out): there is a `Dashy.lnk`, but it starts another folder |
-| `startup.set` | `on` (boolean) | `{supported, on}` as read back afterwards. `true` takes over a shortcut that starts another folder; `false` removes `Dashy.lnk` whichever folder it starts. A result that differs from the request is the "Couldn't change" error. Errors: "Turn Start with Windows on or off.", "Move the Dashy folder out of the temporary folder first." (turning it on from inside the temporary folder), "Couldn't change the Windows start-up setting.", "Start with Windows isn't available on this laptop." |
+| `startup.get` | | `{supported, on, other?}`. `supported` is `false` on a laptop that isn't Windows (`on` is then `false`). `on` is `true` only when the shortcut in the Startup folder starts Rabtix from the folder it is running in now. `other: true` (otherwise left out): there is a `Rabtix.lnk`, but it starts another folder |
+| `startup.set` | `on` (boolean) | `{supported, on}` as read back afterwards. `true` takes over a shortcut that starts another folder; `false` removes `Rabtix.lnk` whichever folder it starts. A result that differs from the request is the "Couldn't change" error. Errors: "Turn Start with Windows on or off.", "Move the Rabtix folder out of the temporary folder first." (turning it on from inside the temporary folder), "Couldn't change the Windows start-up setting.", "Start with Windows isn't available on this laptop." |
 
 The laptop allows 12 s for each, so the phone should wait at least 15 s. An older laptop ignores both commands (no reply), so the phone times out.
 

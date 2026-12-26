@@ -86,13 +86,13 @@ describe('ClipboardTab full pictures', () => {
     t.fixture.detectChanges();
     expect(t.btn(0, 'Saving…').disabled).toBe(true);
     t.btn(0, 'Saving…').click();
-    done({ where: 'Documents/Dashy' });
+    done({ where: 'Documents/Rabtix' });
     await flush();
     t.fixture.detectChanges();
     expect(save).toHaveBeenCalledTimes(1);
     expect(save.mock.calls[0][1]).toBe('dashy-1.png');
     expect(t.btn(0, 'Save').disabled).toBe(false);
-    expect(t.say).toHaveBeenCalledWith('Saved in Documents/Dashy', false);
+    expect(t.say).toHaveBeenCalledWith('Saved in Documents/Rabtix', false);
   });
 
   it('a failed fetch shows the agent message as a red toast and clears the busy state', async () => {

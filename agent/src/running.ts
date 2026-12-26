@@ -3,8 +3,8 @@ import { initiate, type Session } from './noise.ts';
 import { localKey } from './phones.ts';
 import { createJoiner, helloFrame, prologue, records } from './secure.ts';
 
-// Is it Dashy that holds our port? Asked as a watcher, so it does not count as a phone there.
-export function isDashyRunning(port: number, token: string, timeoutMs = 3000): Promise<boolean> {
+// Is it Rabtix that holds our port? Asked as a watcher, so it does not count as a phone there.
+export function isRabtixRunning(port: number, token: string, timeoutMs = 3000): Promise<boolean> {
   return new Promise((resolve) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
     let limit: NodeJS.Timeout | undefined;
@@ -25,7 +25,7 @@ export function isDashyRunning(port: number, token: string, timeoutMs = 3000): P
         if (whole) done(whole.toString().includes('"type":"ready"'));
       } catch { done(false); } // something else answers on our port
     });
-    ws.on('close', (code) => done(code === 1013)); // every watch place taken: still Dashy
+    ws.on('close', (code) => done(code === 1013)); // every watch place taken: still Rabtix
     ws.on('error', () => done(false));
   });
 }

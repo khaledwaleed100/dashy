@@ -31,7 +31,7 @@ export function timeLeft(s: number): string {
       <section class="glass card" aria-labelledby="send-h">
         <h2 id="send-h">Send to laptop</h2>
         @if (!transfers.supported) {
-          <p class="hint">Files work in the Dashy app on your phone.</p>
+          <p class="hint">Files work in the Rabtix app on your phone.</p>
         } @else if (old()) {
           <p class="hint" role="status">{{ oldText }}</p>
         } @else {
@@ -56,7 +56,7 @@ export function timeLeft(s: number): string {
             </div>
           }
           @if (cleared()) { <button class="btn ghost clear" type="button" (click)="transfers.clear()">Clear finished</button> }
-          <p class="hint">Files from your laptop are saved in Download/Dashy.</p>
+          <p class="hint">Files from your laptop are saved in Download/Rabtix.</p>
         }
       </section>
 
@@ -116,7 +116,7 @@ export class FilesPage {
   protected readonly session = inject(Session);
   private readonly conn = this.session.conn;
   protected readonly max = MAX_SAVE;
-  protected readonly emptyText = 'Put files in Downloads\\Dashy\\To phone on your laptop';
+  protected readonly emptyText = 'Put files in Downloads\\Rabtix\\To phone on your laptop';
   protected readonly oldText = OLD_LAPTOP;
   protected readonly fmt = formatBytes;
   protected readonly online = computed(() => this.conn.state() === 'online');
@@ -213,7 +213,7 @@ export class FilesPage {
       case 'asking': return up ? `Waiting for a yes on ${laptop}…` : 'Waiting for your answer…';
       case 'running': return up ? 'Sending…' : 'Receiving…';
       case 'waiting': return 'Waiting for Wi-Fi…';
-      case 'done': return up ? `Sent to ${laptop}` : `Saved in ${t.where ?? 'Download/Dashy'}`;
+      case 'done': return up ? `Sent to ${laptop}` : `Saved in ${t.where ?? 'Download/Rabtix'}`;
       case 'declined': return up ? `${laptop} said no.` : 'Declined';
       case 'cancelled': return 'Cancelled';
       case 'expired': return 'No answer in time.';

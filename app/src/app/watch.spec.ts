@@ -42,9 +42,9 @@ describe('Watch', () => {
 
   it("shows the phone's own reason when it can't start", async () => {
     pair();
-    plugin.start.mockRejectedValueOnce(new Error("Android didn't let alerts start. Open Dashy and try again."));
+    plugin.start.mockRejectedValueOnce(new Error("Android didn't let alerts start. Open Rabtix and try again."));
     await watch().enable();
-    expect(watch().problem()).toBe("Android didn't let alerts start. Open Dashy and try again.");
+    expect(watch().problem()).toBe("Android didn't let alerts start. Open Rabtix and try again.");
     expect(watch().busy()).toBe(false);
   });
 

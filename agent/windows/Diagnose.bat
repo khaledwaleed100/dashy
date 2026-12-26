@@ -1,5 +1,5 @@
 @echo off
-title Dashy diagnostics
+title Rabtix diagnostics
 cd /d "%~dp0agent"
 echo Play a song (in Anghami or any player) first, then press a key.
 pause >nul

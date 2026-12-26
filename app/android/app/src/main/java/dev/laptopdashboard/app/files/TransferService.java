@@ -46,7 +46,7 @@ public class TransferService extends Service {
     static final String SEND = "send", RECEIVE = "receive", CANCEL = "cancel";
     static final String ID = "id", REFS = "refs", OFFER = "offer";
     static final String CHANNEL_TRANSFERS = "transfers", CHANNEL_OFFERS = "offers";
-    private static final String TAG = "DashyFiles";
+    private static final String TAG = "RabtixFiles";
     private static final int NOTE_RUNNING = 10, NOTE_END = 11;
 
     private static Handler hub;
@@ -227,7 +227,7 @@ public class TransferService extends Service {
     public void onCreate() {
         super.onCreate();
         hub(this);
-        wakeLock = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Dashy:files");
+        wakeLock = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Rabtix:files");
         wakeLock.setReferenceCounted(false);
         wifiLock = wifiLock();
         wifiLock.setReferenceCounted(false);
@@ -251,7 +251,7 @@ public class TransferService extends Service {
 
     @SuppressWarnings("deprecation") // the newer low-latency mode works only with the screen on
     private WifiManager.WifiLock wifiLock() {
-        return ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE)).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Dashy:files");
+        return ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE)).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Rabtix:files");
     }
 
     @Override

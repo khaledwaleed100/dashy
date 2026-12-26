@@ -33,7 +33,7 @@ import org.json.JSONObject;
 /** "Ring my phone": alarm sound and vibration until Found it, ringStop or the time is up. */
 public final class Ringer {
 
-    private static final String TAG = "DashyRing", CHANNEL = "ring";
+    private static final String TAG = "RabtixRing", CHANNEL = "ring";
     private static final int NOTE = 21;
 
     /** The phone, as far as ringing needs it. */
@@ -164,7 +164,7 @@ public final class Ringer {
         Android(Context app) {
             this.app = app;
             audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
-            wakeLock = ((PowerManager) app.getSystemService(Context.POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Dashy:ring");
+            wakeLock = ((PowerManager) app.getSystemService(Context.POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Rabtix:ring");
             wakeLock.setReferenceCounted(false);
             tick = () -> Ringer.tick(app);
         }

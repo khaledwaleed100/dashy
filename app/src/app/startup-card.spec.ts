@@ -50,11 +50,11 @@ describe('Start with Windows card', () => {
   });
 
   it('says why and reads again when it fails', async () => {
-    set = async () => { throw new Error('Move the Dashy folder out of the temporary folder first.'); };
+    set = async () => { throw new Error('Move the Rabtix folder out of the temporary folder first.'); };
     await render();
     sw().click();
     await flush();
-    expect(TestBed.inject(Session).notice()?.text).toBe('Move the Dashy folder out of the temporary folder first.');
+    expect(TestBed.inject(Session).notice()?.text).toBe('Move the Rabtix folder out of the temporary folder first.');
     expect(calls('startup.get').length).toBe(2);
     expect(sw().getAttribute('aria-checked')).toBe('false');
   });
@@ -65,16 +65,16 @@ describe('Start with Windows card', () => {
     expect(el.querySelector('section')).toBeNull();
   });
 
-  it('explains another Dashy folder', async () => {
+  it('explains another Rabtix folder', async () => {
     get = async () => ({ supported: true, on: false, other: true });
     await render();
-    expect(el.textContent).toContain('Another Dashy folder starts with Windows. Turn this on to use this one instead.');
+    expect(el.textContent).toContain('Another Rabtix folder starts with Windows. Turn this on to use this one instead.');
   });
 
   it('asks an old laptop program for an update', async () => {
     conn.features.set([]);
     await render();
-    expect(el.textContent).toContain('Update Dashy on your laptop to use this.');
+    expect(el.textContent).toContain('Update Rabtix on your laptop to use this.');
     expect(send).not.toHaveBeenCalled();
   });
 

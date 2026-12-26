@@ -1,4 +1,4 @@
-// Dashy.exe: starts the bundled node.exe with no console window, waits, and says why if it stopped with an error.
+// Rabtix.exe: starts the bundled node.exe with no console window, waits, and says why if it stopped with an error.
 // Built by scripts/make-windows-zip.sh. C# 5, .NET Framework 4.8 (part of Windows).
 using System;
 using System.Diagnostics;
@@ -7,10 +7,10 @@ using System.Reflection;
 using System.Text;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Dashy")]
-[assembly: AssemblyProduct("Dashy")]
+[assembly: AssemblyTitle("Rabtix")]
+[assembly: AssemblyProduct("Rabtix")]
 
-static class Dashy {
+static class Rabtix {
   [STAThread]
   static int Main(string[] args) {
     string folder = AppDomain.CurrentDomain.BaseDirectory;
@@ -32,8 +32,8 @@ static class Dashy {
     string reason = "";
     try { reason = File.ReadAllText(reasonFile, Encoding.UTF8).Trim(); } catch (Exception) { }
     if (reason.Length > 600) reason = reason.Substring(0, 600);
-    if (reason.Length == 0) reason = "Dashy stopped unexpectedly. Run Diagnose.bat in the Dashy folder to see why.";
-    MessageBox.Show(reason, "Dashy", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    if (reason.Length == 0) reason = "Rabtix stopped unexpectedly. Run Diagnose.bat in the Rabtix folder to see why.";
+    MessageBox.Show(reason, "Rabtix", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     return 1;
   }
 

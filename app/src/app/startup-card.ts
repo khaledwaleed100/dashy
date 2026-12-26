@@ -14,11 +14,11 @@ const WAIT = 14_000; // the laptop gives itself 12 s: its own message should arr
         <h2>Laptop</h2>
         @if (info(); as i) {
           <button class="switch" role="switch" [attr.aria-checked]="i.on" [disabled]="pending()" (click)="toggle(i)">
-            <span>Start Dashy with Windows</span><i class="knob" aria-hidden="true"></i>
+            <span>Start Rabtix with Windows</span><i class="knob" aria-hidden="true"></i>
           </button>
-          <p class="hint" role="status">{{ i.other ? 'Another Dashy folder starts with Windows. Turn this on to use this one instead.' : 'It starts minimised and opens no browser page.' }}</p>
+          <p class="hint" role="status">{{ i.other ? 'Another Rabtix folder starts with Windows. Turn this on to use this one instead.' : 'It starts minimised and opens no browser page.' }}</p>
         } @else if (old()) {
-          <p class="hint">Update Dashy on your laptop to use this.</p>
+          <p class="hint">Update Rabtix on your laptop to use this.</p>
         } @else if (session.conn.state() !== 'online') {
           <p class="hint">Can't reach your laptop.</p>
         } @else if (failed()) {

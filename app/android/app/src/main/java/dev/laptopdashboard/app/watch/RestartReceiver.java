@@ -18,7 +18,7 @@ public class RestartReceiver extends BroadcastReceiver {
             try {
                 WatchConfig.erase(WatchService.file(context));
             } catch (IOException e) {
-                Log.w("DashyWatch", "could not turn alerts off");
+                Log.w("RabtixWatch", "could not turn alerts off");
             }
             WatchService.settingsErased(context);
             return;

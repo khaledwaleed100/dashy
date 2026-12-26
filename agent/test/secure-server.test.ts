@@ -158,7 +158,7 @@ test('once a phone has its key, everything else made with the old QR code is gon
   await r.s.close();
 });
 
-test('the key for this computer only asks whether Dashy is running, and never from a web page', async () => {
+test('the key for this computer only asks whether Rabtix is running, and never from a web page', async () => {
   const r = await rig();
   const app = await r.join('local', r.ring.psk('local')!);
   assert.equal((await app.end).code, 1008);

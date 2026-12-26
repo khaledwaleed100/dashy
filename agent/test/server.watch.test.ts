@@ -345,7 +345,7 @@ test('a silent files connection is dropped', async () => {
 test("old app's file.begin says update", async () => {
   const r = await xrig();
   const p = await r.login();
-  assert.equal((await r.call(p, 'file.begin', { name: 'a', size: 1 })).error, 'Update Dashy on your phone to send files.');
+  assert.equal((await r.call(p, 'file.begin', { name: 'a', size: 1 })).error, 'Update Rabtix on your phone to send files.');
   assert.deepEqual((await r.call(p, 'file.cancel', { fileId: 'x' })).data, { saved: false });
   await r.s.close();
 });

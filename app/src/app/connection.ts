@@ -115,7 +115,7 @@ export class Connection {
     this.open();
   }
 
-  /** Dashy is in front again. Android froze it meanwhile and the laptop let go after 5 s of silence, so don't wait for the next look. */
+  /** Rabtix is in front again. Android froze it meanwhile and the laptop let go after 5 s of silence, so don't wait for the next look. */
   wake(): void {
     if (this.state() === 'online') {
       if (Date.now() - this.lastMsg < 5000 || Date.now() < this.latestDeadline() || !this.ws) return;

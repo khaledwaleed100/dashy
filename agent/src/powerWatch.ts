@@ -56,7 +56,7 @@ export function createPowerWatch(o: {
         return;
       }
       if (now() - started >= HEALTHY) { failures = 0; complained = false; }
-      if (!complained) log('The sleep and shutdown watcher stopped; Dashy will try again. Everything else keeps working.');
+      if (!complained) log('The sleep and shutdown watcher stopped; Rabtix will try again. Everything else keeps working.');
       complained = true;
       timer = setTimer(launch, RETRY[Math.min(failures++, RETRY.length - 1)]);
     };

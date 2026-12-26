@@ -9,7 +9,7 @@ const html = read('index.html'), css = read('app.css'), js = read('app.js');
 
 test('window page: title, the pages, and only its own files', () => {
   const { document } = parseHTML(html);
-  assert.equal(document.querySelector('title')?.textContent, 'Dashy'); // the tray helper finds the window by it
+  assert.equal(document.querySelector('title')?.textContent, 'Rabtix'); // the tray helper finds the window by it
   assert.deepEqual([...document.querySelectorAll('nav [data-page]')].map((b) => b.textContent), ['Home', 'Files', 'Copies', 'Settings']);
   assert.deepEqual([...document.querySelectorAll('[data-view]')].map((v) => v.getAttribute('data-view')), ['overview', 'phones', 'files', 'copies', 'settings']);
   assert.deepEqual([...document.querySelectorAll('script')].map((s) => s.getAttribute('src')), ['app.js']); // the CSP allows no inline script
@@ -51,9 +51,9 @@ test('window page: says which window it is, closes when told, says goodbye, open
     setTimeout: () => 0, clearTimeout: () => {}, AbortSignal, crypto, navigator: {},
   });
   await new Promise((r) => setImmediate(r));
-  const id = calls[0].o.headers['X-Dashy-Window'];
+  const id = calls[0].o.headers['X-Rabtix-Window'];
   assert.match(id, /^[\w-]{8,}$/);
-  assert.equal(calls[0].o.headers['X-Dashy-Key'], 'abc123');
+  assert.equal(calls[0].o.headers['X-Rabtix-Key'], 'abc123');
   assert.ok(closed);
   assert.match(document.getElementById('message')!.textContent!, /close this window/);
   listeners.pagehide();
@@ -68,7 +68,7 @@ test('window page: says which window it is, closes when told, says goodbye, open
 const base = () => ({
   version: '0.12.0', name: 'L', phones: 1, background: 0, reading: null, temps: [], playing: null, files: [],
   settings: { startup: null, alerts: { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: true, limit: 90 }, power: { on: true }, hidden: { on: true } }, browser: '', browsers: [] },
-  transfers: [] as any[], room: { drive: 'C:', folder: 'Downloads\\Dashy', free: 90194313216 },
+  transfers: [] as any[], room: { drive: 'C:', folder: 'Downloads\\Rabtix', free: 90194313216 },
   can: { files: true, link: true, ring: true, why: {} as any }, ring: 'off',
   clips: { on: false, items: [] as any[] }, look: { theme: 'mint', mode: 'system', photo: null as number | null }, widget: false, folderChanged: false,
 });
@@ -150,7 +150,7 @@ test('window page: rate and time, a row updated in place, finished ones say how'
 });
 
 test('window page: buttons that cannot work are off and say why', async () => {
-  const why = { files: 'Update Dashy on your phone first.', link: 'Update Dashy on your phone first.', ring: "Your phone isn't on this Wi-Fi right now." };
+  const why = { files: 'Update Rabtix on your phone first.', link: 'Update Rabtix on your phone first.', ring: "Your phone isn't on this Wi-Fi right now." };
   const p = await start({ can: { files: false, link: false, ring: false, why } });
   for (const id of ['send-files', 'link-send', 'ring']) assert.equal(p.$(id).disabled, true, id);
   assert.equal(p.$('files-why').textContent, why.files);
@@ -181,7 +181,7 @@ test('window page: dropping two files uploads one after the other, then asks the
   await p.drop([{ name: 'a', size: 1 }, { name: 'b', size: 2 }]);
   assert.match(p.$('preparing').textContent, /Getting ready/);
   assert.equal(p.uploads.length, 1);
-  assert.equal(p.uploads[0].headers['X-Dashy-Key'], 'abc');
+  assert.equal(p.uploads[0].headers['X-Rabtix-Key'], 'abc');
   p.uploads[0].onload(); await tick();
   p.uploads[1].onload(); await tick();
   assert.deepEqual(p.calls, [['send/drop', { files: [{ name: 'a', size: 1 }, { name: 'b', size: 2 }] }], ['send/drop/d1/0', null], ['send/drop/d1/1', null], ['send/drop/done', { drop: 'd1' }]]);
@@ -203,7 +203,7 @@ test('window page: a dropped folder is refused', async () => {
   const p = await start();
   await p.drop([{ name: 'dir', size: 0 }], [{ webkitGetAsEntry: () => ({ isDirectory: true }) }]);
   assert.deepEqual(p.calls, []);
-  assert.equal(p.$('toast').textContent, "Dashy can't send folders. Zip it first.");
+  assert.equal(p.$('toast').textContent, "Rabtix can't send folders. Zip it first.");
 });
 
 test('window page: copies are text, links send, the look is applied and remembered', async () => {

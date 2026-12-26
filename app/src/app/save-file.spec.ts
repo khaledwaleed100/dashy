@@ -61,9 +61,9 @@ describe('saveToPhone on the phone', () => {
   for (const size of [0, 1, PIECE - 1, PIECE, PIECE + 1, 2 * PIECE, 2 * PIECE + 5]) {
     it(`writes ${size} bytes exactly, in pieces`, async () => {
       const p = phone(), body = data(size);
-      expect(await p.save(new Blob([body]), 'a.bin')).toEqual({ where: 'Documents/Dashy' });
-      expect(p.names()).toEqual(['DOCUMENTS/Dashy/a.bin']);
-      const got = p.files.get('DOCUMENTS/Dashy/a.bin')!.bytes;
+      expect(await p.save(new Blob([body]), 'a.bin')).toEqual({ where: 'Documents/Rabtix' });
+      expect(p.names()).toEqual(['DOCUMENTS/Rabtix/a.bin']);
+      const got = p.files.get('DOCUMENTS/Rabtix/a.bin')!.bytes;
       expect(got.length).toBe(size);
       expect(got.every((b, i) => b === body[i])).toBe(true);
       expect(Math.max(...p.pieces)).toBeLessThanOrEqual(PIECE);
@@ -85,28 +85,28 @@ describe('saveToPhone on the phone', () => {
     await p.save(new Blob([data(PIECE + 1)]), 'a.bin');
     const writes = p.log.filter((l) => /^(write|append|rename)/.test(l));
     expect(writes.slice(0, 2)).toEqual([
-      'write DOCUMENTS/Dashy/dashy-0000000000000001.part', 'append DOCUMENTS/Dashy/dashy-0000000000000001.part']);
-    expect(writes[2]).toBe('rename DOCUMENTS/Dashy/a.bin');
+      'write DOCUMENTS/Rabtix/dashy-0000000000000001.part', 'append DOCUMENTS/Rabtix/dashy-0000000000000001.part']);
+    expect(writes[2]).toBe('rename DOCUMENTS/Rabtix/a.bin');
   });
 
   it('never overwrites: name (2).ext, name (3).ext', async () => {
     const p = phone();
     for (const n of [1, 2, 3]) await p.save(new Blob([data(n)]), 'a.txt');
-    expect(p.names()).toEqual(['DOCUMENTS/Dashy/a (2).txt', 'DOCUMENTS/Dashy/a (3).txt', 'DOCUMENTS/Dashy/a.txt']);
-    expect(p.files.get('DOCUMENTS/Dashy/a.txt')!.bytes.length).toBe(1);
+    expect(p.names()).toEqual(['DOCUMENTS/Rabtix/a (2).txt', 'DOCUMENTS/Rabtix/a (3).txt', 'DOCUMENTS/Rabtix/a.txt']);
+    expect(p.files.get('DOCUMENTS/Rabtix/a.txt')!.bytes.length).toBe(1);
   });
 
   it('two saves of the same name at the same time keep both files', async () => {
     const p = phone();
     await Promise.all([p.save(new Blob([data(5)]), 'a.txt'), p.save(new Blob([data(6)]), 'a.txt')]);
-    expect(p.names()).toEqual(['DOCUMENTS/Dashy/a (2).txt', 'DOCUMENTS/Dashy/a.txt']);
+    expect(p.names()).toEqual(['DOCUMENTS/Rabtix/a (2).txt', 'DOCUMENTS/Rabtix/a.txt']);
   });
 
   it('a name whose check fails for another reason counts as taken', async () => {
     const p = phone();
     p.hooks.before = (op, k) => { if (op === 'stat' && k.endsWith('/a.txt')) throw err('OS-PLUG-FILE-0013'); };
     await p.save(new Blob(['x']), 'a.txt');
-    expect(p.names()).toEqual(['DOCUMENTS/Dashy/a (2).txt']);
+    expect(p.names()).toEqual(['DOCUMENTS/Rabtix/a (2).txt']);
   });
 
   it('a failure in the middle removes the temporary file, everywhere', async () => {
@@ -139,16 +139,16 @@ describe('saveToPhone on the phone', () => {
     p.permission('prompt', 'granted');
     await Promise.all([p.save(new Blob(['x']), 'b'), p.save(new Blob(['x']), 'c')]);
     expect(p.fs.requestPermissions).toHaveBeenCalledTimes(1);
-    expect(p.names()).toEqual(['DOCUMENTS/Dashy/a', 'DOCUMENTS/Dashy/b', 'DOCUMENTS/Dashy/c']);
+    expect(p.names()).toEqual(['DOCUMENTS/Rabtix/a', 'DOCUMENTS/Rabtix/b', 'DOCUMENTS/Rabtix/c']);
   });
 
   it('permission refused: same bytes through the cache and the share sheet', async () => {
     const p = phone(), body = data(PIECE + 9);
     p.permission('prompt', 'denied');
     const r = await p.save(new Blob([body]), 'a.bin');
-    expect(p.share.share).toHaveBeenCalledWith(expect.objectContaining({ files: ['file:///CACHE/Dashy/a.bin'] }));
-    expect([...p.files.get('CACHE/Dashy/a.bin')!.bytes].length).toBe(body.length);
-    expect(p.names()).toEqual(['CACHE/Dashy/a.bin']);
+    expect(p.share.share).toHaveBeenCalledWith(expect.objectContaining({ files: ['file:///CACHE/Rabtix/a.bin'] }));
+    expect([...p.files.get('CACHE/Rabtix/a.bin')!.bytes].length).toBe(body.length);
+    expect(p.names()).toEqual(['CACHE/Rabtix/a.bin']);
     expect(savedText(r.where)).toBe('Sent to the app you chose');
   });
 
@@ -179,12 +179,12 @@ describe('saveToPhone on the phone', () => {
 
   it('the next save clears old cache files and abandoned temporary files, but not a file shared a moment ago or the owner\'s files', async () => {
     const p = phone();
-    p.files.set('CACHE/Dashy/old.bin', { bytes: data(1), mtime: 0 });
-    p.files.set('CACHE/Dashy/fresh.bin', { bytes: data(1), mtime: 1_000_000_000 });
-    p.files.set('DOCUMENTS/Dashy/dashy-00000000000000ff.part', { bytes: data(1), mtime: 0 });
-    p.files.set('DOCUMENTS/Dashy/mine.part', { bytes: data(1), mtime: 0 });
+    p.files.set('CACHE/Rabtix/old.bin', { bytes: data(1), mtime: 0 });
+    p.files.set('CACHE/Rabtix/fresh.bin', { bytes: data(1), mtime: 1_000_000_000 });
+    p.files.set('DOCUMENTS/Rabtix/dashy-00000000000000ff.part', { bytes: data(1), mtime: 0 });
+    p.files.set('DOCUMENTS/Rabtix/mine.part', { bytes: data(1), mtime: 0 });
     await p.save(new Blob(['x']), 'a.txt');
-    expect(p.names()).toEqual(['CACHE/Dashy/fresh.bin', 'DOCUMENTS/Dashy/a.txt', 'DOCUMENTS/Dashy/mine.part']);
+    expect(p.names()).toEqual(['CACHE/Rabtix/fresh.bin', 'DOCUMENTS/Rabtix/a.txt', 'DOCUMENTS/Rabtix/mine.part']);
   });
 
   it('a save that starts during another leaves the other one\'s temporary file alone', async () => {
@@ -198,8 +198,8 @@ describe('saveToPhone on the phone', () => {
     await new Promise((r) => setTimeout(r));
     go();
     await Promise.all([slow, quick]);
-    expect(p.files.get('DOCUMENTS/Dashy/big.bin')!.bytes.length).toBe(PIECE + 1);
-    expect(p.names()).toEqual(['DOCUMENTS/Dashy/a.txt', 'DOCUMENTS/Dashy/big.bin']);
+    expect(p.files.get('DOCUMENTS/Rabtix/big.bin')!.bytes.length).toBe(PIECE + 1);
+    expect(p.names()).toEqual(['DOCUMENTS/Rabtix/a.txt', 'DOCUMENTS/Rabtix/big.bin']);
   });
 
   it('stopped in the middle: no more pieces, no file, no share sheet', async () => {
@@ -221,7 +221,7 @@ describe('saveToPhone on the phone', () => {
   it('a hostile name stays inside the folder', async () => {
     const p = phone();
     await p.save(new Blob(['x']), '../../evil.txt');
-    expect(p.names()).toEqual(['DOCUMENTS/Dashy/evil.txt']);
+    expect(p.names()).toEqual(['DOCUMENTS/Rabtix/evil.txt']);
   });
 });
 

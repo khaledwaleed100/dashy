@@ -5,19 +5,19 @@ import { has } from './features';
 
 const HIDDEN = 'stay-hidden-'; // + the step that was put away
 
-/** Home's offer to keep the laptop connected while Dashy is not in front: Android puts the app itself to sleep then. */
+/** Home's offer to keep the laptop connected while Rabtix is not in front: Android puts the app itself to sleep then. */
 @Component({
   selector: 'app-stay-card',
   template: `
     @if (step(); as s) {
       <section class="glass" role="status">
         @if (s === 'on') {
-          <h2>Stay connected when you leave Dashy</h2>
-          <p>Android puts Dashy to sleep when you open another app. Turn this on to keep getting files, links and alerts. A quiet notification shows while it works.</p>
+          <h2>Stay connected when you leave Rabtix</h2>
+          <p>Android puts Rabtix to sleep when you open another app. Turn this on to keep getting files, links and alerts. A quiet notification shows while it works.</p>
           @if (watch.problem()) { <p class="warn">{{ watch.problem() }}</p> }
         } @else {
           <h2>One more step</h2>
-          <p>Battery saving can still close Dashy. Let it run in the background.</p>
+          <p>Battery saving can still close Rabtix. Let it run in the background.</p>
         }
         <div class="btns">
           @if (s === 'on') { <button class="btn rip" type="button" [disabled]="watch.busy()" (click)="watch.enable()">Turn on</button> }
@@ -51,7 +51,7 @@ export class StayCard {
   }
 
   protected hide(step: string): void {
-    try { localStorage.setItem(HIDDEN + step, '1'); } catch { /* until Dashy closes */ }
+    try { localStorage.setItem(HIDDEN + step, '1'); } catch { /* until Rabtix closes */ }
     this.hidden.update((h) => [...h, step]);
   }
 }

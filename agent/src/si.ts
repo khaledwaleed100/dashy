@@ -1,5 +1,5 @@
 // systeminformation, kept small. On Windows it starts FOUR powershell.exe for its first question and keeps them until
-// Dashy stops. Dashy asks it only for the process list (and the battery, until powerWatch.ts has said), so one is
+// Rabtix stops. Rabtix asks it only for the process list (and the battery, until powerWatch.ts has said), so one is
 // enough, and that one ends after a minute without a question.
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';

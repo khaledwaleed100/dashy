@@ -2,8 +2,8 @@
 // The window. Everything from Windows or the phone goes in with textContent; the QR code is shown as an image.
 const $ = (id) => document.getElementById(id);
 const all = (q) => [...document.querySelectorAll(q)];
-const LOCKED = 'Open Dashy from the icon beside the clock.';
-const GONE = "Dashy isn't running.";
+const LOCKED = 'Open Rabtix from the icon beside the clock.';
+const GONE = "Rabtix isn't running.";
 
 // Where the window can open straight away: #k=<key>/phones (or files, link), or just #phones once it has the key.
 // "link" is Home with the Send a link box open.
@@ -48,7 +48,7 @@ function toast(text, bad) {
 
 async function post(path, body) {
   try {
-    const r = await fetch('/api/' + path, { method: 'POST', headers: { 'X-Dashy-Key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const r = await fetch('/api/' + path, { method: 'POST', headers: { 'X-Rabtix-Key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
     if (r.status === 403) { stop(LOCKED); return null; }
     const a = await r.json();
     if (!a.ok) toast(a.error || "That didn't work.", true);
@@ -64,13 +64,13 @@ async function poll() {
   if (ended || asking) return;
   asking = true;
   try {
-    const r = await fetch('/api/state', { headers: { 'X-Dashy-Key': key, 'X-Dashy-Window': me }, cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const r = await fetch('/api/state', { headers: { 'X-Rabtix-Key': key, 'X-Rabtix-Window': me }, cache: 'no-store', signal: AbortSignal.timeout(8000) });
     if (r.status === 403) stop(LOCKED);
     else if (!r.ok) offline(true);
     else {
       const next = await r.json();
       if (!ended && next.closeWindow) {
-        stop('Dashy has moved on. You can close this window.');
+        stop('Rabtix has moved on. You can close this window.');
         window.close();
       } else if (!ended) { offline(false); render(next); }
     }
@@ -309,7 +309,7 @@ function settings(s) {
   const st = s.startup;
   fill($('startup'), 'checked', !!st?.on);
   if (!busy.has($('startup'))) $('startup').disabled = !st;
-  set('startup-hint', !st ? "Dashy can't check this right now." : st.other && !st.on ? 'Another Dashy folder starts with Windows. Turn this on to use this one instead.' : 'It starts quietly, with its icon beside the clock.');
+  set('startup-hint', !st ? "Rabtix can't check this right now." : st.other && !st.on ? 'Another Rabtix folder starts with Windows. Turn this on to use this one instead.' : 'It starts quietly, with its icon beside the clock.');
   for (const c of all('[data-alert]')) fill(c, 'checked', s.alerts[c.dataset.alert].on);
   for (const c of all('[data-limit]')) if (c !== document.activeElement) fill(c, 'value', String(s.alerts[c.dataset.limit].limit));
   const select = $('browser');
@@ -324,7 +324,7 @@ function settings(s) {
   select.disabled = !s.browsers.length;
 }
 
-// phones with Dashy open, or else those connected in the background
+// phones with Rabtix open, or else those connected in the background
 const present = (s) => s.phones || s.background || 0;
 
 function render(next) {
@@ -432,9 +432,9 @@ for (const c of all('[data-limit]')) {
 $('browser').addEventListener('change', (e) => { if (e.target.value) change(e.target, 'browser', { id: e.target.value }); });
 $('log').addEventListener('click', () => post('log'));
 $('quit').addEventListener('click', async () => {
-  if (!(await ask('Quit Dashy?', 'Your phone disconnects until you start Dashy again.', 'Quit Dashy'))) return;
+  if (!(await ask('Quit Rabtix?', 'Your phone disconnects until you start Rabtix again.', 'Quit Rabtix'))) return;
   if (await post('quit')) {
-    stop('Dashy has quit. You can close this window.');
+    stop('Rabtix has quit. You can close this window.');
     window.close();
   }
 });
@@ -612,7 +612,7 @@ function upload(url, file, progress, hold) {
   return new Promise((done) => {
     const x = new XMLHttpRequest();
     x.open('PUT', url);
-    x.setRequestHeader('X-Dashy-Key', key);
+    x.setRequestHeader('X-Rabtix-Key', key);
     x.setRequestHeader('Content-Type', 'application/octet-stream');
     x.upload.onprogress = (e) => progress(e.loaded);
     x.onload = () => {
@@ -676,11 +676,11 @@ addEventListener('drop', (e) => {
   e.preventDefault(); // or the browser would open the file in place of this page
   $('dropzone').hidden = true;
   if (ended || !state) return;
-  if ([...(e.dataTransfer.items || [])].some((i) => i.webkitGetAsEntry?.()?.isDirectory)) return toast("Dashy can't send folders. Zip it first.", true);
-  if (state.can && !state.can.files) return toast(state.can.why?.files || "Dashy can't send files right now.", true);
+  if ([...(e.dataTransfer.items || [])].some((i) => i.webkitGetAsEntry?.()?.isDirectory)) return toast("Rabtix can't send folders. Zip it first.", true);
+  if (state.can && !state.can.files) return toast(state.can.why?.files || "Rabtix can't send files right now.", true);
   if (dropping) return toast('Wait until the first files are ready.', true);
   const files = [...e.dataTransfer.files];
-  if (files.length > 100) return toast('Dashy can send up to 100 files at once.', true);
+  if (files.length > 100) return toast('Rabtix can send up to 100 files at once.', true);
   if (files.length) { if (page !== 'overview') go('files'); send(files); }
 });
 $('drop-cancel').addEventListener('click', () => dropping?.cancel());
@@ -819,7 +819,7 @@ async function wall(version) {
   }
   if (!key) return;
   try {
-    const r = await fetch('/api/photo', { headers: { 'X-Dashy-Key': key }, cache: 'no-store' });
+    const r = await fetch('/api/photo', { headers: { 'X-Rabtix-Key': key }, cache: 'no-store' });
     if (!r.ok) throw new Error();
     const blob = await r.blob();
     if (wallVersion !== version) return;
@@ -869,7 +869,7 @@ $('photo-file').addEventListener('change', async (e) => {
   $('photo-pick').disabled = true;
   try {
     const body = await prepare(file);
-    const r = await fetch('/api/photo', { method: 'PUT', headers: { 'X-Dashy-Key': key, 'Content-Type': 'image/jpeg' }, body });
+    const r = await fetch('/api/photo', { method: 'PUT', headers: { 'X-Rabtix-Key': key, 'Content-Type': 'image/jpeg' }, body });
     if (r.status === 403) stop(LOCKED);
     const a = await r.json();
     if (a.ok) applyLook(a.data);
@@ -908,7 +908,7 @@ addEventListener('hashchange', () => {
 });
 
 addEventListener('pagehide', () => {
-  if (key) fetch('/api/bye', { method: 'POST', keepalive: true, headers: { 'X-Dashy-Key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: me }) }).catch(() => {});
+  if (key) fetch('/api/bye', { method: 'POST', keepalive: true, headers: { 'X-Rabtix-Key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: me }) }).catch(() => {});
 });
 
 // the look from last time, at once, so the page doesn't flash

@@ -1,5 +1,5 @@
-// Draws Dashy's icon ("Two clear screens": the laptop, seen through the phone, with an orange D) into every file that needs it:
-// the phone's launcher icons and opening screen, the browser icon, Dashy.exe's icon and docs/icon.png.
+// Draws Rabtix's icon ("Two clear screens": the laptop, seen through the phone, with an orange R) into every file that needs it:
+// the phone's launcher icons and opening screen, the browser icon, Rabtix.exe's icon and docs/icon.png.
 // Run: node scripts/make-icons.mjs   (needs Playwright with Chromium). The app's own copy of the drawing is app/src/app/icon.ts.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -13,13 +13,13 @@ const MARK = `<path d="M5.1 9.7h32.1a4 4 0 0 1 4 4v18.9a4 4 0 0 1-4 4H5.1a4 4 0 
 <rect y="39.3" width="24" height="3" rx="1.5" fill="#b1b8ca"/>
 <rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="#3b404f"/>
 <path d="M21 9.7h16.2a4 4 0 0 1 4 4v18.9a4 4 0 0 1-4 4H21" fill="none" stroke="#7f8390" stroke-width="2.1"/>
-<path d="M24.8 12.6h3a10.55 10.55 0 0 1 0 21.1h-3a1.5 1.5 0 0 1-1.5-1.5v-18.1a1.5 1.5 0 0 1 1.5-1.5z" fill="#f0712f"/>
+<path d="M23.2 13.6q0-1 1-1h7.3c4.4 0 6.7 2.4 6.7 6.2q0 4.2-3.6 5.9l3.9 9h-5.6l-3.2-8.1h-1.4v8.1h-5.1zM28.3 16.7v4.6h2.2q2.4 0 2.4-2.3t-2.4-2.3z" fill-rule="evenodd" fill="#f0712f"/>
 <rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="none" stroke="#eef5ff" stroke-width="2"/>
 <rect x="30.3" y="4.5" width="7.3" height="1.8" rx=".9" fill="#eef5ff"/><rect x="29.4" y="43.4" width="9.2" height="1.8" rx=".9" fill="#eef5ff"/>`;
 // For 32 pixels and less: thicker lines, nothing that would turn to dust.
 const SMALL = `<rect x="1.75" y="9.2" width="38" height="26" rx="4.5" fill="#272a35" stroke="#b1b8ca" stroke-width="3.5"/><rect y="39" width="24" height="4.2" rx="2.1" fill="#b1b8ca"/>
 <rect x="20.3" y="1.75" width="26.65" height="46" rx="6.5" fill="#3b404f" stroke="#eef5ff" stroke-width="3.5"/>
-<path d="M26 13h2.5a10.5 10.5 0 0 1 0 21H26a1.5 1.5 0 0 1-1.5-1.5v-18A1.5 1.5 0 0 1 26 13z" fill="#ff7a35"/>`;
+<path d="M24.6 13h6.9c4.2 0 6.8 2.4 6.8 6.3q0 4-3.7 5.8l4 8.9h-6.2l-3.2-7.8h-.2V34h-4.4zM29 17.2v4.8h2.1q2.3 0 2.3-2.4t-2.3-2.4z" fill-rule="evenodd" fill="#ff7a35"/>`;
 const TILE = '<defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#121826"/><stop offset="1" stop-color="#05080e"/></linearGradient></defs>';
 // share: how much of the width the drawing takes; tile: null, 'square' (rounded) or 'round' or 'full'
 function svg(w, h, share, tile) {
@@ -74,6 +74,6 @@ const SPLASH = { '': [480, 320], '-land-mdpi': [480, 320], '-land-hdpi': [800, 4
 for (const [d, [w, h]] of Object.entries(SPLASH)) await save(join(res, `drawable${d}/splash.png`), w, h, 0.26, 'full');
 await save(join(root, 'docs/icon.png'), 512, 512, 0.6, 'square');
 await ico(join(root, 'app/public/favicon.ico'), [16, 32, 48]);
-await ico(join(root, 'agent/windows/Dashy.ico'), [16, 20, 24, 32, 40, 48, 64, 128, 256]);
+await ico(join(root, 'agent/windows/Rabtix.ico'), [16, 20, 24, 32, 40, 48, 64, 128, 256]);
 await ico(join(root, 'agent/src/tray.ico'), [16, 20, 24, 28, 32, 40, 48]); // beside the clock
 await browser.close();

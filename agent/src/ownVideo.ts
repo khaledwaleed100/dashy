@@ -1,4 +1,4 @@
-// The titles of the video Dashy's own YouTube is playing, so Media can leave it out.
+// The titles of the video Rabtix's own YouTube is playing, so Media can leave it out.
 // A title is kept for a moment after it changes: Windows and the page don't switch tracks at the same instant.
 export function createOwnVideo(state: () => Promise<{ title: string } | null>, o: { now?: () => number; keepMs?: number; timeoutMs?: number } = {}) {
   const { now = Date.now, keepMs = 10_000, timeoutMs = 800 } = o;

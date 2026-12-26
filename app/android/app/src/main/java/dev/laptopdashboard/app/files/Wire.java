@@ -19,7 +19,7 @@ final class Wire {
     static final String CHANGED = "That file changed while it was being sent.";
     static final String LOST = "The connection was gone for too long.";
     static final String SAVE = "This phone couldn't save that file.";
-    static final String OLD_LAPTOP = "Update Dashy on your laptop to send files.";
+    static final String OLD_LAPTOP = "Update Rabtix on your laptop to send files.";
     static final String PAIR = "Pair with your laptop again.";
 
     private Wire() {}

@@ -341,7 +341,7 @@ test('a long sleep without a resume notice drops the stale "going to sleep" at t
   assert.deepEqual(h.alerts.missed(0), []);
 });
 
-test('a sleep or shutdown started from Dashy is not announced for 60 s', async () => {
+test('a sleep or shutdown started from Rabtix is not announced for 60 s', async () => {
   const h = rig();
   h.alerts.ownPowerAction();
   await h.pass(59 * S);
@@ -491,7 +491,7 @@ test('settings: a damaged block falls back to defaults, value by value', () => {
     { ...DEFAULTS, hot: { on: false, limit: 90 }, charged: { on: true, limit: 80 } });
 });
 
-test('commands: alerts.get, alerts.set, alerts.test; Dashy sleep and shutdown are its own', async () => {
+test('commands: alerts.get, alerts.set, alerts.test; Rabtix sleep and shutdown are its own', async () => {
   for (const cmd of ['alerts.get', 'alerts.set', 'alerts.test']) assert.ok(parseClientMsg(JSON.stringify({ type: 'cmd', id: 1, cmd })));
   const h = rig();
   const d = createDispatcher(fakeControls(), { alerts: h.alerts });

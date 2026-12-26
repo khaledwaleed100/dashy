@@ -37,7 +37,7 @@ const KNOWN_DAYS = 3, TIMES = 2, A_DAY = 3, MAX_PROGRAMS = 300, MAX_OK = 100, WE
 const stripExe = (n: string) => n.replace(/\.exe$/i, '');
 const keyOf = (n: string) => stripExe(n).toLowerCase();
 const WINDOWS_NAMES = new Set(['svchost', 'explorer', 'lsass', 'csrss', 'services', 'winlogon', 'dwm', 'smss', 'wininit', 'taskhostw', 'runtimebroker', 'spoolsv', 'lsaiso', 'conhost', 'dllhost', 'sihost', 'fontdrvhost', 'ctfmon', 'searchindexer', 'taskmgr', 'rundll32']);
-// Parts of Windows that have no file a program like Dashy can see.
+// Parts of Windows that have no file a program like Rabtix can see.
 const NO_FILE = new Set(['system', 'idle', 'registry', 'memory compression', 'memcompression', 'vmmem', 'vmmemwsl', 'secure system', 'csrss', 'smss', 'wininit', 'services', 'lsass', 'lsaiso']);
 const under = (path: string, dir: string) => path.toLowerCase().startsWith(`${dir.toLowerCase()}\\`);
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf('\\'));
@@ -64,7 +64,7 @@ export function analyse(prev: Sample | null, cur: Sample, o: { cores: number; to
     g.pids.push(p.pid);
     if (windows.has(p.pid)) g.window = true;
     if (p.path && !g.paths.includes(p.path)) g.paths.push(p.path);
-    if (self.has(p.pid)) continue; // Dashy's own processes are never counted
+    if (self.has(p.pid)) continue; // Rabtix's own processes are never counted
     g.dashy = false;
     const was = before.get(p.pid)?.cpuMs;
     // A process Windows won't let us read adds nothing; a new one counts from now on.

@@ -1,5 +1,5 @@
 // Keeps the icon beside the clock (trayScript.ts, with the panel in trayPanel.cs) running. If it can't, one line is logged and everything else
-// carries on: starting Dashy again still opens the window, and Settings has Quit.
+// carries on: starting Rabtix again still opens the window, and Settings has Quit.
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { TRAY_PS1 } from './trayScript.ts';
@@ -69,8 +69,8 @@ export function createTray(o: {
       child = undefined;
       ready = false;
       o.onPanel?.({ kind: 'closed' });
-      if (restarts >= RESTARTS) return log('The icon beside the clock could not be shown. Start Dashy again to see its window.');
-      if (restarts++ === 0) log('The icon beside the clock stopped; Dashy will try again.');
+      if (restarts >= RESTARTS) return log('The icon beside the clock could not be shown. Start Rabtix again to see its window.');
+      if (restarts++ === 0) log('The icon beside the clock stopped; Rabtix will try again.');
       setTimer(launch, AGAIN);
     };
     try {

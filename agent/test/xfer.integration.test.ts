@@ -16,7 +16,7 @@ const SIZE = 300 * 1024 * 1024;
 
 test('300 MB each way, 4 on their way at once, the connection cut 5 times', { timeout: 240_000 }, async () => {
   const root = fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'dashy-xfer-')));
-  const store = nodeFileStore({ dir: join(root, 'Dashy') });
+  const store = nodeFileStore({ dir: join(root, 'Rabtix') });
   let server: Awaited<ReturnType<typeof startServer>>;
   const xfer = createXfer({ store, room: () => store.room(), push: (d, m) => server.toFiles(d, m), announce: () => {} });
   server = await startServer({ port: 0, keys: keys('tok'), xfer, dispatchFor: (clipboard) => createDispatcher(fakeControls(), { clipboard }) });
@@ -36,11 +36,11 @@ test('300 MB each way, 4 on their way at once, the connection cut 5 times', { ti
     const up = await uploaded;
     assert.equal(up.cuts, 5);
     const got = createHash('sha256');
-    for await (const b of fs.createReadStream(join(root, 'Dashy', up.name))) got.update(b);
+    for await (const b of fs.createReadStream(join(root, 'Rabtix', up.name))) got.update(b);
     assert.equal(got.digest('hex'), up.sha);
-    assert.deepEqual(fs.readdirSync(join(root, 'Dashy')).filter((n) => n.endsWith('.part')), []);
+    assert.deepEqual(fs.readdirSync(join(root, 'Rabtix')).filter((n) => n.endsWith('.part')), []);
 
-    const { id } = xfer.offerOut([await fileSource(join(root, 'Dashy', up.name))]);
+    const { id } = xfer.offerOut([await fileSource(join(root, 'Rabtix', up.name))]);
     const downloaded = next('downloaded');
     phone.send({ type: 'download', id });
     const down = await downloaded;

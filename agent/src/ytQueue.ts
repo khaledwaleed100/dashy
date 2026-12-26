@@ -1,6 +1,6 @@
 export type QueueItem = { id: string; title: string; channel: string; duration: string; thumb: string };
 
-// Dashy's own "up next" list (YouTube's built-in queue can't be driven reliably from outside the page).
+// Rabtix's own "up next" list (YouTube's built-in queue can't be driven reliably from outside the page).
 export function createQueue(max = 50) {
   let items: QueueItem[] = [];
   return {

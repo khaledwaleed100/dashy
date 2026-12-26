@@ -46,7 +46,7 @@ import okhttp3.OkHttpClient;
 public class WatchService extends Service {
 
     static final String CHANNEL_ALERTS = "alerts";
-    private static final String CHANNEL_WATCH = "watch", TAG = "DashyWatch";
+    private static final String CHANNEL_WATCH = "watch", TAG = "RabtixWatch";
     private static final int NOTE_WATCH = 1, NOTE_ALERT = 2, NOTE_REFUSED = 3, NOTE_STOPPED = 4;
     private static final long ALARM_AT_LEAST = 2 * 60_000; // shorter waits use the handler; the alarm only backs it up
     private static final long WAKE_LIMIT = 10_000;
@@ -63,7 +63,7 @@ public class WatchService extends Service {
     private PowerManager.WakeLock wakeLock;
     private final AtomicInteger alertsWaiting = new AtomicInteger();
     private volatile String state = "connecting"; // of the pairing in token
-    private volatile String text = "Dashy is watching your laptop";
+    private volatile String text = "Rabtix is watching your laptop";
     private boolean dead; // guarded by this: nothing may be posted or armed after onDestroy
 
     // worker only
@@ -130,7 +130,7 @@ public class WatchService extends Service {
     static void showStopped(Context context) {
         NotificationManager manager = manager(context);
         channels(manager);
-        manager.notify(NOTE_STOPPED, alertNote(context, "Alerts have stopped", "Open Dashy to start them again.", 0));
+        manager.notify(NOTE_STOPPED, alertNote(context, "Alerts have stopped", "Open Rabtix to start them again.", 0));
     }
 
     private static NotificationManager manager(Context context) {
@@ -155,7 +155,7 @@ public class WatchService extends Service {
         connectivity = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         notifications = manager(this);
         alarms = (AlarmManager) getSystemService(ALARM_SERVICE);
-        wakeLock = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Dashy:alert");
+        wakeLock = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Rabtix:alert");
         wakeLock.setReferenceCounted(false);
         channels(notifications);
         Ringer.recover(this); // the app may have been ended while ringing
@@ -442,8 +442,8 @@ public class WatchService extends Service {
         if (s == Watcher.State.OFF || s == Watcher.State.REFUSED) return;
         state = s.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
         String wanted = s == Watcher.State.UNREACHABLE ? "Can't reach " + (name.isEmpty() ? "your laptop" : name)
-            : s == Watcher.State.OLD_LAPTOP ? "Update Dashy on your laptop to use alerts."
-            : "Dashy is watching your laptop";
+            : s == Watcher.State.OLD_LAPTOP ? "Update Rabtix on your laptop to use alerts."
+            : "Rabtix is watching your laptop";
         if (!wanted.equals(text)) {
             text = wanted;
             post(null, NOTE_WATCH, permanent());

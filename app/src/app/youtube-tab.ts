@@ -77,7 +77,7 @@ import { ytInput } from './ytinput';
         }
       </ul></div>
     } @else if (!state() && !searching()) {
-      <p class="hint">Search for a video or paste a link. It opens in a Dashy window of your chosen browser on your laptop, and this screen becomes its remote.</p>
+      <p class="hint">Search for a video or paste a link. It opens in a Rabtix window of your chosen browser on your laptop, and this screen becomes its remote.</p>
     }
 
     <section class="account glass" aria-live="polite">
@@ -114,7 +114,7 @@ import { ytInput } from './ytinput';
         }
       </div>
       <p class="hint">Firefox can't be controlled this way, so it isn't listed.</p>
-      @if (changedTo(); as n) { <p class="hint">Opens in a separate Dashy window of <strong>{{ n }}</strong>. Sign in to Google there once.</p> }
+      @if (changedTo(); as n) { <p class="hint">Opens in a separate Rabtix window of <strong>{{ n }}</strong>. Sign in to Google there once.</p> }
     </app-sheet>`,
   styles: `
     :host { display: block; }

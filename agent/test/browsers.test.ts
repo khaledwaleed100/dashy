@@ -71,7 +71,7 @@ test('connect: launches the current browser; none installed gives the old error'
   await assert.rejects(setup({ found: [] }).choice.connect(true), /Couldn't find Chrome or Edge on this laptop\./);
 });
 
-test('setBrowser: closes the old Dashy browser, waits for the port, saves the choice', async () => {
+test('setBrowser: closes the old Rabtix browser, waits for the port, saves the choice', async () => {
   const s = setup({ busyFor: 1200 });
   let dropped = 0;
   await s.choice.setBrowser('edge', () => { dropped++; });
@@ -94,7 +94,7 @@ test('setBrowser: unknown, not installed and same id', async () => {
 
 test('setBrowser: port still busy after 5 s → friendly error and the old choice stays', async () => {
   const s = setup({ busyFor: Infinity });
-  await assert.rejects(s.choice.setBrowser('edge', () => {}), /Close the Dashy window of Chrome and try again\./);
+  await assert.rejects(s.choice.setBrowser('edge', () => {}), /Close the Rabtix window of Chrome and try again\./);
   assert.deepEqual(s.saved, []);
   assert.ok(s.time() >= 5000 && s.time() <= 5500);
   assert.equal((await s.choice.browsers()).find((b) => b.current)?.id, 'chrome');

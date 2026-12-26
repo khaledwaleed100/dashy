@@ -1,4 +1,4 @@
-// "Start with Windows": a shortcut, Dashy.lnk, in the user's own Startup folder. No administrator rights; it can be
+// "Start with Windows": a shortcut, Rabtix.lnk, in the user's own Startup folder. No administrator rights; it can be
 // seen and switched off in Task Manager. One short-lived PowerShell per call, the request on stdin as base64 JSON.
 // The shortcut is made through IShellLinkW, not the usual script object, which cannot save a path with letters
 // outside the system's code page (Arabic on an English Windows).
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { RunPs } from './windowsApps.ts';
 
-// on: the shortcut starts Dashy from this folder. other: there is a Dashy.lnk, and it starts another one.
+// on: the shortcut starts Rabtix from this folder. other: there is a Rabtix.lnk, and it starts another one.
 export type StartupState = { on: boolean; other: boolean };
 export type Startup = { get(): Promise<StartupState>; set(on: boolean): Promise<StartupState> };
 
@@ -54,7 +54,7 @@ interface IShellLinkW {
   void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
 }
 
-public static class DashyShortcut {
+public static class RabtixShortcut {
   // The launcher itself, except for a .bat where the folder's name has & or ^: Windows cannot start it there without help.
   static void Command(string launcher, out string target, out string arguments) {
     if (!launcher.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) || launcher.IndexOfAny(new char[] { '&', '^' }) < 0) {
@@ -73,7 +73,7 @@ public static class DashyShortcut {
     link.SetPath(target);
     link.SetArguments(arguments);
     link.SetWorkingDirectory(folder);
-    link.SetDescription("Dashy");
+    link.SetDescription("Rabtix");
     link.SetShowCmd(7); // minimised, without taking the focus
     ((IPersistFile)link).Save(file, true);
   }
@@ -99,19 +99,25 @@ public static class DashyShortcut {
   $req = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())) | ConvertFrom-Json
   $dir = [Environment]::GetFolderPath('Startup')
   if (-not $dir) { throw 'no startup folder' }
-  $lnk = [System.IO.Path]::Combine($dir, 'Dashy.lnk')
+  $lnk = [System.IO.Path]::Combine($dir, 'Rabtix.lnk')
+  # the shortcut from before the app was renamed
+  $old = [System.IO.Path]::Combine($dir, 'Dashy.lnk')
   $folder = [string]$req.folder
-  $bat = [System.IO.Path]::Combine($folder, 'Start Dashy.bat')
-  $exe = [System.IO.Path]::Combine($folder, 'Dashy.exe')
-  # Dashy.exe, or the .bat where antivirus removed it
+  $bat = [System.IO.Path]::Combine($folder, 'Start Rabtix.bat')
+  $exe = [System.IO.Path]::Combine($folder, 'Rabtix.exe')
+  # Rabtix.exe, or the .bat where antivirus removed it
   $want = if ([System.IO.File]::Exists($exe)) { $exe } else { $bat }
-  function Test-Ours { return [System.IO.File]::Exists($lnk) -and ([DashyShortcut]::IsOurs($lnk, $exe) -or [DashyShortcut]::IsOurs($lnk, $bat)) }
+  function Test-Ours { return [System.IO.File]::Exists($lnk) -and ([RabtixShortcut]::IsOurs($lnk, $exe) -or [RabtixShortcut]::IsOurs($lnk, $bat)) }
+  if ($req.op -eq 'refresh' -and [System.IO.File]::Exists($old)) {
+    if ([System.IO.File]::Exists($want)) { [RabtixShortcut]::Create($lnk, $want, $folder); Remove-Item -LiteralPath $old -Force }
+  }
+  if (($req.op -eq 'on' -or $req.op -eq 'off') -and [System.IO.File]::Exists($old)) { Remove-Item -LiteralPath $old -Force }
   if ($req.op -eq 'on') {
     if (-not [System.IO.File]::Exists($want)) { throw 'no launcher' }
-    [DashyShortcut]::Create($lnk, $want, $folder)
+    [RabtixShortcut]::Create($lnk, $want, $folder)
   }
   elseif ($req.op -eq 'refresh') {
-    if ((Test-Ours) -and -not [DashyShortcut]::IsOurs($lnk, $want)) { [DashyShortcut]::Create($lnk, $want, $folder) }
+    if ((Test-Ours) -and -not [RabtixShortcut]::IsOurs($lnk, $want)) { [RabtixShortcut]::Create($lnk, $want, $folder) }
   }
   elseif ($req.op -eq 'off') {
     if ([System.IO.File]::Exists($lnk)) { Remove-Item -LiteralPath $lnk -Force }
@@ -168,7 +174,7 @@ export function createStartup(o: { run: RunPs; folder: string; temp?: string; no
     },
     async set(on: boolean) {
       // A zip opened by double-click runs from the temporary folder, which Windows empties.
-      if (on && isInside(o.folder, o.temp ?? tmpdir())) throw new Error('Move the Dashy folder out of the temporary folder first.');
+      if (on && isInside(o.folder, o.temp ?? tmpdir())) throw new Error('Move the Rabtix folder out of the temporary folder first.');
       reading = null; // a read asked for from now on must come after this change
       const state = await call(on ? 'on' : 'off');
       if (state.on !== on || (!on && state.other)) throw new Error(FAILED);

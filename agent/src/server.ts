@@ -249,14 +249,14 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
             ]);
             send(ws, { type: 'result', id: msg.id, ok: true, data: result });
           } catch (e) {
-            console.error(`${stamp()} ${msg.cmd} failed: ${(e as Error).message}`); // visible in the Dashy window for troubleshooting
+            console.error(`${stamp()} ${msg.cmd} failed: ${(e as Error).message}`); // visible in the Rabtix window for troubleshooting
             send(ws, { type: 'result', id: msg.id, ok: false, error: (e as Error).message });
           }
           return;
         }
         // Decrypting it proves the phone holds the key (a copied first frame alone does not).
         if (msg?.type !== 'hello') return refuse(1008, 'unauthorized');
-        // the key for this computer only asks whether Dashy is here; the QR secret only gets a phone its own key
+        // the key for this computer only asks whether Rabtix is here; the QR secret only gets a phone its own key
         if ((key === 'local' && msg.role !== 'watch') || (key === 'pair' && msg.role !== undefined)) return refuse(1008, 'unauthorized');
         clearTimeout(timer);
         unsigned.delete(ws);

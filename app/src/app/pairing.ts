@@ -1,6 +1,6 @@
 import type { Pairing } from './protocol';
 
-export const OLD_LAPTOP = 'Dashy now encrypts the link. Update Dashy on your laptop, then scan its QR code again.';
+export const OLD_LAPTOP = 'Rabtix now encrypts the link. Update Rabtix on your laptop, then scan its QR code again.';
 
 const KEY = /^[0-9a-f]{64}$/;
 const read = (text: string) => { try { return JSON.parse(text); } catch { return null; } };

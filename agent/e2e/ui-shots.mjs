@@ -27,7 +27,7 @@ const offer = () => transfer({ id: 'o1', dir: 'in', state: 'asking', count: 12, 
   files: [{ name: 'IMG_2041.jpg', size: 4_100_000 }, { name: 'تقرير <b>x</b> with a very long name that has to wrap somewhere sensible and keep going.pdf', size: 90_000 }, { name: 'notes.txt', size: 900 }] });
 const looks = { theme: 'mint', mode: 'system', photo: null };
 const full = () => ({
-  room: { drive: 'C:', folder: 'Downloads\\Dashy', free: 90194313216 }, can: { files: true, link: true, ring: true, why: {} }, ring: 'off', look: { ...looks }, widget: true, folderChanged: false,
+  room: { drive: 'C:', folder: 'Downloads\\Rabtix', free: 90194313216 }, can: { files: true, link: true, ring: true, why: {} }, ring: 'off', look: { ...looks }, widget: true, folderChanged: false,
   transfers: [transfer({}), transfer({ id: 't2', state: 'failed', error: "Your phone doesn't have enough free space for that." }), transfer({ id: 't3', dir: 'in', state: 'done', done: 1_900_000_000 })],
   clips: { on: true, items: [{ id: 'c1', at: Date.now() - 60000, kind: 'text', text: 'https://example.com/a/very/long/address?with=things', link: true }, { id: 'c2', at: Date.now() - 120000, kind: 'image', preview: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22180%22 height=%2290%22%3E%3Crect width=%22180%22 height=%2290%22 fill=%22%23789%22/%3E%3C/svg%3E' }] },
   version: '0.12.0', name: 'LAPTOP-7', phones: 1, background: 1,
@@ -41,7 +41,7 @@ const full = () => ({
   settings: { startup: { on: true, other: false }, alerts: { hot: { on: true, limit: 90 }, low: { on: true, limit: 20 }, charged: { on: false, limit: 100 }, power: { on: true }, hidden: { on: true } },
     browser: 'chrome', browsers: [{ id: 'chrome', name: 'Google Chrome' }, { id: 'edge', name: 'Microsoft Edge' }] },
 });
-const empty = () => ({ ...full(), background: 0, transfers: [], clips: { on: false, items: [] }, can: { files: false, link: false, ring: false, why: { files: 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.', link: 'Open Dashy on your phone, or turn on Stay connected in the background in its Settings.', ring: 'On the phone, turn on Stay connected in the background in Settings.' } }, phones: 0, reading: null, temps: [], playing: null, files: [] });
+const empty = () => ({ ...full(), background: 0, transfers: [], clips: { on: false, items: [] }, can: { files: false, link: false, ring: false, why: { files: 'Open Rabtix on your phone, or turn on Stay connected in the background in its Settings.', link: 'Open Rabtix on your phone, or turn on Stay connected in the background in its Settings.', ring: 'On the phone, turn on Stay connected in the background in Settings.' } }, phones: 0, reading: null, temps: [], playing: null, files: [] });
 
 let state = full(), down = false, photo = null;
 const posts = [];
@@ -52,7 +52,7 @@ const server = createServer(async (req, res) => {
   if (name) return send(200, { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript' }[name.split('.')[1]], await readFile(new URL(name, page_)));
   const font = /^\/fonts\/(barlow(?:-condensed)?)-(\d00)\.woff2$/.exec(req.url);
   if (font) return send(200, 'font/woff2', await readFile(new URL(`fonts/${font[1]}-latin-${font[2]}-normal.woff2`, page_)));
-  if (req.headers['x-dashy-key'] !== KEY) return send(403, 'application/json', '{}');
+  if (req.headers['x-rabtix-key'] !== KEY) return send(403, 'application/json', '{}');
   if (down) return req.socket.destroy();
   if (req.url === '/api/photo' && req.method === 'GET') return send(200, 'image/jpeg', photo);
   if (req.url === '/api/photo' && req.method === 'PUT') {
@@ -122,7 +122,7 @@ for (const [w, h] of [[900, 600], [1400, 900]]) {
     await page.keyboard.press('Escape');
     await nav(page, 'Home');
     down = true;
-    await page.getByText("Dashy isn't running.").waitFor();
+    await page.getByText("Rabtix isn't running.").waitFor();
     await shot(page, 'offline');
     down = false;
     await page.context().close();
@@ -135,7 +135,7 @@ for (const [w, h] of [[900, 600], [1400, 900]]) {
     await page.context().close();
 
     page = await open({ width: w, height: h }, scheme, '');
-    await page.getByText('Open Dashy from the icon beside the clock.').waitFor();
+    await page.getByText('Open Rabtix from the icon beside the clock.').waitFor();
     await shot(page, 'locked');
     await page.context().close();
   }
@@ -146,14 +146,14 @@ const long = 'تقرير نهائي with a very long name that has to wrap somew
 const states = {
   'out': () => full(),
   'in': () => ({ ...full(), transfers: [transfer({ dir: 'in', done: 1_400_000_000 }), transfer({ id: 't4' }), transfer({ id: 't5', state: 'waiting' })] }),
-  'long-name': () => ({ ...full(), room: { drive: 'D:', folder: 'Users\\someone\\A very long folder name\\Another one\\Dashy', free: 1e9 }, playing: { title: long, artist: long, status: 'paused' },
+  'long-name': () => ({ ...full(), room: { drive: 'D:', folder: 'Users\\someone\\A very long folder name\\Another one\\Rabtix', free: 1e9 }, playing: { title: long, artist: long, status: 'paused' },
     transfers: [transfer({ phone: 'محمد Galaxy S24 Ultra of a very long name', files: [{ name: long, size: 9 }] })] }),
   'offer': () => ({ ...full(), transfers: [offer()] }),
   'idle': () => ({ ...full(), transfers: [], reading: { cpu: 18, cpuTemp: null, gpu: null, gpuTemp: null, battery: null } }),
   background: () => ({ ...full(), transfers: [], phones: 0, background: 1, phoneName: 'OPPO Reno8' }),
   'two-phones': () => ({ ...full(), transfers: [], phones: 2 }),
   'no-phone': () => empty(),
-  'ringing': () => ({ ...full(), ring: 'ringing', can: { files: false, link: false, ring: true, why: { files: 'Update Dashy on your phone first.', link: 'Update Dashy on your phone first.' } } }),
+  'ringing': () => ({ ...full(), ring: 'ringing', can: { files: false, link: false, ring: true, why: { files: 'Update Rabtix on your phone first.', link: 'Update Rabtix on your phone first.' } } }),
 };
 for (const [w, h] of [[900, 600], [1100, 680], [1920, 1080]]) {
   for (const [name, make] of Object.entries(states)) {
@@ -202,15 +202,15 @@ await nav(page, 'Files');
 await page.getByRole('button', { name: 'Open: holiday photo.jpg' }).press('Enter');
 assert.equal(await page.getByRole('button', { name: 'Open: a.pdf.exe' }).count(), 0);
 await nav(page, 'Settings');
-await page.getByRole('button', { name: 'Quit Dashy' }).click();
+await page.getByRole('button', { name: 'Quit Rabtix' }).click();
 await page.locator('#confirm-yes').click();
-await page.getByText('Dashy has quit.').waitFor();
+await page.getByText('Rabtix has quit.').waitFor();
 assert.deepEqual(posts.filter(([p]) => p !== 'code'), [
   ['alerts', { patch: { hot: { limit: 85 } } }], ['alerts', { patch: { charged: { on: true } } }], ['browser', { id: 'edge' }],
   ['files/open', { id: '1' }], ['quit', {}],
 ]);
 const wrong = await open({ width: 900, height: 600 }, 'light', '#k=wrong');
-await wrong.getByText('Open Dashy from the icon beside the clock.').waitFor();
+await wrong.getByText('Open Rabtix from the icon beside the clock.').waitFor();
 
 // Contrast, measured: every line of text against the worst pixel behind it, with the text itself made see-through.
 async function contrast(page, label) {

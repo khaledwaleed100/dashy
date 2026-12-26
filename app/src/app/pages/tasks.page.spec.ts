@@ -116,11 +116,11 @@ describe('TasksPage', () => {
     expect(names(el)).toEqual(['chrome', 'node']);
   });
 
-  it('the Dashy row has no End task', async () => {
+  it('the Rabtix row has no End task', async () => {
     const { el } = await render();
     const dashy = cards(el).find((c) => c.textContent!.includes('node'))!;
     expect(dashy.querySelector('app-hold-button')).toBeNull();
-    expect(dashy.textContent).toContain('Dashy');
+    expect(dashy.textContent).toContain('Rabtix');
     expect(cards(el)[0].querySelector('app-hold-button')).toBeTruthy();
   });
 

@@ -19,7 +19,7 @@ type Hours = 1 | 6 | 24;
       }
     </div>
     @if (old()) {
-      <p class="hint" role="status">Update Dashy on your laptop to see history.</p>
+      <p class="hint" role="status">Update Rabtix on your laptop to see history.</p>
     } @else if (view(); as v) {
       @for (c of charts; track c.title) {
         <app-history-chart class="glass list" [title]="c.title" [unit]="c.unit" [min]="c.min" [series]="c.series" [empty]="c.empty"
@@ -74,7 +74,7 @@ export class HistoryPage {
   });
   protected readonly moments = computed(() => busiest(this.view()?.points ?? []));
   protected readonly message = computed(() => {
-    if (this.day()) return 'Nothing here yet. History starts when Dashy starts on your laptop.';
+    if (this.day()) return 'Nothing here yet. History starts when Rabtix starts on your laptop.';
     if (this.conn.state() !== 'online') return "Can't reach your laptop. History shows when it is back.";
     return this.error() || 'Reading your laptop…';
   });

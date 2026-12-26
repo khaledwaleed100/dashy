@@ -145,7 +145,7 @@ export function createDispatcher(c: Controls, opts: { now?: () => number; cooldo
       case 'tasks.end': {
         const h = taskHub(), n = progName(args);
         // ending goes by name: it would take the real part of Windows down with the look-alike
-        if (hidden?.flags(n)?.odd) throw new Error("A real part of Windows has the same name, so Dashy can't safely close only this one. End it in Task Manager on your laptop.");
+        if (hidden?.flags(n)?.odd) throw new Error("A real part of Windows has the same name, so Rabtix can't safely close only this one. End it in Task Manager on your laptop.");
         return guarded(`end:${n.toLowerCase()}`, () => h.end(n));
       }
       case 'apps.list': return appHub().list(args?.refresh === true);

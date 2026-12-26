@@ -6,7 +6,7 @@ export type ProbeStep = 'opening' | 'checking' | 'done';
 export type ProbeResult = { ok: true; name: string | null } | { ok: false; reason: 'unreachable' | 'badCode' | 'other' };
 
 export const PAIR_MESSAGES: Record<'unreachable' | 'badCode' | 'other', string> = {
-  unreachable: "Can't reach your laptop. Make sure Dashy is running on it and both are on the same Wi‑Fi. If Windows asked about the firewall, allow Dashy on private networks. If the laptop restarted or changed Wi‑Fi, its address may have changed: scan its QR code again.",
+  unreachable: "Can't reach your laptop. Make sure Rabtix is running on it and both are on the same Wi‑Fi. If Windows asked about the firewall, allow Rabtix on private networks. If the laptop restarted or changed Wi‑Fi, its address may have changed: scan its QR code again.",
   badCode: 'That code is old. Scan the QR code on your laptop again.',
   other: 'Something went wrong while connecting. Try again.',
 };

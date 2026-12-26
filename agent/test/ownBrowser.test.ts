@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { closeOwnBrowser } from '../src/chrome.ts';
 
-test('quit closes only a browser whose Dashy profile wrote this port and address', async () => {
+test('quit closes only a browser whose Rabtix profile wrote this port and address', async () => {
   const got: string[] = [];
   let port = 0;
   const http = createServer((_req, res) => res.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/mine` })));

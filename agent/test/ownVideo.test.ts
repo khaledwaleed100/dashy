@@ -20,7 +20,7 @@ test('an unknown title hides nothing: errors, a slow answer, a page still loadin
     assert.deepEqual(await createOwnVideo(state, { timeoutMs: 20 })(), []);
 });
 
-test('worker script leaves Dashy\'s video out of Media and keeps media keys away from it', () => {
+test('worker script leaves Rabtix\'s video out of Media and keeps media keys away from it', () => {
   assert.match(WORKER_PS1, /function Test-Own/);
   assert.match(WORKER_PS1, /chrome\|edge\|brave\|opera\|vivaldi/);
   for (const m of ['TryTogglePlayPauseAsync', 'TrySkipNextAsync', 'TrySkipPreviousAsync']) assert.ok(WORKER_PS1.includes(m), m);

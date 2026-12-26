@@ -2,7 +2,7 @@
 // what it says (one line: records split by U+001E, fields by U+001F) and what its buttons do.
 // Windows PowerShell 5.1 compiles it: C# 5. Kept ASCII. Sizes are in pixels at 100% scaling, and Px() scales them.
 // UNVERIFIED on real hardware.
-namespace Dashy {
+namespace Rabtix {
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -111,7 +111,7 @@ public class Panel : Flyout {
   public Palette Colours = Palette.Of("mint", false);
 
   // what panel.ts last said
-  string theme = "mint", mode = "system", head = "Dashy", ringing = "off";
+  string theme = "mint", mode = "system", head = "Rabtix", ringing = "off";
   bool photo, connected, canFiles, canLink, canRing, copiesOn;
   string[] offer, xfer, stats = { "-", "-", "-" };
   readonly List<string[]> copies = new List<string[]>();
@@ -128,8 +128,8 @@ public class Panel : Flyout {
     AutoScaleMode = AutoScaleMode.None;
     DoubleBuffered = true;
     KeyPreview = true;
-    Text = "Dashy";
-    AccessibleName = "Dashy";
+    Text = "Rabtix";
+    AccessibleName = "Rabtix";
 
     full = Add("Full window", delegate { Tell("full", null); Shut(); });
     full.Centre = true;
@@ -163,7 +163,7 @@ public class Panel : Flyout {
     IntPtr made = Handle; // now, not at the first click
   }
 
-  const string QuitText = "Quit Dashy";
+  const string QuitText = "Quit Rabtix";
 
   Flat Add(string text, EventHandler click) {
     Flat b = new Flat(this, text);
@@ -418,7 +418,7 @@ public class Panel : Flyout {
     Words(g, text, font, Box(x, y, w, h), colour, TextFormatFlags.Left, true);
   }
 
-  // Dashy's icon: the laptop, seen through the phone, with an orange D. The D is grey while no phone is connected.
+  // Rabtix's icon: the laptop, seen through the phone, with an orange D. The D is grey while no phone is connected.
   void Logo(Graphics g, int x, int y) {
     float k = Px(28) / 49.5f;
     Color ink = Colours.Text, far = Palette.Mix(Colours.Back, ink, 0.62f), glass = Palette.Mix(Colours.Back, ink, 0.14f);

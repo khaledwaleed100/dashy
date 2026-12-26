@@ -164,7 +164,7 @@ export class AppsPage {
   private arrived = 0;
 
   private readonly found = computed(() => {
-    // Dashy's own buttons come first, and only when adding: there is nothing to open.
+    // Rabtix's own buttons come first, and only when adding: there is nothing to open.
     const own = this.add() ? searchApps([...DISCORD], this.query()) : [];
     own.sort((a, b) => DISCORD.findIndex((d) => d.id === a.app.id) - DISCORD.findIndex((d) => d.id === b.app.id));
     return [...own, ...searchApps(this.all(), this.query())].map(({ app, ranges }) => ({ app, parts: pieces(app.name, ranges), letter: firstLetter(app.name), path: discordButton(app.id)?.path }));

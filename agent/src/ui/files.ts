@@ -35,7 +35,7 @@ try {
 using System;
 using System.Runtime.InteropServices;
 
-public static class DashyShow {
+public static class RabtixShow {
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
   static extern int SHParseDisplayName(string name, IntPtr context, out IntPtr pidl, uint asked, out uint got);
   [DllImport("shell32.dll")]
@@ -52,7 +52,7 @@ public static class DashyShow {
   }
 }
 "@
-    [DashyShow]::Show($path)
+    [RabtixShow]::Show($path)
   }
   else { throw 'bad op' }
   [Console]::Out.WriteLine('{"ok":true}')
@@ -99,7 +99,7 @@ export function createReceived(o: { dir: () => string; run: RunPs }): Received {
     },
     async open(id) {
       const name = named(id);
-      if (!canOpen(name)) throw new Error('Dashy only shows that kind of file in its folder.');
+      if (!canOpen(name)) throw new Error('Rabtix only shows that kind of file in its folder.');
       await act('open', join(dir(), name), GONE);
     },
     async show(id) { await act('show', join(dir(), named(id)), GONE); },

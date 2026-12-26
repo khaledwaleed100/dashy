@@ -787,7 +787,7 @@ describe('TouchpadPage', () => {
       features.set([]); f.detectChanges();
       await vi.advanceTimersByTimeAsync(5000);
       expect(calls('screen.peek').length).toBe(n + 1);
-      expect(say()).toContain('Update Dashy on your laptop');
+      expect(say()).toContain('Update Rabtix on your laptop');
       f.destroy();
     });
   });

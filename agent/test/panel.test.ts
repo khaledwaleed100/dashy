@@ -27,7 +27,7 @@ test('panel line: connection, stats, buttons and look', () => {
   assert.deepEqual(get(none, 'can'), ['0', '0', '0', 'off']);
   assert.deepEqual(get(panelLine(state({ transfers: [], phoneName: 'Galaxy' })), 'head'), ['Galaxy is connected', '1']);
   assert.deepEqual(get(panelLine(state({ phones: 2 })), 'head'), ['2 phones are connected', '1']);
-  assert.deepEqual(get(panelLine(state({ phones: 0, background: 1, phoneName: 'Reno8' })), 'head'), ['Reno8 is connected', '1'], 'Dashy is in the background');
+  assert.deepEqual(get(panelLine(state({ phones: 0, background: 1, phoneName: 'Reno8' })), 'head'), ['Reno8 is connected', '1'], 'Rabtix is in the background');
 });
 
 test('panel line: the running transfer, or the offer that waits', () => {
@@ -108,9 +108,9 @@ test('panel: actions are the window\'s own, and nothing happens for a closed pan
 test('panel: what went wrong is said, without paths', async () => {
   const h = harness();
   h.panel.opened(); await settle();
-  h.fail(new Error('Update Dashy on your phone first.'));
+  h.fail(new Error('Update Rabtix on your phone first.'));
   h.panel.action('files'); await settle();
   h.fail(Object.assign(new Error('ENOENT: C:\\secret'), { code: 'ENOENT' }));
   h.panel.action('cancel', 'a1'); await settle();
-  assert.deepEqual(h.said, ['Update Dashy on your phone first.', "That didn't work."]);
+  assert.deepEqual(h.said, ['Update Rabtix on your phone first.', "That didn't work."]);
 });

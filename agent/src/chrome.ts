@@ -16,8 +16,8 @@ async function pageSocket(port: number): Promise<string | null> {
   }
 }
 
-// The address of the browser Dashy itself started in this run: only that one, or one a Dashy profile vouches for,
-// is closed when Dashy quits.
+// The address of the browser Rabtix itself started in this run: only that one, or one a Rabtix profile vouches for,
+// is closed when Rabtix quits.
 let started: string | null = null;
 
 async function browserSocket(port: number): Promise<string | null> {
@@ -39,7 +39,7 @@ export async function connectBrowser(exe: string, profileDir: string, launch = t
   return connectCdp(ws);
 }
 
-// Whatever answers on the Dashy port is the Dashy browser. Only ever talks to 127.0.0.1:<port>.
+// Whatever answers on the Rabtix port is the Rabtix browser. Only ever talks to 127.0.0.1:<port>.
 export async function portBusy(port = 9222): Promise<boolean> {
   try { await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(800) }); return true; } catch { return false; }
 }
@@ -59,7 +59,7 @@ export async function closeBrowser(port = 9222): Promise<void> {
   } catch { /* nothing listening: nothing to close */ }
 }
 
-// For Quit. A browser from an earlier run of Dashy wrote its port and address into its Dashy profile folder
+// For Quit. A browser from an earlier run of Rabtix wrote its port and address into its Rabtix profile folder
 // (DevToolsActivePort); any other browser on the port is left alone.
 export async function closeOwnBrowser(profileDirs: string[], port = 9222): Promise<void> {
   const url = await browserSocket(port);

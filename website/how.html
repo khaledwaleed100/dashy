@@ -2,8 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Rabtix: control your Windows laptop from your Android phone</title>
-<meta name="claude:search" content="The Rabtix website. A free app that turns an Android phone into a remote for a Windows laptop, with a live demo where the phone on the page controls the laptop, the features, install steps, downloads, privacy, help and what's new.">
+<title>Rabtix: how it works</title>
 <meta name="description" content="Rabtix turns your Android phone into a remote for your Windows laptop: touchpad, sound, music, files and temperatures, over your home Wi‑Fi.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -13,8 +12,6 @@
 @font-face{font-family:BarlowC;font-weight:700;font-display:swap;src:url(fonts/barlow-condensed-latin-700-normal.woff2) format("woff2")}
 /* The app's own two themes: Sand glass by day, Aqua glass by night. */
 :root{color-scheme:light;--ink:#e8ddd0;--text:#2a211a;--dim:#54483e;--accent:#9c3a12;--on:#fff;--hot:#c2410c;--glass:#ffffff80;--solid:#fbf5ee;--edge:#ffffffd0;--line:#2a211a26;--w1:#f7a0648c;--w2:#ffdcb2a6;--w3:#c48c6259;--pane:#fffaf5d9;--fill:#d4501b}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--ink:#060b14;--text:#eef6ff;--dim:#a3b6cc;--accent:#5eead4;--on:#04201c;--hot:#fb923c;--glass:#ffffff0f;--solid:#111a27;--edge:#ffffff24;--line:#ffffff1f;--w1:#5eead440;--w2:#7aa7ff33;--w3:#4f7cff38;--pane:#3b404fd9;--fill:#5eead4}}
-:root[data-theme=dark]{color-scheme:dark;--ink:#060b14;--text:#eef6ff;--dim:#a3b6cc;--accent:#5eead4;--on:#04201c;--hot:#fb923c;--glass:#ffffff0f;--solid:#111a27;--edge:#ffffff24;--line:#ffffff1f;--w1:#5eead440;--w2:#7aa7ff33;--w3:#4f7cff38;--pane:#3b404fd9;--fill:#5eead4}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:84px}
 body{margin:0;font:400 17px/1.55 Barlow,system-ui,sans-serif;color:var(--text);background:var(--ink);overflow-x:clip}
@@ -34,7 +31,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .btn:hover{filter:brightness(1.08)}
 header{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--ink) 92%,transparent);border-bottom:1px solid var(--line)}
 header .in{display:flex;align-items:center;gap:4px;height:68px}
-.brand{display:flex;align-items:center;gap:10px;font:600 23px/1 Barlow;text-decoration:none;margin-right:auto}
+.brand{min-height:44px;display:flex;align-items:center;gap:10px;font:600 23px/1 Barlow;text-decoration:none;margin-right:auto}
 .brand svg{width:32px;height:32px}
 header nav{display:flex;gap:2px}
 header nav a{padding:12px 13px;text-decoration:none;font-weight:600;font-size:16px}
@@ -141,8 +138,6 @@ summary:after{content:"+";font:400 28px/1 Barlow;color:var(--accent);flex:none}
 details[open] summary:after{content:"\2212"}
 details p{padding:0 0 18px;color:var(--dim)}
 .ver{display:grid;grid-template-columns:110px 1fr;gap:18px;padding:16px 0;border-top:1px solid var(--line)}.ver b{font:700 24px/1.1 BarlowC}
-footer{border-top:1px solid var(--line);padding:34px 0 46px;font-size:15px;color:var(--dim)}
-footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a{padding:8px 0}
 
 @media(max-width:1000px){.hero{grid-template-columns:minmax(0,1fr);gap:30px;padding-top:36px}.stage{max-width:640px;width:100%;margin-inline:auto}.steps{grid-template-columns:1fr 1fr}.cols{grid-template-columns:minmax(0,1fr);gap:28px}}
 @media(max-width:960px){header nav{display:none}}
@@ -154,13 +149,26 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
 .demo-note{position:static;max-width:none;text-align:center;margin-top:12px}
 .steps{grid-template-columns:minmax(0,1fr)}.ver{grid-template-columns:minmax(0,1fr);gap:4px}.file{padding:22px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+.home-link{font-weight:600;padding:12px 8px}
+footer{padding:12px 0 28px;color:var(--dim)}footer .in{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 24px;padding:14px 26px;border-radius:22px;background:var(--solid)}footer .brand{font-size:19px;margin:0;color:var(--text)}footer .brand svg{width:28px;height:28px}footer nav{display:flex;flex-wrap:wrap;gap:0 24px}footer nav a{text-decoration:none;display:flex;align-items:center;min-height:44px}
+.up{position:fixed;right:18px;bottom:18px;z-index:30;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--on);box-shadow:0 10px 24px -8px #0009}.up[hidden]{display:none}.up svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:600px){footer .in{justify-content:center}footer nav{justify-content:center}}
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="in">
-  <a class="brand" href="#top">{logo} Rabtix</a>
+  <a class="brand" href="index.html" aria-label="Rabtix home"><svg viewBox="0 0 48.7 49.5" aria-hidden="true">
+      <path d="M5.1 9.7h32.1a4 4 0 0 1 4 4v18.9a4 4 0 0 1-4 4H5.1a4 4 0 0 1-4-4V13.7a4 4 0 0 1 4-4z" fill="#272a35" stroke="#b1b8ca" stroke-width="2.1" />
+      <rect y="39.3" width="24" height="3" rx="1.5" fill="#b1b8ca" />
+      <rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="#3b404f" />
+      <path d="M21 9.7h16.2a4 4 0 0 1 4 4v18.9a4 4 0 0 1-4 4H21" fill="none" stroke="#7f8390" stroke-width="2.1" />
+      <path d="M23.2 13.6q0-1 1-1h7.3c4.4 0 6.7 2.4 6.7 6.2q0 4.2-3.6 5.9l3.9 9h-5.6l-3.2-8.1h-1.4v8.1h-5.1zM28.3 16.7v4.6h2.2q2.4 0 2.4-2.3t-2.4-2.3z" fill-rule="evenodd" fill="#f0712f" />
+      <rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="none" stroke="#eef5ff" stroke-width="2" />
+      <rect x="30.3" y="4.5" width="7.3" height="1.8" rx=".9" fill="#eef5ff" /><rect x="29.4" y="43.4" width="9.2" height="1.8" rx=".9" fill="#eef5ff" />
+    </svg> Rabtix</a>
   <nav aria-label="Sections"><a href="#features">Features</a><a href="#away">Away from home</a><a href="#install">Install</a><a href="#privacy">Privacy</a><a href="#help">Help</a><a href="#new">What’s new</a></nav>
+  <a class="home-link" href="index.html">Home</a>
   <a class="btn main" href="#download">Download</a>
 </div></header>
 
@@ -185,15 +193,23 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
       <div class="bar"></div>
     </div><div class="base"></div></div>
     <div class="ph">
-      <div class="top">{logo} Rabtix<span>Online</span></div>
+      <div class="top"><svg viewBox="0 0 48.7 49.5" aria-hidden="true">
+      <path d="M5.1 9.7h32.1a4 4 0 0 1 4 4v18.9a4 4 0 0 1-4 4H5.1a4 4 0 0 1-4-4V13.7a4 4 0 0 1 4-4z" fill="#272a35" stroke="#b1b8ca" stroke-width="2.1" />
+      <rect y="39.3" width="24" height="3" rx="1.5" fill="#b1b8ca" />
+      <rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="#3b404f" />
+      <path d="M21 9.7h16.2a4 4 0 0 1 4 4v18.9a4 4 0 0 1-4 4H21" fill="none" stroke="#7f8390" stroke-width="2.1" />
+      <path d="M23.2 13.6q0-1 1-1h7.3c4.4 0 6.7 2.4 6.7 6.2q0 4.2-3.6 5.9l3.9 9h-5.6l-3.2-8.1h-1.4v8.1h-5.1zM28.3 16.7v4.6h2.2q2.4 0 2.4-2.3t-2.4-2.3z" fill-rule="evenodd" fill="#f0712f" />
+      <rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="none" stroke="#eef5ff" stroke-width="2" />
+      <rect x="30.3" y="4.5" width="7.3" height="1.8" rx=".9" fill="#eef5ff" /><rect x="29.4" y="43.4" width="9.2" height="1.8" rx=".9" fill="#eef5ff" />
+    </svg> Rabtix<span>Online</span></div>
       <div class="screen" id="scr"></div>
     </div>
     <p class="demo-note" id="note" aria-live="polite">Try it: tap a tile on the phone.</p>
     <template id="t-home"><div class="tiles">
-      <button type="button" class="tile" data-go="touch">{icon:touchpad}Touchpad</button>
-      <button type="button" class="tile" data-go="media">{icon:media}Media</button>
-      <button type="button" class="tile" data-go="files">{icon:files}Files</button>
-      <button type="button" class="tile" data-go="stats">{icon:stats}Stats</button></div></template>
+      <button type="button" class="tile" data-go="touch"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="back" d="M4.5 3h12a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-12a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3zM1.5 13.5h7"/><path class="pane" d="M8.4 14.7a7.1 7.1 0 1 0 14.2 0a7.1 7.1 0 1 0-14.2 0z"/><path class="fill" d="M12.2 11.2l7.6 3.3-3.4 1.3-1.4 3.5z"/></svg>Touchpad</button>
+      <button type="button" class="tile" data-go="media"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="back" d="M1.5 8.8a7.3 7.3 0 1 0 14.6 0a7.3 7.3 0 1 0-14.6 0zM7.2 8.8a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0z"/><path class="pane" d="M12.8 8h6.9a2.8 2.8 0 0 1 2.8 2.8v8.9a2.8 2.8 0 0 1-2.8 2.8h-6.9a2.8 2.8 0 0 1-2.8-2.8v-8.9a2.8 2.8 0 0 1 2.8-2.8z"/><path class="fill" d="M15.2 11.2l4.6-1v2.2l-2.9.65v4.7h-1.7zM12.9 17.9a2 2 0 1 0 4 0a2 2 0 1 0-4 0z"/></svg>Media</button>
+      <button type="button" class="tile" data-go="files"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="back" d="M1.5 6.4A2.4 2.4 0 0 1 3.9 4h3.8l2.3 2.5h6.1a2.4 2.4 0 0 1 2.4 2.4v7.2a2.4 2.4 0 0 1-2.4 2.4H3.9a2.4 2.4 0 0 1-2.4-2.4z"/><path class="pane" d="M13.3 8.5h6.4a2.8 2.8 0 0 1 2.8 2.8v8.4a2.8 2.8 0 0 1-2.8 2.8h-6.4a2.8 2.8 0 0 1-2.8-2.8v-8.4a2.8 2.8 0 0 1 2.8-2.8z"/><path class="line" d="M16.5 19v-6.5M13.7 14.9l2.8-2.8 2.8 2.8"/></svg>Files</button>
+      <button type="button" class="tile" data-go="stats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="back" d="M4.1 3h11.8a2.6 2.6 0 0 1 2.6 2.6v6.3a2.6 2.6 0 0 1-2.6 2.6h-11.8a2.6 2.6 0 0 1-2.6-2.6v-6.3a2.6 2.6 0 0 1 2.6-2.6zM1.5 18h7.5"/><path class="pane" d="M12.8 6.5h6.9a2.8 2.8 0 0 1 2.8 2.8v10.4a2.8 2.8 0 0 1-2.8 2.8h-6.9a2.8 2.8 0 0 1-2.8-2.8v-10.4a2.8 2.8 0 0 1 2.8-2.8z"/><path class="fill" d="M13.4 14.5h0.4a0.8 0.8 0 0 1 0.8 0.8v3.4a0.8 0.8 0 0 1-0.8 0.8h-0.4a0.8 0.8 0 0 1-0.8-0.8v-3.4a0.8 0.8 0 0 1 0.8-0.8zM16.1 9.5h0.4a0.8 0.8 0 0 1 0.8 0.8v8.4a0.8 0.8 0 0 1-0.8 0.8h-0.4a0.8 0.8 0 0 1-0.8-0.8v-8.4a0.8 0.8 0 0 1 0.8-0.8zM18.8 12h0.4a0.8 0.8 0 0 1 0.8 0.8v5.9a0.8 0.8 0 0 1-0.8 0.8h-0.4a0.8 0.8 0 0 1-0.8-0.8v-5.9a0.8 0.8 0 0 1 0.8-0.8z"/></svg>Stats</button></div></template>
     <template id="t-touch"><p class="scrt">Touchpad</p><div class="pad" id="pad" tabindex="0" role="application" aria-label="Touchpad. Drag, or use the arrow keys, to move the pointer. Press Enter to click.">Drag here to move the laptop’s pointer</div><div class="two"><button type="button" class="k" data-click>Left</button><button type="button" class="k" data-click>Right</button></div></template>
     <template id="t-media"><p class="scrt">Media</p><div class="card"><b>Weightless</b><br><span style="color:var(--dim)">Marconi Union</span></div><div class="three"><button type="button" class="k" data-say="Previous song" aria-label="Previous song">⏮&#xFE0E;</button><button type="button" class="k main" id="pp">Pause</button><button type="button" class="k" data-say="Next song" aria-label="Next song">⏭&#xFE0E;</button></div><label class="card">Laptop volume<input type="range" id="vol" min="0" max="100"></label></template>
     <template id="t-files"><p class="scrt">Files</p><div class="card">Send to the laptop<br><span style="color:var(--dim)">The laptop asks before it saves.</span></div><button type="button" class="k main" id="snd">Send a photo</button></template>
@@ -209,7 +225,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
       <li><b>History:</b> the last 1, 6 or 24 hours.</li>
       <li><b>Alerts</b> when it runs hot, the battery is low or it has finished charging.</li>
       <li><b>Tasks:</b> see what is running and end a program that is stuck.</li></ul></div>
-    <div class="shots"><div class="phone"><img src="img/stats.webp" width="600" height="1231" loading="lazy" alt="Stats page showing processor and graphics load and temperatures"></div><div class="phone"><img src="img/home.webp" width="600" height="1231" loading="lazy" alt="Rabtix's home screen with a tile for each part"></div></div>
+    <div class="shots"><div class="phone"><img src="img/stats.webp" width="720" height="1560" loading="lazy" alt="Stats page showing processor and graphics load and temperatures"></div><div class="phone"><img src="img/home.webp" width="720" height="1560" loading="lazy" alt="Rabtix's home screen with a tile for each part"></div></div>
   </div>
   <div class="feat flip">
     <div><h3>Play, and turn it down</h3><ul>
@@ -217,7 +233,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
       <li><b>YouTube:</b> search on your phone, watch on the laptop.</li>
       <li><b>Sound by app,</b> brightness, lock, sleep and shut down.</li>
       <li><b>Keep awake</b> and power mode.</li></ul></div>
-    <div class="shots"><div class="phone"><img src="img/media.webp" width="600" height="1231" loading="lazy" alt="Media page with a song playing"></div><div class="phone"><img src="img/controls.webp" width="600" height="1231" loading="lazy" alt="Controls page with volume and brightness sliders"></div></div>
+    <div class="shots"><div class="phone"><img src="img/media.webp" width="720" height="1560" loading="lazy" alt="Media page with a song playing"></div><div class="phone"><img src="img/controls.webp" width="720" height="1560" loading="lazy" alt="Controls page with volume and brightness sliders"></div></div>
   </div>
   <div class="feat big">
     <div><h3>Use it from the next room</h3></div>
@@ -226,7 +242,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
   </div>
   <div class="feat big">
     <div><h3>Move things across</h3></div>
-    <div class="wide win"><picture><source srcset="img/window-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/window-light.webp" width="1280" height="823" loading="lazy" alt="The Rabtix window on a laptop, with a video crossing to the phone"></picture></div>
+    <div class="wide win"><picture><img src="img/window-light.webp" width="1280" height="800" loading="lazy" alt="The Rabtix window on a laptop, with a video crossing to the phone"></picture></div>
     <ul><li><b>Files of any size,</b> both ways. The other side is asked first.</li><li><b>Text, pictures and links.</b> Copy on one, paste on the other.</li><li><b>Ring my phone,</b> even on silent, and scan paper into a PDF.</li></ul>
   </div>
 </div></section>
@@ -275,7 +291,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
   <ul class="facts">
     <li><h3>No account</h3><p>Nothing to sign up for. The phone and laptop pair by scanning a code.</p></li>
     <li><h3>Straight from one to the other</h3><p>Files, copies and the screen go over your Wi‑Fi, not through a server of ours. There isn’t one.</p></li>
-    <li><h3>Not encrypted yet</h3><p>The link between phone and laptop isn’t encrypted, so use Rabtix on a Wi‑Fi you trust.</p></li>
+    <li><h3>Encrypted on the way</h3><p>Everything between your phone and laptop is encrypted, so others on the Wi‑Fi can’t read it.</p></li>
     <li><h3>When the internet is used</h3><p>Lyrics are looked up on lrclib.net using the song’s details, YouTube runs in your laptop’s browser, and paper scanning needs internet the first time.</p></li>
     <li><h3>This page</h3><p>It asks for no email and has no tracking. The downloads come from GitHub.</p></li>
   </ul>
@@ -298,6 +314,7 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
 <section class="band" id="new"><div class="in cols">
   <div class="head"><h2>What’s new</h2></div>
   <div>
+    <div class="ver"><b>0.16</b><p>A new name, Rabtix, with a new icon. The link between phone and laptop is encrypted.</p></div>
     <div class="ver"><b>0.15.1</b><p>A <b>Copy</b> button on every row of the laptop’s Copies page. A screenshot that Windows copies twice is listed once.</p></div>
     <div class="ver"><b>0.15.0</b><p>See the laptop’s screen beside the touchpad. Stay connected in the background. Quicker live screen.</p></div>
     <details><summary>Earlier versions</summary>
@@ -312,7 +329,16 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}footer a
 </div></section>
 </main>
 
-<footer><div class="in"><span>Rabtix for Windows and Android</span><a href="https://github.com/khaledwaleed100/dashy">Source code</a><a href="https://github.com/khaledwaleed100/dashy/releases">All versions</a><a href="#top">Back to top</a></div></footer>
+<footer><div class="in"><a class="brand" href="index.html"><svg viewBox="0 0 48.7 49.5" aria-hidden="true">
+      <path d="M5.1 9.7h32.1a4 4 0 0 1 4 4v18.9a4 4 0 0 1-4 4H5.1a4 4 0 0 1-4-4V13.7a4 4 0 0 1 4-4z" fill="#272a35" stroke="#b1b8ca" stroke-width="2.1" />
+      <rect y="39.3" width="24" height="3" rx="1.5" fill="#b1b8ca" />
+      <rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="#3b404f" />
+      <path d="M21 9.7h16.2a4 4 0 0 1 4 4v18.9a4 4 0 0 1-4 4H21" fill="none" stroke="#7f8390" stroke-width="2.1" />
+      <path d="M23.2 13.6q0-1 1-1h7.3c4.4 0 6.7 2.4 6.7 6.2q0 4.2-3.6 5.9l3.9 9h-5.6l-3.2-8.1h-1.4v8.1h-5.1zM28.3 16.7v4.6h2.2q2.4 0 2.4-2.3t-2.4-2.3z" fill-rule="evenodd" fill="#f0712f" />
+      <rect x="20.3" y="1" width="27.4" height="47.5" rx="6.5" fill="none" stroke="#eef5ff" stroke-width="2" />
+      <rect x="30.3" y="4.5" width="7.3" height="1.8" rx=".9" fill="#eef5ff" /><rect x="29.4" y="43.4" width="9.2" height="1.8" rx=".9" fill="#eef5ff" />
+    </svg> Rabtix</a><nav aria-label="More"><a href="index.html">Home</a><a href="#help">Help</a><a href="https://github.com/khaledwaleed100/dashy/releases">All versions</a></nav></div></footer>
+<a class="up" href="#top" aria-label="Back to top" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></a>
 
 <script>
 {
@@ -373,6 +399,8 @@ show('home',true);
 /* Shows what the page is about without a tap: the phone opens Media and the laptop starts playing. */
 if(!calm)setTimeout(()=>{if(!used&&scrollY<200){show('media',true);say('Media opened on the phone, and the laptop shows the song. Now you try.')}},1800);
 }
+/* The back-to-top button appears only once the page has been scrolled. */
+const up=document.querySelector('.up'),seen=()=>up.hidden=scrollY<500;addEventListener('scroll',seen,{passive:true});seen();
 </script>
 </body>
 </html>

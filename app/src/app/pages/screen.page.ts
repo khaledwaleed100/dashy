@@ -6,7 +6,7 @@ import { SAVE_FILE, savedText } from '../save-file';
 import { Session } from '../session';
 import { Skeleton } from '../skeleton';
 import { ZoomPane } from '../zoom-pane';
-import { has } from '../features';
+import { has, isAway } from '../features';
 import { onPageVisible } from '../page-visible';
 
 type Screen = { id: number; name: string; primary: boolean };
@@ -196,10 +196,12 @@ export class ScreenPage {
 
   private async capture(wanted: () => boolean): Promise<void> {
     const gen = this.gen, screenId = this.picked();
-    const maxSide = Math.min(2000, Math.max(800, Math.round(window.innerWidth * (window.devicePixelRatio || 1))));
+    // away from home the picture is smaller and lighter
+    const away = isAway(this.conn) ? { quality: 45 } : null;
+    const maxSide = Math.min(away ? 900 : 2000, Math.max(800, Math.round(window.innerWidth * (window.devicePixelRatio || 1))));
     this.busy.set(true);
     try {
-      const r = (await this.conn.send('screen.peek', screenId === undefined ? { maxSide } : { screenId, maxSide }, TIMEOUT_MS)) as Partial<Shot> | null;
+      const r = (await this.conn.send('screen.peek', screenId === undefined ? { maxSide, ...away } : { screenId, maxSide, ...away }, TIMEOUT_MS)) as Partial<Shot> | null;
       if (gen !== this.gen || !wanted()) return;
       const { jpeg, w, h, at } = r ?? {};
       if (typeof jpeg !== 'string' || !JPEG.test(jpeg) || !(Number(w) > 0) || !(Number(h) > 0)) throw new Error(FAILED);

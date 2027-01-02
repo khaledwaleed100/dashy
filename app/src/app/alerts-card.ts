@@ -3,7 +3,7 @@ import { CpuTempGuide } from './cpu-temp-guide';
 import type { AlertSettings } from './protocol';
 import { Session } from './session';
 import { Watch, onResume } from './watch';
-import { has, lacks } from './features';
+import { isAway, has, lacks } from './features';
 
 type Laptop = { settings: AlertSettings; cpuTemp: boolean; gpuTemp: boolean; normal: string[] };
 type Kind = keyof AlertSettings;
@@ -94,6 +94,8 @@ const ROWS: Row[] = [
             <button class="btn ghost rip" (click)="test()">Test alert</button>
             <p class="hint" role="status">{{ tested() }}</p>
           }
+        } @else if (away()) {
+          <p class="hint">The laptop's alert settings can be changed at home only.</p>
         } @else if (old()) {
           @if (!watch.status()) { <p class="warn">Update Rabtix on your laptop to use alerts.</p> }
         } @else if (session.conn.state() !== 'online') {
@@ -126,6 +128,7 @@ export class AlertsCard {
   // what became of the test alert; gone once the connection to the laptop changes
   protected readonly tested = linkedSignal({ source: () => this.watch.status()?.state, computation: () => '' });
   private readonly dragged = signal<Partial<Record<Limited, number>>>({});
+  protected readonly away = computed(() => this.conn.state() === 'online' && isAway(this.conn));
   protected readonly old = computed(() => this.conn.state() === 'online' && lacks(this.conn, 'alerts'));
   private readonly ready = computed(() => this.conn.state() === 'online' && has(this.conn, 'alerts'));
 

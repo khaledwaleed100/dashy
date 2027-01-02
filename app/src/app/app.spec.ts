@@ -101,4 +101,23 @@ describe('App', () => {
       expect(el.querySelector('app-home-button')).not.toBeNull();
     });
   });
+
+  it('says Home or Away, and away why the laptop is not there', async () => {
+    localStorage.setItem('pairing', '{"url":"ws://1.2.3.4:8787","id":"0123456789ab","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}');
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [provideRouter(routes), { provide: CONNECTION, useFactory: () => new Connection(() => ({ send() {}, close() {} }) as unknown as WebSocket) }] });
+    const f = await open();
+    const conn = TestBed.inject(CONNECTION);
+    const pill = () => (f.nativeElement as HTMLElement).querySelector('header .pill')!.textContent!.trim();
+    conn.state.set('online');
+    await f.whenStable(); f.detectChanges();
+    expect(pill()).toBe('Home');
+    conn.route.set('away');
+    f.detectChanges();
+    expect(pill()).toBe('Away');
+    conn.state.set('reconnecting'); conn.offlineSince.set(0); conn.awayProblem.set('off');
+    f.detectChanges();
+    expect((f.nativeElement as HTMLElement).textContent).toContain(PAIR_MESSAGES.awayOff);
+    conn.disconnect();
+  });
 });

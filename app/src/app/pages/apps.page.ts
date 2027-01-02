@@ -1,4 +1,5 @@
 import { Component, DestroyRef, type ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { AWAY_HOME_ONLY, isAway } from '../features';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
@@ -53,7 +54,9 @@ function pieces(name: string, ranges: [number, number][]): { t: string; hit: boo
     @if (add()) {
       <p class="lead" role="status">{{ quick.items().length < max ? 'Tap an app to add it.' : 'Tap one with a tick to remove it.' }} {{ quick.items().length }} of {{ max }} chosen.</p>
     }
-    @if (offline() && !all().length) {
+    @if (away()) {
+      <p class="note glass" role="status">{{ homeOnly }}</p>
+    } @else if (offline() && !all().length) {
       <p class="note glass" role="status">Your laptop isn't connected. Your apps will show here as soon as it is.</p>
     } @else if (loading() && !all().length) {
       <app-skeleton [rows]="6" />
@@ -82,7 +85,7 @@ function pieces(name: string, ranges: [number, number][]): { t: string; hit: boo
         }
       </ul>
     }
-    <button class="btn ghost refresh" type="button" [disabled]="reading()" (click)="load(true)">{{ reading() ? 'Reading the list…' : 'Refresh' }}</button>`,
+    @if (!away()) { <button class="btn ghost refresh" type="button" [disabled]="reading()" (click)="load(true)">{{ reading() ? 'Reading the list…' : 'Refresh' }}</button> }`,
   styles: `
     :host { display: block; overflow-anchor: none; } /* new results must not drag the page along with an old row */
     .start { margin-top: calc(var(--sat) * -1); }
@@ -159,6 +162,8 @@ export class AppsPage {
     onGot: (clean) => this.icons.update((m) => ({ ...m, ...clean })),
     batch: BATCH,
   });
+  protected readonly homeOnly = AWAY_HOME_ONLY;
+  protected readonly away = computed(() => this.conn.state() === 'online' && isAway(this.conn));
   private lastScroll = -Infinity;
   private pressed = { id: -1, y: 0, ignore: false };
   private arrived = 0;
@@ -177,7 +182,7 @@ export class AppsPage {
   constructor() {
     effect(() => { this.add(); this.arrived = Date.now(); });
     // Read the list as soon as the laptop answers, and again after a lost connection if there is still nothing to show.
-    effect(() => { if (this.conn.state() === 'online' && !untracked(this.all).length) untracked(() => void this.load(false)); });
+    effect(() => { if (this.conn.state() === 'online' && !this.away() && !untracked(this.all).length) untracked(() => void this.load(false)); });
     // Icons for the rows on screen and a little further.
     effect(() => {
       const at = this.firstRow();

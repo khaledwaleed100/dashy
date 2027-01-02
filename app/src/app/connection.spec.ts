@@ -434,3 +434,118 @@ describe('phoneModel', () => {
     expect(phoneModel('Mozilla/5.0 (X11; Linux x86_64)')).toBeUndefined();
   });
 });
+
+describe('Connection away from home', () => {
+  const P = { url: 'ws://1.2.3.4:8787', id: '0123456789ab', key: 'a'.repeat(64) };
+  const AWAY = { url: 'wss://relay.example', room: 'b'.repeat(64) };
+  type S = { route?: string; readyState: number; bufferedAmount: number; sent: string[]; closed: boolean; onopen: (() => void) | null; onmessage: ((e: { data: string }) => void) | null; onclose: ((e?: unknown) => void) | null; send(s: string): void; close(): void };
+  let socks: S[] = [], probes: S[] = [];
+  const fake = (route?: string): S => ({ route, readyState: 1, bufferedAmount: 0, sent: [], closed: false, onopen: null, onmessage: null, onclose: null, send(s) { this.sent.push(s); }, close() { this.closed = true; } });
+  let road = 'away';
+  const mk = () => new Connection(() => { const s = fake(road); socks.push(s); return s as unknown as WebSocket; }, () => 10, 6000, 8000,
+    () => { const s = fake(); probes.push(s); return s as unknown as WebSocket; });
+  const online = (c: Connection, extra: object = {}) => {
+    c.connect({ ...P, away: AWAY });
+    const s = socks.at(-1)!;
+    s.onopen!();
+    s.onmessage!({ data: JSON.stringify({ type: 'ready', ...extra }) });
+    return s;
+  };
+  const said = (s: S) => s.sent.map((m) => JSON.parse(m));
+  beforeEach(() => { socks = []; probes = []; road = 'away'; vi.useFakeTimers(); });
+  afterEach(() => vi.useRealTimers());
+
+  it('says which road it is on, and away it says it is still there every 2 s', () => {
+    const c = mk(), s = online(c);
+    expect(c.route()).toBe('away');
+    vi.advanceTimersByTime(4000);
+    expect(said(s).filter((m) => m.type === 'ping').length).toBe(2);
+    c.disconnect();
+    vi.advanceTimersByTime(10_000);
+    expect(said(s).filter((m) => m.type === 'ping').length).toBe(2);
+  });
+
+  it('at home it sends no pings and never looks elsewhere', () => {
+    road = 'home';
+    const c = mk(), s = online(c);
+    vi.advanceTimersByTime(7000);
+    expect(c.route()).toBe('home');
+    expect(said(s).filter((m) => m.type === 'ping')).toEqual([]);
+    vi.advanceTimersByTime(60_000);
+    expect(probes).toEqual([]);
+    c.disconnect();
+  });
+
+  it('waits longer away before calling the link dead', () => {
+    const c = mk(); online(c);
+    vi.advanceTimersByTime(14_000);
+    expect(c.state()).toBe('online');
+    vi.advanceTimersByTime(2500);
+    expect(c.state()).not.toBe('online');
+    c.disconnect();
+  });
+
+  it('moves are added up to about 30 a second; a button sends what is waiting first', () => {
+    const c = mk(), s = online(c);
+    for (let i = 0; i < 5; i++) expect(c.sendFast({ type: 'in', k: 'move', dx: 2, dy: 1 })).toBe(true);
+    c.sendFast({ type: 'in', k: 'btn', b: 'left', down: true });
+    expect(said(s).filter((m) => m.type === 'in')).toEqual([{ type: 'in', k: 'move', dx: 10, dy: 5 }, { type: 'in', k: 'btn', b: 'left', down: true }]);
+    c.sendFast({ type: 'in', k: 'scroll', dx: 0, dy: 3 });
+    c.sendFast({ type: 'in', k: 'scroll', dx: 0, dy: 3 });
+    vi.advanceTimersByTime(40);
+    expect(said(s).at(-1)).toEqual({ type: 'in', k: 'scroll', dx: 0, dy: 6 });
+    c.disconnect();
+  });
+
+  it('looks for home every 30 s, and moves back when it answers', () => {
+    const c = mk(), s = online(c);
+    const alive = setInterval(() => s.onmessage!({ data: '{"type":"stats"}' }), 3000);
+    vi.advanceTimersByTime(30_000);
+    expect(probes.length).toBe(1);
+    vi.advanceTimersByTime(5000); // no answer: let go of it
+    expect(probes[0].closed).toBe(true);
+    vi.advanceTimersByTime(25_000);
+    road = 'home';
+    probes[1].onopen!();
+    expect(probes[1].closed).toBe(true);
+    expect(s.closed).toBe(true);
+    const next = socks.at(-1)!;
+    next.onopen!(); next.onmessage!({ data: '{"type":"ready"}' });
+    expect(c.route()).toBe('home');
+    expect(c.state()).toBe('online');
+    clearInterval(alive);
+    c.disconnect();
+  });
+
+  it('keeps the relay the laptop names, and drops it when the laptop says none', () => {
+    const c = mk();
+    const saved: unknown[] = [];
+    c.onAway = (p) => saved.push(p.away);
+    road = 'home';
+    c.connect(P);
+    const s = socks.at(-1)!;
+    s.onopen!();
+    s.onmessage!({ data: JSON.stringify({ type: 'ready', away: AWAY }) });
+    s.onmessage!({ data: JSON.stringify({ type: 'ready', away: AWAY }) });
+    s.onmessage!({ data: JSON.stringify({ type: 'ready' }) }); // an older laptop says nothing
+    s.onmessage!({ data: JSON.stringify({ type: 'ready', away: null }) });
+    s.onmessage!({ data: JSON.stringify({ type: 'ready', away: { url: 'ws://evil', room: 'x' } }) });
+    expect(saved).toEqual([AWAY, undefined]);
+    c.disconnect();
+  });
+
+  it('says why away is not getting through', () => {
+    const c = mk();
+    c.connect({ ...P, away: AWAY });
+    socks[0].onclose!({ code: 4004, reason: 'away' });
+    expect(c.awayProblem()).toBe('off');
+    vi.advanceTimersByTime(20);
+    socks[1].onclose!({ code: 4029, reason: 'away' });
+    expect(c.awayProblem()).toBe('limit');
+    vi.advanceTimersByTime(40_000);
+    const s = socks.at(-1)!;
+    s.onopen!(); s.onmessage!({ data: '{"type":"ready"}' });
+    expect(c.awayProblem()).toBeNull();
+    c.disconnect();
+  });
+});

@@ -194,4 +194,14 @@ describe('TasksPage', () => {
     expect(send).toHaveBeenCalledWith('tasks.normal', { name: 'updater', on: true }, undefined);
     expect(sheet.querySelector('app-hold-button')).toBeTruthy();
   });
+
+  it('away from home says so, and asks the laptop for nothing', async () => {
+    const conn = TestBed.inject(CONNECTION) as unknown as { route?: () => string };
+    conn.route = () => 'away';
+    const { el } = await render();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(el.textContent).toContain('This works at home only.');
+    expect(cards(el)).toEqual([]);
+    expect(listCalls()).toBe(0);
+  });
 });

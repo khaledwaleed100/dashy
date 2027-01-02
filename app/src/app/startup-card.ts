@@ -2,7 +2,7 @@ import { Component, DestroyRef, computed, effect, inject, signal, untracked } fr
 import type { StartupInfo } from './protocol';
 import { Session } from './session';
 import { onResume } from './watch';
-import { has, lacks } from './features';
+import { AWAY_HOME_ONLY, has, lacks, isAway } from './features';
 
 const WAIT = 14_000; // the laptop gives itself 12 s: its own message should arrive first
 
@@ -17,6 +17,8 @@ const WAIT = 14_000; // the laptop gives itself 12 s: its own message should arr
             <span>Start Rabtix with Windows</span><i class="knob" aria-hidden="true"></i>
           </button>
           <p class="hint" role="status">{{ i.other ? 'Another Rabtix folder starts with Windows. Turn this on to use this one instead.' : 'It starts minimised and opens no browser page.' }}</p>
+        } @else if (away()) {
+          <p class="hint">{{ homeOnly }}</p>
         } @else if (old()) {
           <p class="hint">Update Rabtix on your laptop to use this.</p>
         } @else if (session.conn.state() !== 'online') {
@@ -39,6 +41,8 @@ export class StartupCard {
   protected readonly info = signal<StartupInfo | null>(null);
   protected readonly pending = signal(false);
   protected readonly failed = signal(false);
+  protected readonly homeOnly = AWAY_HOME_ONLY;
+  protected readonly away = computed(() => this.conn.state() === 'online' && isAway(this.conn));
   // the same release brought alerts and this, and only alerts is listed
   protected readonly old = computed(() => this.conn.state() === 'online' && lacks(this.conn, 'alerts'));
   private readonly ready = computed(() => this.conn.state() === 'online' && has(this.conn, 'alerts'));

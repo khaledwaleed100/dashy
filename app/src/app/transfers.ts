@@ -6,6 +6,7 @@ import { WATCH_PLUGIN, onResume } from './watch';
 /** What the laptop keeps free beyond the files themselves. */
 export const SPARE = 268_435_456;
 export const NO_ROOM = "Your laptop doesn't have enough free space for that.";
+export const HOME_ONLY_FILES = 'Sending files works at home only.';
 export const OLD_LAPTOP = 'Update Rabtix on your laptop to send files.';
 const ASKED = 'files-notify-asked';
 

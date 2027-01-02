@@ -6,8 +6,8 @@ import { PageHead } from '../page-head';
 import { savedText } from '../save-file';
 import { Session } from '../session';
 import { MAX_SAVE, ToPhone, type Download } from '../to-phone';
-import { OLD_LAPTOP, Transfers, laptopRoom, type Room } from '../transfers';
-import { lacks } from '../features';
+import { HOME_ONLY_FILES, OLD_LAPTOP, Transfers, laptopRoom, type Room } from '../transfers';
+import { isAway, lacks } from '../features';
 import { pageVisible } from '../page-visible';
 
 type Entry = { name: string; size: number };
@@ -32,6 +32,8 @@ export function timeLeft(s: number): string {
         <h2 id="send-h">Send to laptop</h2>
         @if (!transfers.supported) {
           <p class="hint">Files work in the Rabtix app on your phone.</p>
+        } @else if (away()) {
+          <p class="hint" role="status">{{ homeOnly }}</p>
         } @else if (old()) {
           <p class="hint" role="status">{{ oldText }}</p>
         } @else {
@@ -118,6 +120,8 @@ export class FilesPage {
   protected readonly max = MAX_SAVE;
   protected readonly emptyText = 'Put files in Downloads\\Rabtix\\To phone on your laptop';
   protected readonly oldText = OLD_LAPTOP;
+  protected readonly homeOnly = HOME_ONLY_FILES;
+  protected readonly away = computed(() => this.online() && isAway(this.conn));
   protected readonly fmt = formatBytes;
   protected readonly online = computed(() => this.conn.state() === 'online');
   protected readonly old = computed(() => this.online() && lacks(this.conn, 'xfer'));
@@ -153,7 +157,7 @@ export class FilesPage {
     effect(() => {
       this.ended();
       this.session.pairingId();
-      if (!this.transfers.supported || !this.online() || this.old() || !this.visible()) return;
+      if (!this.transfers.supported || !this.online() || this.away() || this.old() || !this.visible()) return;
       untracked(() => void laptopRoom(this.session).then((r) => this.room.set(r)));
     });
     effect((onCleanup) => {

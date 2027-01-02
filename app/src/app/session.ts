@@ -38,6 +38,7 @@ export class Session {
   constructor() {
     this.conn.onFiles = (message) => this.tellFiles((f) => f.pushed({ message }));
     this.conn.onKey = (p) => this.keep(p);
+    this.conn.onAway = (p) => localStorage.setItem(KEY, JSON.stringify(p));
     const stored = localStorage.getItem(KEY) ?? '';
     const saved = parsePairing(stored);
     if (saved) this.start(saved);

@@ -5,7 +5,7 @@
     <div class="brand"><app-logo />Rabtix</div>
     <div class="meta">
       @if (conn.stats()?.battery; as b) { <span class="bat">{{ b.charging ? 'Charging' : 'Battery' }} {{ b.percent }}%</span> }
-      <span class="pill" [class]="conn.state()"><i></i>{{ conn.state() === 'online' ? 'Online' : conn.state() === 'idle' ? 'Idle' : 'Connecting' }}</span>
+      <span class="pill" [class]="conn.state()"><i></i>{{ conn.state() === 'online' ? (conn.route() === 'away' ? 'Away' : 'Home') : conn.state() === 'idle' ? 'Idle' : 'Connecting' }}</span>
     </div>
   </header>
 </ng-template>
@@ -21,7 +21,7 @@
   } @else if (offline() && shell()) {
     <section class="notice glass" role="alert">
       <b>Laptop not reachable</b>
-      <span>{{ messages.unreachable }}</span>
+      <span>{{ conn.awayProblem() === 'off' ? messages.awayOff : conn.awayProblem() === 'limit' ? messages.awayLimit : messages.unreachable }}</span>
       <div class="acts"><button class="btn small" (click)="conn.retryNow()">Try now</button><button class="btn ghost small" (click)="scanAgain()">Scan QR again</button></div>
     </section>
   }

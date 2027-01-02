@@ -4,9 +4,9 @@ import { EXTRAS_PLUGIN, type SharedItem } from './native/extras';
 import { openOnLaptop, webLink } from './send-link';
 import { Session } from './session';
 import { Sheet } from './sheet';
-import { OLD_LAPTOP, Transfers } from './transfers';
+import { HOME_ONLY_FILES, OLD_LAPTOP, Transfers } from './transfers';
 import { onResume } from './watch';
-import { lacks } from './features';
+import { isAway, lacks } from './features';
 
 export const CONNECT_WAIT = 15_000;
 
@@ -111,7 +111,8 @@ export class ShareSheet {
 
   private async files(it: Extract<SharedItem, { kind: 'files' }>): Promise<void> {
     this.busy.set(true);
-    if (lacks(this.session.conn, 'xfer')) this.session.say(OLD_LAPTOP, true);
+    if (isAway(this.session.conn)) this.session.say(HOME_ONLY_FILES, true);
+    else if (lacks(this.session.conn, 'xfer')) this.session.say(OLD_LAPTOP, true);
     else {
       void this.router.navigateByUrl('/files');
       await this.transfers.send(it.files);

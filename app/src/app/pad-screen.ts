@@ -1,5 +1,5 @@
 import { Component, ElementRef, computed, effect, inject, signal, untracked } from '@angular/core';
-import { lacks } from './features';
+import { isAway, lacks } from './features';
 import { pageVisible } from './page-visible';
 import { Session } from './session';
 import { ZoomPane } from './zoom-pane';
@@ -8,6 +8,7 @@ type Shot = { jpeg: string; w: number; h: number; x: number; y: number }; // x, 
 
 const TIMEOUT_MS = 7000; // under the 8 s after which a silent link counts as dead: these questions never hold one open
 const BUSY_MS = 40; // between pictures while the pad is in use: a new one starts almost as soon as the last arrived
+const AWAY_MS = 200; // away from home: at most 5 a second, and smaller, for mobile data and the relay's free amount
 const REST_MS = 1000; // and once it has been left alone, to spare both batteries
 const RESTS_AFTER = 4000;
 const RETRY_MS = 2000;
@@ -81,7 +82,7 @@ export class PadScreen {
   // One picture at a time: a slow Wi-Fi gives fewer of them, never a queue of old ones.
   private async run(alive: () => boolean): Promise<void> {
     while (alive()) {
-      let wait = BUSY_MS;
+      let wait = isAway(this.conn) ? AWAY_MS : BUSY_MS;
       try {
         const shot = await this.ask();
         if (!alive()) return;
@@ -113,8 +114,9 @@ export class PadScreen {
 
   private async ask(): Promise<Shot> {
     // as sharp as it is shown: zooming in asks for a finer picture
-    const maxSide = Math.round(Math.min(2000, Math.max(800, this.el.clientWidth * (window.devicePixelRatio || 1) * this.pane.view().scale)));
-    const r = (await this.conn.send('screen.peek', { follow: true, maxSide, quality: 55 }, TIMEOUT_MS)) as { jpeg?: unknown; w?: unknown; h?: unknown; pointer?: { x?: unknown; y?: unknown } } | null;
+    const away = isAway(this.conn);
+    const maxSide = Math.round(Math.min(away ? 900 : 2000, Math.max(800, this.el.clientWidth * (window.devicePixelRatio || 1) * this.pane.view().scale)));
+    const r = (await this.conn.send('screen.peek', { follow: true, maxSide, quality: away ? 45 : 55 }, TIMEOUT_MS)) as { jpeg?: unknown; w?: unknown; h?: unknown; pointer?: { x?: unknown; y?: unknown } } | null;
     if (typeof r?.jpeg !== 'string' || !JPEG.test(r.jpeg) || !(Number(r.w) > 0) || !(Number(r.h) > 0)) throw new Error("Couldn't capture the screen. The laptop may be locked.");
     return { jpeg: r.jpeg, w: Number(r.w), h: Number(r.h), x: Number(r.pointer?.x) || 0, y: Number(r.pointer?.y) || 0 };
   }

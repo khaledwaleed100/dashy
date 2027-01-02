@@ -8,7 +8,7 @@ import type { TaskGroup } from '../protocol';
 import { ScrollFade } from '../scroll-fade';
 import { Session } from '../session';
 import { filterTasks, sortTasks, type TaskSort } from '../tasks-util';
-import { has } from '../features';
+import { AWAY_HOME_ONLY, isAway, has } from '../features';
 
 @Component({
   selector: 'app-tasks-page',
@@ -26,7 +26,7 @@ import { has } from '../features';
       @if (checks()) { <button class="chip" [attr.aria-pressed]="noWindow()" [class.on]="noWindow()" (click)="noWindow.set(!noWindow())">No window</button> }
     </div>
     <div class="scroll-area list">
-      @for (t of shown(); track t.name) {
+      @for (t of away() ? [] : shown(); track t.name) {
         <section class="glass task">
           <span class="tile" aria-hidden="true">{{ t.name.charAt(0).toUpperCase() }}</span>
           <div class="info">
@@ -47,7 +47,7 @@ import { has } from '../features';
           </div>
         </section>
       } @empty {
-        <p class="hint" role="status">{{ loaded() ? 'No matching programs.' : 'Reading your laptop…' }}</p>
+        <p class="hint" role="status">{{ away() ? homeOnly : loaded() ? 'No matching programs.' : 'Reading your laptop…' }}</p>
       }
     </div>
     <p class="hint">Closing a program loses its unsaved work. Closing parts of Windows can disturb the laptop.</p>
@@ -85,6 +85,8 @@ export class TasksPage {
   protected readonly query = signal('');
   private readonly all = signal<TaskGroup[]>([]);
   protected readonly loaded = signal(false);
+  protected readonly homeOnly = AWAY_HOME_ONLY;
+  protected readonly away = computed(() => this.conn.state() === 'online' && isAway(this.conn));
   protected readonly checks = computed(() => has(this.conn, 'hidden'));
   protected readonly noWindow = signal(false);
   protected readonly details = signal<string | null>(null);
@@ -100,7 +102,7 @@ export class TasksPage {
     inject(DestroyRef).onDestroy(() => asked.unsubscribe());
     // Refresh every 2 s while this page is open and the link is up; one request at a time, a failure keeps the last list.
     effect((onCleanup) => {
-      if (this.conn.state() !== 'online') return;
+      if (this.conn.state() !== 'online' || this.away()) return;
       void this.refresh();
       const id = setInterval(() => void this.refresh(), 2000);
       onCleanup(() => clearInterval(id));

@@ -89,6 +89,19 @@ try {
   await until(() => page.locator('app-pad-screen img').count());
   console.log('ok: the screen arrives');
   await shot('away-touchpad');
+  {
+    // a finger across the pad: the pointer on the picture moves with it, not with the next picture
+    const ptr = () => page.locator('app-pad-screen .ptr').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).m41);
+    const box = await page.locator('app-touchpad-page .pad').boundingBox();
+    const before = await ptr();
+    await page.mouse.move(box.x + 40, box.y + 80);
+    await page.mouse.down();
+    const seen = [];
+    for (let i = 1; i <= 12; i++) { await page.mouse.move(box.x + 40 + i * 12, box.y + 80); await wait(16); seen.push(await ptr()); }
+    await page.mouse.up();
+    assert.ok(Math.max(...seen) > before + 12, `the pointer did not follow the finger: ${before} -> ${seen.map(Math.round)}`);
+    console.log(`ok: the pointer follows the finger at once (${new Set(seen.map(Math.round)).size} places in 12 steps)`);
+  }
   await page.setViewportSize({ width: 390, height: 844 });
 
   for (const path of ['/controls', '/media', '/clipboard', '/stats', '/files', '/tasks', '/apps', '/settings']) {

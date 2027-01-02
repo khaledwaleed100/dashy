@@ -1,6 +1,7 @@
-import { Component, ElementRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { isAway, lacks } from './features';
 import { pageVisible } from './page-visible';
+import { PointerGlide } from './pointer-glide';
 import { Session } from './session';
 import { ZoomPane } from './zoom-pane';
 
@@ -48,9 +49,12 @@ export class PadScreen {
   private readonly visible = pageVisible();
   protected readonly says = computed(() => (this.old() ? 'Update Rabtix on your laptop to see its screen here.'
     : !this.online() ? 'Connect to your laptop to see its screen.' : this.error() || (this.shot() ? '' : 'Getting the picture…')));
+  private readonly glide = new PointerGlide();
+  private readonly pointer = signal<{ x: number; y: number } | null>(null); // in the picture's pixels
+  private frame = 0;
   protected readonly at = computed(() => {
-    const s = this.shot(), v = this.pane.view(), f = this.pane.size();
-    return s ? { x: v.x + (s.x / s.w) * f.w * v.scale, y: v.y + (s.y / s.h) * f.h * v.scale } : { x: 0, y: 0 };
+    const s = this.shot(), p = this.pointer(), v = this.pane.view(), f = this.pane.size();
+    return s && p ? { x: v.x + (p.x / s.w) * f.w * v.scale, y: v.y + (p.y / s.h) * f.h * v.scale } : { x: 0, y: 0 };
   });
   private usedAt = Date.now();
   private hurry: (() => void) | null = null; // ends a resting wait
@@ -62,6 +66,13 @@ export class PadScreen {
       ro.observe(this.el);
       onCleanup(() => ro.disconnect());
     });
+    let pairing: string | null = null;
+    effect(() => {
+      const id = this.session.pairingId();
+      if (pairing !== null && id !== pairing) untracked(() => this.glide.reset()); // another laptop
+      pairing = id;
+    });
+    inject(DestroyRef).onDestroy(() => cancelAnimationFrame(this.frame));
     effect((onCleanup) => {
       this.session.pairingId();
       if (!this.online() || !this.visible() || this.old()) return;
@@ -77,6 +88,29 @@ export class PadScreen {
     this.hurry?.();
   }
 
+  /** The finger just moved the laptop's pointer by this much: show it at once, without waiting for a picture. */
+  moved(dx: number, dy: number): void {
+    this.glide.sent(dx, dy);
+    this.animate();
+  }
+
+  // Frames run only while the pointer has somewhere to go.
+  private animate(): void {
+    if (this.frame) return;
+    const tick = () => {
+      this.frame = this.glide.step() ? requestAnimationFrame(tick) : 0;
+      this.place();
+    };
+    this.frame = requestAnimationFrame(tick);
+  }
+
+  private place(): void {
+    const s = this.shot(), p = this.glide.at(), was = this.pointer();
+    this.pointer.set(p);
+    // only when it moved: a part looked up by hand stays put
+    if (s && p && (!was || Math.abs(was.x - p.x) / s.w > 0.002 || Math.abs(was.y - p.y) / s.h > 0.002)) this.pane.reveal(p.x / s.w, p.y / s.h);
+  }
+
   protected down(e: PointerEvent): void { if (this.shot()) this.pane.down(e); }
 
   // One picture at a time: a slow Wi-Fi gives fewer of them, never a queue of old ones.
@@ -84,9 +118,10 @@ export class PadScreen {
     while (alive()) {
       let wait = isAway(this.conn) ? AWAY_MS : BUSY_MS;
       try {
+        const asked = this.glide.mark();
         const shot = await this.ask();
         if (!alive()) return;
-        this.show(shot);
+        this.show(shot, asked);
         this.error.set('');
         if (Date.now() - this.usedAt > RESTS_AFTER) wait = REST_MS;
       } catch (e) {
@@ -102,14 +137,18 @@ export class PadScreen {
     }
   }
 
-  private show(next: Shot): void {
+  private show(next: Shot, asked: number): void {
     const prev = this.shot();
     this.shot.set(next);
     // the same screen at another sharpness keeps the zoom; another screen's shape goes back to fit
-    if (!prev || Math.abs(prev.w / prev.h - next.w / next.h) > 0.02) this.pane.reset(next);
-    const x = next.x / next.w, y = next.y / next.h;
-    // only when it moved: a part looked up by hand stays put
-    if (!prev || Math.abs(prev.x / prev.w - x) > 0.002 || Math.abs(prev.y / prev.h - y) > 0.002) this.pane.reveal(x, y);
+    if (!prev || Math.abs(prev.w / prev.h - next.w / next.h) > 0.02) {
+      this.pane.reset(next);
+      this.glide.reset();
+      this.pointer.set(null);
+    }
+    this.glide.picture(next, asked);
+    this.place();
+    this.animate();
   }
 
   private async ask(): Promise<Shot> {

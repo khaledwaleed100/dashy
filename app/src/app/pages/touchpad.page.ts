@@ -164,7 +164,7 @@ export class TouchpadPage {
   private sendTail: Promise<unknown> | null = null; // while a long paste is still going out, later typing waits behind it
 
   private readonly batcher = createBatcher({
-    send: (dx, dy) => { this.conn.sendFast({ type: 'in', k: 'move', dx, dy }); },
+    send: (dx, dy) => { if (this.conn.sendFast({ type: 'in', k: 'move', dx, dy })) this.padScreen()?.moved(dx, dy); },
     speed: () => SPEEDS.find((s) => s.id === this.speed())?.k ?? 1.4,
   });
 

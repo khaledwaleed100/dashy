@@ -5,7 +5,8 @@ export const CHUNK = 65_518; // 65535 minus the 16-byte tag and the flag
 const VERSION = 2;
 const ID = /^(pair|local|[0-9a-f]{12})$/;
 
-export const prologue = (id: string): Buffer => Buffer.from(`dashy/2|${id}`);
+// Away has its own, so a handshake made for one road can't be moved to the other to gain what home allows.
+export const prologue = (id: string, away = false): Buffer => Buffer.from(away ? `dashy/2|away|${id}` : `dashy/2|${id}`);
 
 export const helloFrame = (id: string, message: Uint8Array): Buffer =>
   Buffer.concat([Buffer.of(VERSION, id.length), Buffer.from(id, 'ascii'), message]);

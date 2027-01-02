@@ -1,6 +1,8 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { respond, type Session } from './noise.ts';
 import { createJoiner, parseHello, prologue, records } from './secure.ts';
+import { allowed } from './away/policy.ts';
+import type { RelayedSocket } from './away/virtualSocket.ts';
 import type { Keyring } from './phones.ts';
 import { fakeStats } from './fakeStats.ts';
 import { createClipboardHub, memoryClipFiles, noClipboard, type ClipboardHub, type ClipFiles, type ClipSource } from './clipboard.ts';
@@ -17,7 +19,8 @@ import { stamp } from './log.ts';
 
 export const isLoopback = (address: string | undefined) => address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 
-export type ServerOpts = { port: number; info?: { name: string; version: string }; keys: Keyring; onOldPhone?: () => void; onPhoneAdded?: () => void; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub; heartbeat?: { pingMs?: number; deadMs?: number }; watch?: WatchOpts; xfer?: Xfer; phoneLink?: PhoneLink; filesHeartbeat?: { pingMs?: number; deadMs?: number } };
+export type ServerOpts = { port: number; info?: { name: string; version: string }; keys: Keyring; onOldPhone?: () => void; onPhoneAdded?: () => void; intervalMs?: number; helloTimeoutMs?: number; getStats?: () => Promise<Stats> | Stats; dispatch?: (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; media?: MediaSource; lyrics?: (t: NowPlaying) => Promise<Lyrics | null>; clipboard?: ClipSource; clipFiles?: ClipFiles; clipReadTimeoutMs?: number; timeouts?: { normalMs?: number; slowMs?: number; perCommandMs?: Partial<Record<Cmd, number>> }; dispatchFor?: (clipboard: ClipboardHub) => (cmd: Cmd, args?: CmdArgs) => Promise<unknown>; input?: InputHub; heartbeat?: { pingMs?: number; deadMs?: number }; watch?: WatchOpts; xfer?: Xfer; phoneLink?: PhoneLink; filesHeartbeat?: { pingMs?: number; deadMs?: number };
+  away?: { info(): { url: string; room: string } | null; ask(): boolean; asked?(): void }; awayDeadMs?: number };
 
 const SLOW_COMMANDS = new Set<Cmd>(['pc.boost']); // trimming every app's memory takes many seconds on a real laptop
 // Commands with their own limit. Each is shorter than what the phone waits (setBrowser 15 s, signin 20 s, clip.get 30 s, tasks.info 45 s, tasks.scan 150 s), so the laptop's own message always arrives first.
@@ -31,11 +34,15 @@ const MAX_UNSIGNED = 32, MAX_UNSIGNED_EACH = 8; // connections not signed in yet
 const QR_LIMIT = 10_000; // how long a connection made with the QR code's secret lasts
 const OLD_PHONE_EVERY = 60_000; // one notice a minute about an app that needs updating
 const FEATURES = ['watch', 'history', 'alerts', 'xfer', 'link', 'sent', 'ring', 'discord', 'hidden', 'follow'];
+const AWAY_FEATURES = ['history', 'link', 'sent', 'follow'];
+// Away: data is the phone's, and the relay's free amount, so less of both. Control is asked about for an hour at a time.
+const AWAY_STATS_EVERY = 3, ALLOW_FOR = 60 * 60_000, REFUSE_FOR = 5 * 60_000, ASK_FOR = 30_000;
+const HOME_ONLY = 'That works at home only.', ASKING = 'Allow it on your laptop first: Rabtix is asking there.', SAID_NO = 'The laptop said no.';
 // A phone's "files" connections: its background service moving file bytes. They hear no stats and are not phones.
 const MAX_FILE_SOCKETS = 4, MAX_FILE_MESSAGE = 400_000;
 const fileLimit = (cmd: Cmd) => (cmd === 'xfer.end' ? 60_000 : 30_000);
 
-export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; phoneName(): string; broadcast(m: ServerMsg): void; alert(a: Alert): Promise<void>; rekey(): void; toFiles(device: string, m: ServerMsg): void; sendTo(conn: unknown, m: ServerMsg): void }> {
+export function startServer(o: ServerOpts): Promise<{ port: number; close(): Promise<void>; phones(): number; phoneName(): string; broadcast(m: ServerMsg): void; alert(a: Alert): Promise<void>; rekey(): void; toFiles(device: string, m: ServerMsg): void; sendTo(conn: unknown, m: ServerMsg): void; adopt(socket: RelayedSocket): void; asking(): { id: string; name: string } | null; answer(id: string, allow: boolean): void }> {
   const { intervalMs = 1000, helloTimeoutMs = 3000, getStats = fakeStats, media = noMedia, lyrics = createLyricsFetcher(), clipboard = noClipboard } = o;
   const { normalMs = 5000, slowMs = 35_000, perCommandMs = COMMAND_TIMEOUTS_MS } = o.timeouts ?? {};
   const { pingMs = 2000, deadMs = 5000 } = o.heartbeat ?? {}; // a phone whose Wi-Fi died is noticed within deadMs (a browser answers pings by itself)
@@ -45,6 +52,21 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     const authed = new Set<WebSocket>();
     const names = new WeakMap<WebSocket, string>(); // what each phone calls itself
     const live = createLiveness(deadMs); // answered a ping, sent something, or bytes are still arriving
+    const awayLive = createLiveness(o.awayDeadMs ?? 10_000); // a phone on mobile data: only what it says counts
+    const away = new Set<WebSocket>(); // the connections that came through the relay
+    const sockets = new Set<WebSocket>(); // every connection, of both kinds
+    const lifeOf = (ws: WebSocket) => (away.has(ws) ? awayLive : live);
+    const control = new Map<string, { allow: boolean; until: number }>(); // what the laptop answered, by phone
+    let question: { id: string; name: string; until: number } | null = null;
+    const asking = () => { if (question && Date.now() > question.until) question = null; return question && { id: question.id, name: question.name }; };
+    // null: go ahead. Otherwise what to tell the phone.
+    const mayControl = (id: string, name: string): string | null => {
+      if (!o.away?.ask()) return null;
+      const said = control.get(id);
+      if (said && Date.now() < said.until) return said.allow ? null : SAID_NO;
+      if (!asking()) { question = { id, name, until: Date.now() + ASK_FOR }; o.away.asked?.(); }
+      return ASKING;
+    };
     const sockOf = (ws: WebSocket) => (ws as unknown as { _socket?: { bytesRead?: number; bytesWritten?: number } })._socket;
     const bytesOf = (ws: WebSocket): number => sockOf(ws)?.bytesRead ?? 0;
     const writtenOf = (ws: WebSocket): number => sockOf(ws)?.bytesWritten ?? 0;
@@ -115,9 +137,13 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
 
     const watchers = createWatchers({ missed: () => [], status: () => statusOf(null, 0), ...o.watch, send, bytesOf });
 
-    const hub = createMediaHub({ source: media, lyrics, emit: (m) => authed.forEach((ws) => send(ws, m)) });
+    // what everyone signed in hears; from away, clipboard pictures stay home
+    const textOnly = (m: ServerMsg): ServerMsg | null => (m.type === 'clipList' ? { ...m, items: m.items.filter((i) => i.kind === 'text') } : m.type === 'clipAdd' && m.item.kind !== 'text' ? null : m);
+    const deliver = (ws: WebSocket, m: ServerMsg) => { const out = away.has(ws) ? textOnly(m) : m; if (out) send(ws, out); };
+    const everyone = (m: ServerMsg) => authed.forEach((ws) => deliver(ws, m));
+    const hub = createMediaHub({ source: media, lyrics, emit: everyone });
     const clipFiles = o.clipFiles ?? memoryClipFiles().files; // picture files; in memory unless the laptop provides a temp folder
-    const clip = createClipboardHub({ source: clipboard, files: clipFiles, emit: (m) => authed.forEach((ws) => send(ws, m)), readTimeoutMs: o.clipReadTimeoutMs, log: (m) => console.warn(`${stamp()} ${m}`) });
+    const clip = createClipboardHub({ source: clipboard, files: clipFiles, emit: everyone, readTimeoutMs: o.clipReadTimeoutMs, log: (m) => console.warn(`${stamp()} ${m}`) });
     const dispatch = o.dispatchFor ? o.dispatchFor(clip) : (o.dispatch ?? createDispatcher(fakeControls(), { clipboard: clip, input: o.input }));
     let clipBusy = false;
     const clipTick = setInterval(async () => {
@@ -133,13 +159,14 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
       try { await hub.poll(); } finally { mediaBusy = false; }
     }, intervalMs);
 
-    let busy = false; // skip a tick rather than pile up if a reading is slow
+    let busy = false, ticks = 0; // skip a tick rather than pile up if a reading is slow
     const tick = setInterval(async () => {
       if (busy || authed.size === 0) return;
       busy = true;
       try {
         const m: ServerMsg = { type: 'stats', ...(await getStats()) };
-        authed.forEach((ws) => send(ws, m));
+        const alsoAway = ticks++ % AWAY_STATS_EVERY === 0;
+        authed.forEach((ws) => { if (alsoAway || !away.has(ws)) send(ws, m); });
       } catch (e) {
         console.error('stats failed:', (e as Error).message);
       } finally {
@@ -149,7 +176,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
 
     const beat = setInterval(() => {
       for (const ws of authed) {
-        if (!live.alive(ws, bytesOf(ws), writtenOf(ws), ws.bufferedAmount)) { ws.terminate(); continue; } // its 'close' releases whatever it held
+        if (!lifeOf(ws).alive(ws, bytesOf(ws), writtenOf(ws), ws.bufferedAmount)) { ws.terminate(); continue; } // its 'close' releases whatever it held
         try { ws.ping(); } catch { /* socket already going away */ }
       }
     }, pingMs);
@@ -161,9 +188,11 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
     let oldPhoneAt = -Infinity;
     // Keys replaced or dropped, and whatever still holds the old QR secret, must not stay connected.
     const cutStale = () => { for (const [ws, id] of keyIds) if (id === 'pair' || (id !== 'local' && !o.keys.psk(id))) ws.terminate(); };
-    wss.on('connection', (ws, req) => {
+    // One connection, however it got here: from this network, or relayed from away (which may do less).
+    const accept = (ws: WebSocket, from: string, origin: string | undefined, isAway: boolean) => {
+      sockets.add(ws);
+      if (isAway) away.add(ws);
       ws.on('error', () => ws.terminate());
-      const from = req.socket.remoteAddress ?? '';
       if (unsigned.size >= MAX_UNSIGNED || [...unsigned.values()].filter((a) => a === from).length >= MAX_UNSIGNED_EACH) return ws.terminate();
       unsigned.set(ws, from);
       let turnedAway = false;
@@ -186,12 +215,13 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         o.phoneLink?.leave(ws);
         if (filer) dropFiler(filer.device, ws);
         const was = authed.delete(ws);
-        live.remove(ws);
+        lifeOf(ws).remove(ws);
+        sockets.delete(ws); away.delete(ws);
         const mine = held.get(ws); held.delete(ws);
         // the last phone left, or this one still held a button (its phone may already be reconnected on a new socket): nothing may stay held down
         if (was && o.input && (authed.size === 0 || (mine && mine.size > 0))) releaseInput();
       });
-      ws.on('pong', () => { if (authed.has(ws)) live.heard(ws); else if (filer) fileLive.heard(ws); else watchers.heard(ws); });
+      ws.on('pong', () => { if (authed.has(ws)) lifeOf(ws).heard(ws); else if (filer) fileLive.heard(ws); else watchers.heard(ws); });
       ws.on('ping', () => { if (filer) fileLive.heard(ws); else watchers.heard(ws); });
       let key = ''; // the id the handshake was made with
       let welcomed = false;
@@ -204,10 +234,12 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         }
         const hello = parseHello(frame);
         // the key for this computer: from this computer, and not from a web page open on it
-        const psk = hello && (hello.id !== 'local' || (isLoopback(req.socket.remoteAddress) && !req.headers.origin)) ? o.keys.psk(hello.id) : null;
+        // away: only a phone's own key. No pairing, and no key for this computer, from out there.
+        const mayUse = !!hello && (isAway ? hello.id !== 'pair' && hello.id !== 'local' : hello.id !== 'local' || (isLoopback(from) && !origin));
+        const psk = hello && mayUse ? o.keys.psk(hello.id) : null;
         if (!hello || !psk) return refuse(1008, 'unauthorized');
         try {
-          const { message, session } = respond(psk, hello.message, { prologue: prologue(hello.id) });
+          const { message, session } = respond(psk, hello.message, { prologue: prologue(hello.id, isAway) });
           key = hello.id;
           ws.send(message);
           sessions.set(ws, session);
@@ -233,8 +265,9 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         }
         const msg = parseClientMsg(data.toString(), welcomed ? MAX_AUTHED_MESSAGE : 4096);
         if (authed.has(ws)) {
-          live.heard(ws);
+          lifeOf(ws).heard(ws);
           if (msg?.type === 'in') {
+            if (isAway && mayControl(key, names.get(ws) ?? '') !== null) return;
             if (data.toString().length > 4096) return;
             if (msg.k === 'btn') { let h = held.get(ws); if (!h) held.set(ws, h = new Set()); if (msg.down) h.add(msg.b); else h.delete(msg.b); }
             try { o.input?.fast(msg, ws); } catch { /* a bad move never hurts the connection */ }
@@ -242,6 +275,11 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
           }
           if (msg?.type !== 'cmd') return;
           if (msg.cmd === 'input.release') held.clear(); // everything is let go, whichever phone pressed it
+          if (isAway) {
+            const may = allowed(msg.cmd, msg.args);
+            const no = may === 'no' ? HOME_ONLY : may === 'control' ? mayControl(key, names.get(ws) ?? '') : null;
+            if (no) return send(ws, { type: 'result', id: msg.id, ok: false, error: no });
+          }
           try {
             const result = await Promise.race([
               dispatch(msg.cmd, msg.args),
@@ -257,15 +295,15 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         // Decrypting it proves the phone holds the key (a copied first frame alone does not).
         if (msg?.type !== 'hello') return refuse(1008, 'unauthorized');
         // the key for this computer only asks whether Rabtix is here; the QR secret only gets a phone its own key
-        if ((key === 'local' && msg.role !== 'watch') || (key === 'pair' && msg.role !== undefined)) return refuse(1008, 'unauthorized');
+        if ((key === 'local' && msg.role !== 'watch') || (key === 'pair' && msg.role !== undefined) || (isAway && msg.role !== undefined)) return refuse(1008, 'unauthorized');
         clearTimeout(timer);
         unsigned.delete(ws);
         welcomed = true;
         let added = false;
         try { added = o.keys.signedIn(key); } catch (e) { console.warn(`${stamp()} could not save the phone's key: ${(e as Error).message}`); }
         if (added) { cutStale(); o.onPhoneAdded?.(); }
-        const ready: ServerMsg = { type: 'ready', ...(o.info ? { name: o.info.name, version: o.info.version } : {}), ...(o.watch ? { features: FEATURES } : {}) };
-        const can = msg.can ?? [];
+        const ready: ServerMsg = { type: 'ready', ...(o.info ? { name: o.info.name, version: o.info.version } : {}), ...(o.watch ? { features: isAway ? AWAY_FEATURES : FEATURES } : {}), ...(o.away && key !== 'pair' && key !== 'local' ? { away: o.away.info() } : {}) };
+        const can = (msg.can ?? []).filter((c) => !isAway || c === 'link' || c === 'sent'); // files stay home
         if (key === 'pair') { // nothing else is heard or said on this connection
           qrTimer = setTimeout(() => ws.close(1000, 'done'), QR_LIMIT);
           if (!can.includes('key')) return send(ws, ready); // a test of the code
@@ -295,13 +333,14 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         }
         authed.add(ws);
         names.set(ws, msg.name ?? '');
-        live.add(ws, bytesOf(ws), writtenOf(ws), ws.bufferedAmount);
+        lifeOf(ws).add(ws, bytesOf(ws), writtenOf(ws), ws.bufferedAmount);
         send(ws, ready);
         hub.snapshot().forEach((m) => send(ws, m)); // late joiners get the current song at once
-        send(ws, clip.snapshot());
+        deliver(ws, clip.snapshot());
         enter('app');
       });
-    });
+    };
+    wss.on('connection', (ws, req) => accept(ws, req.socket.remoteAddress ?? '', req.headers.origin, false));
     wss.on('listening', () => {
       // only once we own the port: a second agent that fails with PORT_IN_USE must not delete the running agent's pictures
       clipFiles.clearAll().catch((e) => console.error('clipboard clean-up failed:', (e as Error).message)); // pictures left from an earlier run
@@ -309,13 +348,21 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         port: (wss.address() as { port: number }).port,
         phones: () => authed.size,
         phoneName: () => (authed.size === 1 ? names.get([...authed][0]) ?? '' : ''), // '' when unknown or not just one
-        broadcast: (m: ServerMsg) => authed.forEach((ws) => send(ws, m)),
+        broadcast: everyone,
+        adopt: (socket: RelayedSocket) => accept(socket as unknown as WebSocket, 'away', undefined, true),
+        asking,
+        answer: (id: string, allow: boolean) => {
+          if (question?.id !== id) return;
+          question = null;
+          control.set(id, { allow, until: Date.now() + (allow ? ALLOW_FOR : REFUSE_FOR) });
+        },
         alert: (a: Alert) => watchers.alert(a), // to watchers only
         toFiles: (device: string, m: ServerMsg) => { const ws = filers.get(device); if (ws) send(ws, m); },
         sendTo: (conn: unknown, m: ServerMsg) => send(conn as WebSocket, m),
         // A new pairing code (the keys are already replaced): every phone and watcher is cut off at once.
         rekey: () => {
-          for (const ws of wss.clients) { watchers.remove(ws); authed.delete(ws); o.phoneLink?.leave(ws); ws.terminate(); }
+          for (const ws of sockets) { watchers.remove(ws); authed.delete(ws); o.phoneLink?.leave(ws); ws.terminate(); }
+          control.clear(); question = null;
           // nothing offered or sent under the old code goes on
           for (const t of o.xfer?.list() ?? []) void o.xfer!.cancel(t.id);
           o.phoneLink?.clear();
@@ -324,7 +371,7 @@ export function startServer(o: ServerOpts): Promise<{ port: number; close(): Pro
         close: () => new Promise<void>((r) => {
           clearInterval(tick); clearInterval(mediaTick); clearInterval(clipTick); clearInterval(beat); clearInterval(fileBeat);
           watchers.close();
-          wss.clients.forEach((c) => c.terminate());
+          sockets.forEach((c) => c.terminate());
           wss.close(() => r());
         }),
       });

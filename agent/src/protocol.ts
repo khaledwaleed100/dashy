@@ -70,7 +70,7 @@ export type YtAccount = { signedIn: boolean; avatar: string | null; name: string
 export type WatchStatus = { cpu: number | null; temp: number | null; battery: number | null; plugged: boolean | null };
 
 export type ServerMsg =
-  | { type: 'ready'; name?: string; version?: string; features?: string[] }
+  | { type: 'ready'; name?: string; version?: string; features?: string[]; away?: { url: string; room: string } | null }
   | ({ type: 'alert' } & Alert) // watchers only
   | ({ type: 'status' } & WatchStatus) // watchers only
   | ({ type: 'stats' } & Stats)

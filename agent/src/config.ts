@@ -10,7 +10,9 @@ export type Phone = { id: string; key: string; confirmed: boolean }; // confirme
 
 export type Config = { token: string; port: number; pairSecret: string; phones: Phone[]; browser?: BrowserId; alerts?: AlertSettings; windowHintShown?: boolean;
   receivedDir?: string; // where files from the phone go; unset = the usual folder
-  look?: Look; widget?: { on: boolean; x?: number; y?: number }; recentCopies?: boolean };
+  look?: Look; widget?: { on: boolean; x?: number; y?: number }; recentCopies?: boolean;
+  away?: { on: boolean; ask: boolean; secret: string }; // "Use away from home"; secret: this laptop's room on the relay
+  relay?: string }; // another relay than the usual one
 
 export type ConfigDeps = { read?: (file: string) => string; sleep?: (ms: number) => void; patient?: boolean }; // patient: at sign-in
 
@@ -43,7 +45,7 @@ function readConfig(file: string, deps: ConfigDeps): (Config & { fresh?: boolean
   try {
     const c = JSON.parse(text.replace(/^\uFEFF/, '')); // Notepad adds a BOM
     if (typeof c.token !== 'string' || !c.token) return 'damaged';
-    const { browser, alerts, port, receivedDir, look, widget, recentCopies, pairSecret, phones, ...rest } = c;
+    const { browser, alerts, port, receivedDir, look, widget, recentCopies, pairSecret, phones, away, relay, ...rest } = c;
     return {
       ...rest, // no pairSecret: from before encryption, when the token travelled unprotected, so it is replaced too
       ...(isSecret(pairSecret) ? { pairSecret } : { pairSecret: newSecret(), token: randomBytes(16).toString('hex'), fresh: true }), phones: readPhones(phones), port: Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 8787, // a bad port is not worth the pairing
@@ -52,6 +54,8 @@ function readConfig(file: string, deps: ConfigDeps): (Config & { fresh?: boolean
       ...(look === undefined ? {} : { look: readLook(look) }),
       ...(typeof widget?.on === 'boolean' ? { widget: { on: widget.on, ...(Number.isInteger(widget.x) && Number.isInteger(widget.y) ? { x: widget.x, y: widget.y } : {}) } } : {}),
       ...(typeof recentCopies === 'boolean' ? { recentCopies } : {}),
+      ...(typeof away?.on === 'boolean' && isSecret(away.secret) ? { away: { on: away.on, ask: away.ask === true, secret: away.secret } } : {}),
+      ...(typeof relay === 'string' && relay ? { relay } : {}),
     };
   } catch { return 'damaged'; }
 }

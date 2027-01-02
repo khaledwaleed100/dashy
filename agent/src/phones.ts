@@ -12,12 +12,13 @@ export type Keyring = {
   enrol(): { id: string; key: string };
   signedIn(id: string): boolean; // true the first time a new phone uses its key: it has joined, and the QR secret is replaced
   reset(): void; // "New code": every phone has to scan again
+  confirmedKeys(): Buffer[]; // of the phones that have joined
 };
 
 export function createKeyring(config: Config, save: () => void): Keyring {
   // Saved, or not changed at all.
   const change = (edit: () => void) => {
-    const before = { token: config.token, pairSecret: config.pairSecret, phones: config.phones.map((p) => ({ ...p })) };
+    const before = { token: config.token, pairSecret: config.pairSecret, phones: config.phones.map((p) => ({ ...p })), ...(config.away ? { away: config.away } : {}) };
     edit();
     try { save(); } catch (e) { Object.assign(config, before); throw e; }
   };
@@ -53,8 +54,10 @@ export function createKeyring(config: Config, save: () => void): Keyring {
       });
       return true;
     },
+    confirmedKeys: () => config.phones.filter((p) => p.confirmed).map((p) => Buffer.from(p.key, 'hex')),
     reset() {
       change(() => {
+        if (config.away) config.away = { ...config.away, secret: randomBytes(32).toString('hex') }; // a new room too
         config.token = randomBytes(16).toString('hex');
         config.pairSecret = randomBytes(32).toString('hex');
         config.phones = [];

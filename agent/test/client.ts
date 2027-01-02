@@ -18,20 +18,24 @@ export class Phone extends WebSocket {
   #join = createJoiner(1e9);
   readonly #id: string;
   readonly #psk: Buffer;
+  readonly #away: boolean;
 
-  constructor(url: string, token: string, { id = PHONE, psk, ...options }: ClientOptions & { id?: string; psk?: Buffer } = {}) {
-    super(url, options);
+  // relay: the token this phone shows the relay. Then the handshake is the away one.
+  constructor(url: string, token: string, { id = PHONE, psk, relay, away = relay !== undefined, ...options }: ClientOptions & { id?: string; psk?: Buffer; relay?: string; away?: boolean } = {}) {
+    super(url, relay === undefined ? [] : ['rabtix', relay], options);
     this.#id = id;
+    this.#away = away;
     this.#psk = psk ?? keys(token).psk(id)!;
   }
 
   override emit(event: string | symbol, ...args: any[]): boolean {
     if (event === 'open') {
-      this.#handshake = initiate(this.#psk, { prologue: prologue(this.#id) });
+      this.#handshake = initiate(this.#psk, { prologue: prologue(this.#id, this.#away) });
       super.send(helloFrame(this.#id, this.#handshake.message));
       return true;
     }
     if (event !== 'message') return super.emit(event, ...args);
+    if (args[1] === false) return super.emit('bye', JSON.parse(args[0].toString()).code); // the relay's own words
     if (!this.#session) {
       this.#session = this.#handshake!.finish(args[0]);
       return super.emit('open');

@@ -9,7 +9,9 @@ export type Stats = {
   procs: { name: string; cpu: number; mem: number }[];
 };
 // id: 'pair' while all we have is the QR code's secret; then this phone's own id. key: 64 hex.
-export type Pairing = { url: string; id: string; key: string };
+// away: the relay and this laptop's room on it, as the laptop said; only while "Use away from home" is on.
+export type Away = { url: string; room: string };
+export type Pairing = { url: string; id: string; key: string; away?: Away };
 
 export type NowPlaying = { key: string; title: string; artist: string; album: string; playing: boolean; position: number; duration: number;
   shuffle?: boolean | null; repeat?: 'off' | 'track' | 'list' | null; // null / missing = this player can't do it

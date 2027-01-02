@@ -1,5 +1,8 @@
 // A socket that does the handshake and encrypts, with the same face as the WebSocket the rest of the app uses:
 // strings in and out, and `onopen` once it is safe to talk. How records travel: see agent/src/secure.ts.
+// Away from home the same link runs through the relay, which forwards it and can open none of it.
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { initiate, join, type Session } from './noise';
 import type { Pairing } from './protocol';
 
@@ -10,8 +13,13 @@ export function fromHex(s: string): Uint8Array {
   return Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16));
 }
 
-export function secureSocket(p: Pairing, make: (url: string) => WebSocket = (u) => new WebSocket(u)): WebSocket {
-  const raw = make(p.url);
+const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+
+// What lets this phone into the laptop's room: made from its own key (agent/src/away/tokens.ts does the same).
+const relayToken = (key: string) => toHex(hmac(sha256, fromHex(key), new TextEncoder().encode('rabtix away guest')));
+
+export function secureSocket(p: Pairing, make: (url: string, protocols?: string[]) => WebSocket = (u, s) => new WebSocket(u, s), away = false): WebSocket {
+  const raw = away && p.away ? make(`${p.away.url}/away/${p.away.room}`, ['rabtix', relayToken(p.key)]) : make(p.url);
   raw.binaryType = 'arraybuffer';
   const text = new TextEncoder(), id = text.encode(p.id);
   let session: Session | null = null;
@@ -39,10 +47,11 @@ export function secureSocket(p: Pairing, make: (url: string) => WebSocket = (u) 
   };
 
   raw.onopen = () => {
-    hand = initiate(fromHex(p.key), { prologue: text.encode(`dashy/2|${p.id}`) });
+    hand = initiate(fromHex(p.key), { prologue: text.encode(away ? `dashy/2|away|${p.id}` : `dashy/2|${p.id}`) });
     raw.send(join(Uint8Array.of(2, id.length), id, hand.message) as BufferSource);
   };
   raw.onmessage = (e) => {
+    if (away && typeof e.data === 'string') return bye(e.data); // the relay's own words; everything from the laptop is binary
     try {
       const data = new Uint8Array(e.data as ArrayBuffer);
       if (!session) {
@@ -61,6 +70,15 @@ export function secureSocket(p: Pairing, make: (url: string) => WebSocket = (u) 
     } catch {
       raw.close(); // not from the laptop, or damaged: start again
     }
+  };
+  // Said before the close, which can take seconds to arrive.
+  const bye = (said: string) => {
+    let code: unknown;
+    try { code = JSON.parse(said)?.code; } catch { return; }
+    if (typeof code !== 'number') return;
+    raw.onclose = null;
+    raw.close();
+    face.onclose?.({ code, reason: 'away' } as CloseEvent);
   };
   raw.onclose = (e) => face.onclose?.(e);
   raw.onerror = (e) => face.onerror?.(e);

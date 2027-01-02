@@ -17,3 +17,18 @@ describe('parsePairing', () => {
     for (const no of [`{"v":2,"url":"ws://x:1","secret":"${K}"}`, '{"url":"ws://x:1","token":""}', 'nonsense']) expect(isOldCode(no)).toBe(false);
   });
 });
+
+describe('the relay saved with a pairing', () => {
+  const key = 'a'.repeat(64), room = 'b'.repeat(64);
+  const saved = (away: unknown, id = '0123456789ab') => parsePairing(JSON.stringify({ url: 'ws://1.2.3.4:8787', id, key, away }));
+  it('is kept when it is a secure address and a room', () => {
+    expect(saved({ url: 'wss://relay.example', room })!.away).toEqual({ url: 'wss://relay.example', room });
+    expect(saved({ url: 'ws://127.0.0.1:9', room })!.away).toBeDefined();
+  });
+  it('is dropped otherwise, and never comes with the QR code', () => {
+    for (const bad of [{ url: 'ws://relay.example', room }, { url: 'wss://relay.example/x?y', room }, { url: 'wss://u@relay.example', room }, { url: 'wss://relay.example', room: 'zz' }, 'x', null])
+      expect(saved(bad)!.away).toBeUndefined();
+    expect(saved({ url: 'wss://relay.example', room }, 'pair')!.away).toBeUndefined();
+    expect(parsePairing(JSON.stringify({ v: 2, url: 'ws://1.2.3.4:8787', secret: key, away: { url: 'wss://relay.example', room } }))!.away).toBeUndefined();
+  });
+});

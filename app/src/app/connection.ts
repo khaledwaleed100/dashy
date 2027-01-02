@@ -12,6 +12,7 @@ export function phoneModel(ua: string): string | undefined {
 }
 
 const defaultBackoff = (attempt: number) => Math.min(1000 * 2 ** attempt, 10000);
+const REFUSED_WAIT = 30_000;
 
 export class Connection {
   readonly state = signal<ConnState>('idle');
@@ -24,7 +25,7 @@ export class Connection {
   readonly ytAccount = signal<{ account: YtAccount; timedOut: boolean } | null>(null); // last sign-in result pushed by the laptop
   readonly laptopName = signal<string | null>(null); // from the laptop's ready message; null for older agents
   readonly agentVersion = signal<string | null>(null); // from the laptop's ready message; null for older agents (they never push the sign-in result)
-  readonly badCode = signal(false); // the laptop refused our code (1008 unauthorized) before ready; reconnecting stops
+  readonly badCode = signal(false); // the last try was refused (1008 unauthorized) before ready. Nobody proved it was the laptop: keep the pairing, try again slowly
   readonly offlineSince = signal(Date.now()); // when the link was last lost, for the "can't reach your laptop" notice
   readonly features = signal<string[] | null>(null); // what the laptop program can do, from ready; [] for older agents, null until known
   readonly sent = signal<SentItem[]>([]); // links and texts the laptop sent here, newest first
@@ -126,6 +127,7 @@ export class Connection {
 
   disconnect(): void {
     this.pairing = null;
+    this.badCode.set(false);
     this.laptopName.set(null);
     this.agentVersion.set(null);
     this.features.set(null);
@@ -155,6 +157,7 @@ export class Connection {
       try { m = JSON.parse(e.data as string); } catch { return; }
       if (m?.type === 'ready') {
         this.attempt = 0; this.lastMsg = Date.now();
+        this.badCode.set(false);
         this.laptopName.set(typeof m.name === 'string' && m.name ? m.name : null);
         this.agentVersion.set(typeof m.version === 'string' && m.version ? m.version : null);
         this.features.set(Array.isArray(m.features) ? m.features.filter((f): f is string => typeof f === 'string') : []);
@@ -192,8 +195,9 @@ export class Connection {
       }
     };
     ws.onclose = (e?: CloseEvent) => {
-      if (this.ws === ws && this.state() !== 'online' && e?.code === 1008 && e.reason === 'unauthorized') this.rejected(ws);
-      else this.lost(ws);
+      const refused = this.ws === ws && this.state() !== 'online' && e?.code === 1008 && e.reason === 'unauthorized';
+      if (refused) this.badCode.set(true);
+      this.lost(ws, refused ? REFUSED_WAIT : undefined);
     };
     ws.onerror = () => {}; // close always follows; retry is handled there
   }
@@ -220,28 +224,14 @@ export class Connection {
     if (item) this.sent.update((l) => [item, ...l].slice(0, 20));
   }
 
-  // The laptop refused our code: it changed. Stop for good; Session turns this into "scan again".
-  private rejected(ws: WebSocket): void {
-    this.failPending('Connection lost.');
-    this.ws = null;
-    this.pairing = null; // retryNow must not reopen a refused pairing
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-    if (this.watchdog) clearInterval(this.watchdog);
-    this.watchdog = null;
-    ws.close();
-    this.state.set('idle');
-    this.badCode.set(true);
-  }
-
   // The link is gone (closed by either side, or silent for too long): drop it and schedule a new attempt.
-  private lost(ws: WebSocket): void {
+  private lost(ws: WebSocket, wait?: number): void {
     if (this.ws !== ws || !this.pairing) return; // an old socket closing late must not fail commands on the new one
     this.failPending('Connection lost.');
     this.ws = null; // ignore this socket's own late close event
     ws.close();
     if (this.state() === 'online') this.offlineSince.set(Date.now());
     this.state.set('reconnecting');
-    this.timer = setTimeout(() => this.open(), this.backoff(this.attempt++));
+    this.timer = setTimeout(() => this.open(), wait ?? this.backoff(this.attempt++));
   }
 }

@@ -67,16 +67,33 @@ describe('Connection', () => {
     FakeSocket.all[1].open(); FakeSocket.all[1].recv({ type: 'ready' });
     expect(c.state()).toBe('online');
   });
-  it('stops retrying and sets badCode on a 1008 unauthorized close', async () => {
+  // anyone on a network can close a socket with "unauthorized" before proving anything
+  it('a refusal before ready keeps the pairing, slows down and recovers', () => {
+    vi.useFakeTimers();
+    try {
+      const c = mk(); c.connect(P);
+      const s = FakeSocket.all[0]; s.open();
+      s.onclose!({ code: 1008, reason: 'unauthorized' });
+      expect(c.badCode()).toBe(true);
+      expect(c.state()).toBe('reconnecting');
+      vi.advanceTimersByTime(29_000);
+      expect(FakeSocket.all.length).toBe(1);
+      vi.advanceTimersByTime(1000);
+      expect(FakeSocket.all.length).toBe(2);
+      expect(c.badCode()).toBe(true); // still said while the next try is on its way
+      FakeSocket.all[1].open(); FakeSocket.all[1].recv({ type: 'ready' });
+      expect(c.badCode()).toBe(false);
+      expect(c.state()).toBe('online');
+      c.disconnect();
+    } finally { vi.useRealTimers(); }
+  });
+  it('a refused pairing can be tried again at once', () => {
     const c = mk(); c.connect(P);
-    const s = FakeSocket.all[0]; s.open();
-    s.onclose!({ code: 1008, reason: 'unauthorized' });
-    expect(c.badCode()).toBe(true);
-    await tick();
-    expect(FakeSocket.all.length).toBe(1);
-    c.retryNow(); // a refused pairing is not reopened
-    expect(FakeSocket.all.length).toBe(1);
-    c.connect(P); // a new attempt resets it
+    FakeSocket.all[0].open();
+    FakeSocket.all[0].onclose!({ code: 1008, reason: 'unauthorized' });
+    c.retryNow();
+    expect(FakeSocket.all.length).toBe(2);
+    c.disconnect();
     expect(c.badCode()).toBe(false);
   });
   it('a login-timeout 1008 is not an old code: it reconnects', async () => {

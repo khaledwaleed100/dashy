@@ -47,7 +47,7 @@ public class WatchService extends Service {
 
     static final String CHANNEL_ALERTS = "alerts";
     private static final String CHANNEL_WATCH = "watch", TAG = "RabtixWatch";
-    private static final int NOTE_WATCH = 1, NOTE_ALERT = 2, NOTE_REFUSED = 3, NOTE_STOPPED = 4;
+    private static final int NOTE_WATCH = 1, NOTE_ALERT = 2, NOTE_STOPPED = 4;
     private static final long ALARM_AT_LEAST = 2 * 60_000; // shorter waits use the handler; the alarm only backs it up
     private static final long WAKE_LIMIT = 10_000;
     private static final long START_LIMIT = 10_000; // Android ends an app whose service takes longer than this to appear
@@ -111,7 +111,6 @@ public class WatchService extends Service {
     static void settingsErased(Context context) {
         NotificationManager manager = manager(context);
         manager.cancel(NOTE_STOPPED);
-        manager.cancel(NOTE_REFUSED);
         WatchService s = instance;
         if (s != null) s.handler.post(() -> s.apply(s.startId));
     }
@@ -247,7 +246,6 @@ public class WatchService extends Service {
             return;
         }
         notifications.cancel(NOTE_STOPPED);
-        notifications.cancel(NOTE_REFUSED);
         name = c.name;
         if (watcher == null || !c.url.equals(url) || !c.token.equals(token)) {
             halt();
@@ -301,20 +299,6 @@ public class WatchService extends Service {
             } catch (IOException e) {
                 Log.w(TAG, "could not save the last alert"); // it is still remembered until the service ends
             }
-        }
-
-        @Override
-        public void refused() {
-            boolean mine = true;
-            try {
-                mine = WatchConfig.refuse(file(WatchService.this), token);
-            } catch (IOException e) {
-                Log.w(TAG, "could not save that the laptop refused us");
-            }
-            Log.i(TAG, "refused by the laptop");
-            // not mine: the user has just paired again or turned alerts off, and that is handled next
-            if (mine) post(null, NOTE_REFUSED, alertNote(WatchService.this, "Alerts are off", "Scan the laptop's code again to get alerts.", 0));
-            handler.post(() -> apply(startId));
         }
     };
 
@@ -439,10 +423,11 @@ public class WatchService extends Service {
         if (watcher == null) return;
         long now = now();
         Watcher.State s = watcher.state(now);
-        if (s == Watcher.State.OFF || s == Watcher.State.REFUSED) return;
+        if (s == Watcher.State.OFF) return;
         state = s.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
         String wanted = s == Watcher.State.UNREACHABLE ? "Can't reach " + (name.isEmpty() ? "your laptop" : name)
             : s == Watcher.State.OLD_LAPTOP ? "Update Rabtix on your laptop to use alerts."
+            : s == Watcher.State.REFUSED ? "Not accepted by your laptop. If you made a new code, scan it again."
             : "Rabtix is watching your laptop";
         if (!wanted.equals(text)) {
             text = wanted;

@@ -27,7 +27,6 @@ public class WatcherTest {
             @Override public void close() { log.add("close"); }
             @Override public void watching() { log.add("watching"); }
             @Override public void show(Protocol.Alert a) { log.add("show " + a.id); }
-            @Override public void refused() { log.add("refused"); }
         });
     }
 
@@ -212,16 +211,29 @@ public class WatcherTest {
     }
 
     @Test
-    public void refusedStopsForGood() {
+    // Anyone on a network can say "unauthorized" before proving anything, so it never turns alerts off.
+    public void refusedKeepsTryingSlowlyAndRecovers() {
         startOnWifi();
         w.closed(conn, 1008, "unauthorized", now);
-        expect("close", "refused");
+        expect("close");
         assertEquals(Watcher.State.REFUSED, w.state(now));
-        assertEquals(Watcher.NEVER, w.wakeAt());
+        assertEquals(now + Retry.LONGEST, w.wakeAt());
+        now += Retry.LONGEST;
+        w.tick(now);
+        assertEquals(Watcher.State.REFUSED, w.state(now)); // still said while the next try is on its way
+        w.ready(conn, true, now);
+        assertEquals(Watcher.State.WATCHING, w.state(now));
+    }
+
+    @Test
+    public void aRefusalOnOneNetworkIsTriedAgainOnTheNext() {
+        startOnWifi();
+        w.closed(conn, 1008, "unauthorized", now);
+        log.clear();
         w.networkLost(WIFI, now);
         w.networkUp(WIFI, now + MIN);
-        w.tick(now + 60 * MIN);
-        expect();
+        w.ready(conn, true, now + MIN);
+        assertEquals(Watcher.State.WATCHING, w.state(now + MIN));
     }
 
     @Test

@@ -33,21 +33,23 @@ describe('App', () => {
     expect(f.nativeElement.querySelector('.err')?.textContent).toContain('not a valid');
   });
 
-  it('a saved pairing the laptop refuses as old lands on the pair page with the old-code message', async () => {
-    localStorage.setItem('pairing', '{"url":"ws://1.2.3.4:8787","id":"0123456789ab","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}');
+  it('a saved pairing the laptop refuses stays, and says so with a way to scan again', async () => {
+    const PAIRING = '{"url":"ws://1.2.3.4:8787","id":"0123456789ab","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}';
+    localStorage.setItem('pairing', PAIRING);
     const socks: { onopen?: () => void; onclose?: (e: unknown) => void; send(): void; close(): void }[] = [];
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [provideRouter(routes), { provide: CONNECTION, useFactory: () => new Connection(() => { const s = { send() {}, close() {} }; socks.push(s); return s as unknown as WebSocket; }) }],
     });
     const f = await open();
-    expect(TestBed.inject(Router).url).toBe('/home');
     socks[0].onopen?.();
     socks[0].onclose?.({ code: 1008, reason: 'unauthorized' });
     await f.whenStable();
-    expect(TestBed.inject(Router).url).toBe('/pair');
-    expect(f.nativeElement.textContent).toContain(PAIR_MESSAGES.badCode);
-    expect(f.nativeElement.querySelector('app-home-button')).toBeNull();
+    expect(TestBed.inject(Router).url).toBe('/home');
+    expect(localStorage.getItem('pairing')).toBe(PAIRING);
+    expect(f.nativeElement.textContent).toContain(PAIR_MESSAGES.refused);
+    expect(f.nativeElement.textContent).not.toContain(PAIR_MESSAGES.unreachable);
+    TestBed.inject(CONNECTION).disconnect();
   });
 
   describe('paired, with the laptop unreachable', () => {

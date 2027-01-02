@@ -116,7 +116,7 @@ public class WatchPlugin extends Plugin {
 
     private JSObject status() {
         WatchConfig c = WatchConfig.load(WatchService.file(getContext()));
-        String state = c.on ? WatchService.stateOf(c.token) : c.refused ? "refused" : "off";
+        String state = c.on ? WatchService.stateOf(c.token) : "off";
         return new JSObject()
             .put("running", c.on && !state.equals("stopped"))
             .put("state", state)

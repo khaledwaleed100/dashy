@@ -18,14 +18,13 @@ import org.json.JSONObject;
  */
 final class WatchConfig {
 
-    final boolean on, refused; // refused: the laptop turned our code down; off until the next begin()
+    final boolean on;
     final String url, token, name, device;
     final Long last; // the last alert number shown, 0 when connected before but none yet, null before the first connection
     final List<Long> seen;
 
-    private WatchConfig(boolean on, boolean refused, String url, String token, String name, String device, Long last, List<Long> seen) {
+    private WatchConfig(boolean on, String url, String token, String name, String device, Long last, List<Long> seen) {
         this.on = on;
-        this.refused = refused;
         this.url = url;
         this.token = token;
         this.name = name;
@@ -34,8 +33,8 @@ final class WatchConfig {
         this.seen = Collections.unmodifiableList(seen);
     }
 
-    private static WatchConfig off(String device, boolean refused) {
-        return new WatchConfig(false, refused, "", "", "", device, null, new ArrayList<Long>());
+    private static WatchConfig off(String device) {
+        return new WatchConfig(false, "", "", "", device, null, new ArrayList<Long>());
     }
 
     static boolean valid(String url, String token) {
@@ -47,14 +46,14 @@ final class WatchConfig {
         try {
             JSONObject o = new JSONObject(PrivateFile.read(file));
             String device = text(o, "device"), url = text(o, "url"), token = text(o, "token");
-            if (device.isEmpty() || !Boolean.TRUE.equals(o.opt("on")) || !valid(url, token)) return off(device, Boolean.TRUE.equals(o.opt("refused")));
+            if (device.isEmpty() || !Boolean.TRUE.equals(o.opt("on")) || !valid(url, token)) return off(device);
             List<Long> seen = new ArrayList<>();
             JSONArray ids = o.optJSONArray("seen");
             for (int i = 0; ids != null && i < ids.length(); i++) if (ids.opt(i) instanceof Number) seen.add(((Number) ids.opt(i)).longValue());
             Object last = o.opt("last");
-            return new WatchConfig(true, false, url, token, text(o, "name"), device, last instanceof Number ? Long.valueOf(((Number) last).longValue()) : null, seen);
+            return new WatchConfig(true, url, token, text(o, "name"), device, last instanceof Number ? Long.valueOf(((Number) last).longValue()) : null, seen);
         } catch (IOException | JSONException e) {
-            return off("", false);
+            return off("");
         }
     }
 
@@ -62,12 +61,12 @@ final class WatchConfig {
     static synchronized void begin(File file, String url, String token, String name) throws IOException {
         WatchConfig old = load(file);
         boolean same = old.on && old.token.equals(token);
-        save(file, new WatchConfig(true, false, url, token, Protocol.clean(name, 40), old.device, same ? old.last : null, same ? old.seen : new ArrayList<Long>()));
+        save(file, new WatchConfig(true, url, token, Protocol.clean(name, 40), old.device, same ? old.last : null, same ? old.seen : new ArrayList<Long>()));
     }
 
     /** Turns alerts off and forgets the address and the code. Fails only when the file can't even be deleted. */
     static synchronized void erase(File file) throws IOException {
-        turnOff(file, off(load(file).device, false));
+        turnOff(file, off(load(file).device));
     }
 
     // Off must work on a full phone too: no file also means off.
@@ -79,19 +78,11 @@ final class WatchConfig {
         }
     }
 
-    /** As erase(), because the laptop refused this code. false if alerts are off or paired differently by now. */
-    static synchronized boolean refuse(File file, String token) throws IOException {
-        WatchConfig c = load(file);
-        if (!c.on || !c.token.equals(token)) return false;
-        turnOff(file, off(c.device, true));
-        return true;
-    }
-
     /** After the first connection, so that the next one asks for what was missed in between. */
     static synchronized void connected(File file, String token) throws IOException {
         WatchConfig c = load(file);
         if (!c.on || c.last != null || !c.token.equals(token)) return;
-        save(file, new WatchConfig(true, false, c.url, c.token, c.name, c.device, 0L, c.seen));
+        save(file, new WatchConfig(true, c.url, c.token, c.name, c.device, 0L, c.seen));
     }
 
     /** false if alerts are off or paired differently by now. */
@@ -100,14 +91,14 @@ final class WatchConfig {
         if (!c.on || !c.token.equals(token)) return false;
         Protocol.Seen seen = new Protocol.Seen(c.seen);
         seen.add(id);
-        save(file, new WatchConfig(true, false, c.url, c.token, c.name, c.device, id, seen.ids()));
+        save(file, new WatchConfig(true, c.url, c.token, c.name, c.device, id, seen.ids()));
         return true;
     }
 
     private static void save(File file, WatchConfig c) throws IOException {
         JSONObject o = new JSONObject();
         try {
-            o.put("on", c.on).put("refused", c.refused).put("device", c.device.isEmpty() ? UUID.randomUUID().toString() : c.device);
+            o.put("on", c.on).put("device", c.device.isEmpty() ? UUID.randomUUID().toString() : c.device);
             if (c.on) o.put("url", c.url).put("token", c.token).put("name", c.name).put("seen", new JSONArray(c.seen));
             if (c.last != null) o.put("last", c.last.longValue());
         } catch (JSONException e) {
@@ -123,6 +114,6 @@ final class WatchConfig {
 
     @Override
     public String toString() {
-        return "WatchConfig(on " + on + ", refused " + refused + ", last " + last + ")";
+        return "WatchConfig(on " + on + ", last " + last + ")";
     }
 }

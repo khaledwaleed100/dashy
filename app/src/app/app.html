@@ -12,7 +12,13 @@
 
 <ng-template #news>
   @if (notice(); as n) { <div class="toast" [class.bad]="n.bad" role="status">{{ n.text }}</div> }
-  @if (offline() && shell()) {
+  @if (conn.badCode() && shell()) {
+    <section class="notice glass" role="alert">
+      <b>Not accepted</b>
+      <span>{{ messages.refused }}</span>
+      <div class="acts"><button class="btn small" (click)="scanAgain()">Scan QR again</button><button class="btn ghost small" (click)="conn.retryNow()">Try now</button></div>
+    </section>
+  } @else if (offline() && shell()) {
     <section class="notice glass" role="alert">
       <b>Laptop not reachable</b>
       <span>{{ messages.unreachable }}</span>

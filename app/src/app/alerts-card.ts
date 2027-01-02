@@ -39,7 +39,7 @@ const ROWS: Row[] = [
               <p class="warn">Alerts have stopped.</p>
               <button class="btn ghost small rip" [disabled]="watch.busy()" (click)="watch.enable()">Start again</button>
             }
-            @if (s.state === 'refused') { <p class="warn">Your laptop refused the code. Scan its code again to get alerts.</p> }
+            @if (s.state === 'refused') { <p class="warn">Your laptop didn't accept this phone. If you made a new code, scan it again.</p> }
             @if (old() || s.state === 'old-laptop') { <p class="warn">Update Rabtix on your laptop to use alerts.</p> }
             @if (s.state === 'unreachable') { <p class="warn">Your phone can't reach the laptop. Alerts resume when both are on the same Wi-Fi.</p> }
             @if (watch.on() && !s.notifications) { <p class="warn">Notifications are blocked, so alerts can't show.</p> }

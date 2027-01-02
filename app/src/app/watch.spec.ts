@@ -144,45 +144,6 @@ describe('Watch', () => {
     expect(plugin.start).toHaveBeenCalledWith({ ...PAIR, name: '' });
   });
 
-  const refusedByApp = async () => {
-    const conn = TestBed.inject(CONNECTION) as unknown as ReturnType<typeof fakeConn>;
-    session();
-    TestBed.tick();
-    conn.badCode.set(true);
-    TestBed.tick();
-    await settle();
-  };
-
-  it('a refused code noticed by the app: the service stops, and scanning again turns alerts back on', async () => {
-    pair();
-    plugin.set({ state: 'refused' });
-    await refusedByApp();
-    expect(plugin.stop).toHaveBeenCalled();
-    expect(localStorage.getItem('alerts-wanted')).toBe('1');
-    session().pairWith({ url: 'ws://10.0.0.9:8787', id: '0123456789ab', key: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd' });
-    await settle();
-    expect(plugin.start).toHaveBeenCalledWith({ url: 'ws://10.0.0.9:8787', id: '0123456789ab', key: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', name: '' });
-    expect(localStorage.getItem('alerts-wanted')).toBeNull();
-  });
-
-  it('a refused code after Off in the notification leaves alerts off', async () => {
-    pair();
-    plugin.set({ state: 'off' });
-    await refusedByApp();
-    session().pairWith(PAIR);
-    await settle();
-    expect(plugin.start).not.toHaveBeenCalled();
-  });
-
-  it('a manual unpair forgets that alerts were wanted', async () => {
-    localStorage.setItem('alerts-wanted', '1');
-    session().unpair();
-    await settle();
-    session().pairWith(PAIR);
-    await settle();
-    expect(plugin.start).not.toHaveBeenCalled();
-  });
-
   it('a start error survives looking again', async () => {
     pair();
     plugin.start.mockRejectedValueOnce(new Error("Android didn't let alerts start."));

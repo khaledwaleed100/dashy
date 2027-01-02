@@ -21,9 +21,6 @@ final class Watcher {
         void watching();
 
         void show(Protocol.Alert alert);
-
-        /** The laptop turned our code down; the watcher has stopped. */
-        void refused();
     }
 
     static final long NEVER = Long.MAX_VALUE;
@@ -88,6 +85,7 @@ final class Watcher {
 
     void ready(int c, boolean canWatch, long now) {
         if (c != conn || link != Link.OPENING) return;
+        refused = false;
         oldLaptop = !canWatch;
         if (oldLaptop) {
             drop();
@@ -121,9 +119,11 @@ final class Watcher {
     void closed(int c, int code, String reason, long now) {
         if (c != conn || link == Link.NONE) return;
         if (code == 1008 && "unauthorized".equals(reason)) {
-            stop();
+            // Anyone on a network can say this before proving anything: never stop for it, only slow down.
+            drop();
+            lost(now);
             refused = true;
-            out.refused();
+            tryAt = now + Retry.LONGEST;
         } else if (code == 1013 || (code == 1000 && "replaced".equals(reason))) {
             drop();
             lost(now);
@@ -162,9 +162,9 @@ final class Watcher {
     }
 
     State state(long now) {
-        if (refused) return State.REFUSED;
         if (!running) return State.OFF;
         if (link == Link.READY) return State.WATCHING;
+        if (refused) return State.REFUSED;
         if (oldLaptop) return State.OLD_LAPTOP;
         return now >= downSince + GRACE ? State.UNREACHABLE : State.CONNECTING;
     }

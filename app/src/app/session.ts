@@ -1,7 +1,6 @@
 import { Injectable, InjectionToken, effect, inject, signal, untracked } from '@angular/core';
 import { Connection } from './connection';
 import { FILES_PLUGIN, type FilesPlugin } from './native/files';
-import { PAIR_MESSAGES } from './pair-probe';
 import { isOldCode, OLD_LAPTOP, parsePairing } from './pairing';
 import type { Pairing } from './protocol';
 import { Watch, onResume } from './watch';
@@ -47,10 +46,6 @@ export class Session {
       const n = this.conn.laptopName();
       if (n) untracked(() => { this._laptopName.set(n); localStorage.setItem(NAME_KEY, n); });
     });
-    effect(() => {
-      // the laptop's code changed (reinstall): the saved pairing can never work again
-      if (this.conn.badCode()) untracked(() => { this.unpair(true); this.error.set(PAIR_MESSAGES.badCode); });
-    });
   }
 
   say(text: string, bad = false): void {
@@ -78,8 +73,7 @@ export class Session {
     void this.watch.repaired().then(() => this.sayAlertProblem()); // alerts that are on move to the new pairing
   }
 
-  /** refused: the laptop turned our code down, as opposed to the user unpairing. */
-  unpair(refused = false): void {
+  unpair(): void {
     this.conn.disconnect();
     localStorage.removeItem(KEY);
     this.setName(null);
@@ -87,7 +81,7 @@ export class Session {
     this.pairingId.set('');
     this.tellFiles((f) => f.clearPairing());
     // the alert service must not outlive the pairing
-    void this.watch.disable(refused).then(() => this.sayAlertProblem());
+    void this.watch.disable().then(() => this.sayAlertProblem());
   }
 
   private sayAlertProblem(): void {

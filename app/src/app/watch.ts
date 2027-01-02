@@ -3,13 +3,12 @@ import { App } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { parsePairing } from './pairing';
 
-/** `off` and `refused` mean alerts are turned off on this phone; every other state means they are on. */
+/** `off` means alerts are turned off on this phone. `refused`: they are on, but the laptop didn't accept us; still trying. */
 // `stopped`: alerts are wanted but Android ended the service.
 const STATES = ['off', 'connecting', 'watching', 'unreachable', 'old-laptop', 'refused', 'stopped'] as const;
 export type WatchState = (typeof STATES)[number];
 const CANT_STOP = "Couldn't turn alerts off. Free some space on your phone and try again.";
 const NOT_ALLOWED = "Alerts stay off: Rabtix isn't allowed to show notifications. Allow them, then turn this on again.";
-const WANTED = 'alerts-wanted'; // alerts were on when a refused code ended the pairing: the next scan turns them on again
 const SETTLE_LOOKS = 10; // one a second after a start, while the service comes up
 export type WatchStatus = { running: boolean; state: WatchState; notifications: boolean; batteryUnrestricted: boolean };
 /** The native plugin (WatchPlugin.java). */
@@ -47,7 +46,7 @@ export class Watch {
   readonly supported = this.plugin !== null;
   private readonly _status = signal<WatchStatus | null>(null);
   readonly status = this._status.asReadonly();
-  readonly on = computed(() => { const s = this._status()?.state; return !!s && s !== 'off' && s !== 'refused'; });
+  readonly on = computed(() => { const s = this._status()?.state; return !!s && s !== 'off'; });
   private readonly _busy = signal(false);
   readonly busy = this._busy.asReadonly();
   private readonly _problem = signal('');
@@ -80,24 +79,19 @@ export class Watch {
     });
   }
 
-  /** keepWanted: the pairing is ending by itself (refused code), so remember whether alerts were on. */
-  disable(keepWanted = false): Promise<void> {
+  disable(): Promise<void> {
     this.quiet();
     return this.change(async (p) => {
-      if (!keepWanted) localStorage.removeItem(WANTED);
-      else if (this.take(await p.status()).state !== 'off') localStorage.setItem(WANTED, '1');
       try { await p.stop(); } catch { throw new Error(CANT_STOP); }
       this.take(await p.status());
     });
   }
 
-  /** The pairing changed: alerts that were on (or were refused the old code) start again with the new one. */
+  /** The pairing changed: alerts that are on start again with the new one. */
   repaired(): Promise<void> {
     return this.change(async (p) => {
       const s = this.take(await p.status());
-      const wanted = localStorage.getItem(WANTED) !== null;
-      localStorage.removeItem(WANTED);
-      if (s.state !== 'off' || wanted) await this.startWithPairing(p);
+      if (s.state !== 'off') await this.startWithPairing(p);
     });
   }
 

@@ -82,17 +82,16 @@ describe('Session', () => {
     expect(conn.connect).toHaveBeenCalledTimes(1);
   });
 
-  it('a changed code on the saved pairing unpairs with the old-code message', async () => {
+  it('a refusal nobody proved never forgets the pairing', () => {
     localStorage.setItem('pairing', GOOD);
     const { conn, make } = setup();
     const s = make();
     TestBed.tick();
-    expect(s.paired()).toBe(true);
     conn.badCode.set(true);
     TestBed.tick();
-    expect(s.paired()).toBe(false);
-    expect(localStorage.getItem('pairing')).toBeNull();
-    expect(s.error()).toBe(PAIR_MESSAGES.badCode);
+    expect(s.paired()).toBe(true);
+    expect(localStorage.getItem('pairing')).toBe(GOOD);
+    expect(conn.disconnect).not.toHaveBeenCalled();
   });
 
   it('remembers the laptop name; "Your laptop" when unknown', () => {

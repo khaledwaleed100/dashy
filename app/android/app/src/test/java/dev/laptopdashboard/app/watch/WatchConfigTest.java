@@ -35,7 +35,6 @@ public class WatchConfigTest {
     public void nothingSavedMeansOff() {
         WatchConfig c = WatchConfig.load(file);
         assertFalse(c.on);
-        assertFalse(c.refused);
         assertNull(c.last);
     }
 
@@ -141,20 +140,6 @@ public class WatchConfigTest {
     }
 
     @Test
-    public void refusedErasesTheCodeUntilTheNextStart() throws Exception {
-        WatchConfig.begin(file, "ws://a:1", ONE, "A");
-        assertFalse("an old connection must not switch off a new pairing", WatchConfig.refuse(file, ZERO));
-        assertTrue(WatchConfig.load(file).on);
-        assertTrue(WatchConfig.refuse(file, ONE));
-        WatchConfig c = WatchConfig.load(file);
-        assertTrue(c.refused);
-        assertFalse(c.on);
-        assertEquals("", c.token);
-        WatchConfig.begin(file, "ws://a:1", TWO, "A");
-        assertFalse(WatchConfig.load(file).refused);
-    }
-
-    @Test
     public void onlyLocalWebSocketAddressesAreAccepted() {
         assertTrue(WatchConfig.valid("ws://192.168.1.5:8787", ONE));
         assertFalse(WatchConfig.valid("http://192.168.1.5:8787", ONE));
@@ -184,14 +169,6 @@ public class WatchConfigTest {
         blockWriting();
         WatchConfig.erase(file);
         assertFalse(file.exists());
-        assertFalse(WatchConfig.load(file).on);
-    }
-
-    @Test
-    public void whenNothingCanBeWrittenARefusalStillTurnsAlertsOff() throws Exception {
-        WatchConfig.begin(file, "ws://a:1", ONE, "A");
-        blockWriting();
-        assertTrue(WatchConfig.refuse(file, ONE));
         assertFalse(WatchConfig.load(file).on);
     }
 

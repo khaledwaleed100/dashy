@@ -187,7 +187,7 @@ describe('from the laptop', () => {
 });
 
 describe('pairing and the file service', () => {
-  it('is told about the pairing, forgets on re-pairing, unpairing and a refused code, and gets offers as written', async () => {
+  it('is told about the pairing, forgets on re-pairing, not on a refusal, and gets offers as written', async () => {
     const files = fakeFiles();
     const socks: { onmessage?: (e: { data: string }) => void; send(): void; close(): void }[] = [];
     const conn = new Connection(() => { const s = { send() {}, close() {} }; socks.push(s); return s as unknown as WebSocket; });
@@ -200,7 +200,7 @@ describe('pairing and the file service', () => {
     conn.badCode.set(true);
     TestBed.tick();
     await flush();
-    expect(files.calls.map((c: [string, unknown?]) => c[0])).toEqual(['setPairing', 'pushed', 'clearPairing', 'setPairing', 'clearPairing']);
+    expect(files.calls.map((c: [string, unknown?]) => c[0])).toEqual(['setPairing', 'pushed', 'clearPairing', 'setPairing']);
     expect(files.of('pushed')).toEqual([{ message: raw }]);
     conn.disconnect();
   });

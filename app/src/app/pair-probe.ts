@@ -5,9 +5,10 @@ import { secureSocket } from './secure-socket';
 export type ProbeStep = 'opening' | 'checking' | 'done';
 export type ProbeResult = { ok: true; name: string | null } | { ok: false; reason: 'unreachable' | 'badCode' | 'other' };
 
-export const PAIR_MESSAGES: Record<'unreachable' | 'badCode' | 'other', string> = {
+export const PAIR_MESSAGES: Record<'unreachable' | 'badCode' | 'other' | 'refused', string> = {
   unreachable: "Can't reach your laptop. Make sure Rabtix is running on it and both are on the same Wi‑Fi. If Windows asked about the firewall, allow Rabtix on private networks. If the laptop restarted or changed Wi‑Fi, its address may have changed: scan its QR code again.",
   badCode: 'That code is old. Scan the QR code on your laptop again.',
+  refused: "Your laptop didn't accept this phone. If you made a new code, scan it again.",
   other: 'Something went wrong while connecting. Try again.',
 };
 

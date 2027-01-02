@@ -120,7 +120,7 @@ describe('Alerts card', () => {
     ['notifications off', { state: 'watching', notifications: false }, 'Notifications are blocked'],
     ['battery saving', { state: 'watching', batteryUnrestricted: false }, 'Battery saving may stop alerts'],
     ['unreachable', { state: 'unreachable' }, "Your phone can't reach the laptop"],
-    ['refused', { state: 'refused' }, 'Your laptop refused the code'],
+    ['refused', { state: 'refused' }, 'Your laptop didn\'t accept this phone'],
     ['old laptop', { state: 'old-laptop' }, 'Update Rabtix on your laptop to use alerts.'],
   ];
   for (const [name, status, line] of warnings) {

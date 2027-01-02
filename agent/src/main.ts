@@ -1,5 +1,6 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createKeyring } from './phones.ts';
+import { createAway } from './away/index.ts';
 import { homedir, hostname, networkInterfaces, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,7 +70,7 @@ let config: ReturnType<typeof loadOrCreateConfig>;
 // --quiet: started by Rabtix.exe, with no console: nobody would see the QR code or the pairing code.
 const quiet = process.argv.includes('--quiet');
 let ui: UiServer | null = null;
-const log = installLog(agentDir, { secrets: () => [config?.token, config?.pairSecret, ...(config?.phones.map((p) => p.key) ?? []), ui?.key].filter((v): v is string => !!v) });
+const log = installLog(agentDir, { secrets: () => [config?.token, config?.pairSecret, config?.away?.secret, ...(config?.phones.map((p) => p.key) ?? []), ui?.key].filter((v): v is string => !!v) });
 try { config = loadOrCreateConfig(agentDir, { patient: atStartup }); } catch (e) { log.fatal((e as Error).message); process.exit(1); }
 const { token, port } = config;
 const keys = createKeyring(config, () => saveConfig(agentDir, config));
@@ -120,6 +121,8 @@ function fakeCopies(): CopySource {
   return { seq: async () => (seq = Math.min(seq + 1, made.length + 1)), peek: async () => made[seq - 2] ?? { kind: 'none' }, put: async () => { console.log('[fake] copied again'); } };
 }
 let server: Awaited<ReturnType<typeof startServer>>;
+// off until turned on in the window
+const away = createAway({ config, save: (c) => saveConfig(agentDir, c), keys, adopt: (s) => server.adopt(s) });
 let showInTerminal: () => Promise<void> = async () => {}; // set once the pairing code can be shown
 let saveHistory: () => Promise<void> = async () => {}; // a second launch that never gets the port must not write
 let saveAlerts: () => Promise<void> = async () => {};
@@ -162,7 +165,7 @@ xfer.onSaved((e) => notices.saved(e.names));
 setInterval(() => { fileStore.cleanStale().catch(() => {}); }, 60_000).unref(); // cleanStale skips live transfers and parts younger than 10 min
 process.on('exit', () => power.close());
 // Ctrl+C / closing the window: let go of any held button or key, save the history and the alert state, and let a queued alert out
-const release = installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent, () => xfer.close().then(() => outbox.clear())]);
+const release = installShutdownRelease(input, process, 1000, [() => saveHistory(), () => saveAlerts(), () => alertSent, () => { away.stop(); return xfer.close().then(() => outbox.clear()); }]);
 // Quit ends everything Rabtix started: its window, the browser it opened for YouTube, the icon; then as above.
 let quitting = false;
 quit = () => {
@@ -209,8 +212,14 @@ const youtube: YouTube = win ? createYouTube((launch) => choice.connect(launch),
 const startup = win ? createStartup({ run: runPowerShell, folder: resolve(agentDir, '..') }) : process.env.FAKE ? fakeStartup() : undefined;
 server = await startServer({
   port, keys, info, input, xfer, phoneLink,
+  away: {
+    info: () => away.info(),
+    ask: () => !!config.away?.ask,
+    asked: () => { tray?.balloon('A phone away from home wants to use the screen or touchpad. Answer in Rabtix.'); showWindow(); },
+  },
   // the code is good for one phone: say that one has used it, and show the next
   onPhoneAdded: () => {
+    away.refresh(); // it may come from away from now on
     tray?.balloon('A phone was added to Rabtix. Not yours? Open Settings, Phones and make a new code.');
     console.log(`${stamp()} A new phone was added.`);
     void showInTerminal();
@@ -243,6 +252,7 @@ server = await startServer({
   lyrics: win ? undefined : async (t) => fakeLyrics(t),
 });
 push = (m) => server.broadcast(m);
+away.start();
 alerts.onAlert((a) => { alertSent = server.alert(a); });
 console.log(`Received files go to: ${receivedDir()}`);
 // The widget is told on every change of "connected".
@@ -258,7 +268,8 @@ const saveWidget = (part: { on?: boolean; x?: number; y?: number }) => {
   try { saveConfig(agentDir, config); } catch { /* kept until Rabtix stops */ }
 };
 uiApi = createUiApi({
-  ...info, ip, config, save: (c) => saveConfig(agentDir, c), keys, rekey: () => server.rekey(),
+  ...info, ip, config, save: (c) => saveConfig(agentDir, c), keys, rekey: () => { server.rekey(); away.refresh(); },
+  away: { status: away.status, set: away.set, asking: () => server.asking(), answer: (id, allow) => server.answer(id, allow) },
   phones: () => server.phones(), phoneName: () => server.phoneName(), reading: () => latest, history, alerts, youtube, startup,
   media: win ? win.media : fake.source,
   files: received,
@@ -286,7 +297,7 @@ recorder.start();
 hidden.start(); // only as the agent that owns the port
 // The icon beside the clock. Only now that this agent owns the port.
 const exe = join(resolve(agentDir, '..'), 'Rabtix.exe'), trayIcon = join(agentDir, 'src', 'tray.ico');
-const panel = createPanel({ api: uiApi, send: (line) => tray?.panel?.(line) ?? false, show: showWindow, say: (text) => { tray?.balloon(text); }, secret: () => [config.token, config.pairSecret] });
+const panel = createPanel({ api: uiApi, send: (line) => tray?.panel?.(line) ?? false, show: showWindow, say: (text) => { tray?.balloon(text); }, secret: () => [config.token, config.pairSecret, config.away?.secret ?? ''] });
 tray = real ? createTray({
   // its own file, not Rabtix.exe's: Windows can't replace the .exe in an update while Rabtix runs, and the old icon would stay
   icon: existsSync(trayIcon) ? trayIcon : existsSync(exe) ? exe : process.execPath,

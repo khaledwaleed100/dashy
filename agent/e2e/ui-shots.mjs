@@ -27,7 +27,7 @@ const offer = () => transfer({ id: 'o1', dir: 'in', state: 'asking', count: 12, 
   files: [{ name: 'IMG_2041.jpg', size: 4_100_000 }, { name: 'تقرير <b>x</b> with a very long name that has to wrap somewhere sensible and keep going.pdf', size: 90_000 }, { name: 'notes.txt', size: 900 }] });
 const looks = { theme: 'mint', mode: 'system', photo: null };
 const full = () => ({
-  room: { drive: 'C:', folder: 'Downloads\\Rabtix', free: 90194313216 }, can: { files: true, link: true, ring: true, why: {} }, ring: 'off', look: { ...looks }, widget: true, folderChanged: false,
+  room: { drive: 'C:', folder: 'Downloads\\Rabtix', free: 90194313216 }, can: { files: true, link: true, ring: true, why: {} }, ring: 'off', look: { ...looks }, widget: true, folderChanged: false, away: { on: true, ask: false, status: 'ready', asking: null },
   transfers: [transfer({}), transfer({ id: 't2', state: 'failed', error: "Your phone doesn't have enough free space for that." }), transfer({ id: 't3', dir: 'in', state: 'done', done: 1_900_000_000 })],
   clips: { on: true, items: [{ id: 'c1', at: Date.now() - 60000, kind: 'text', text: 'https://example.com/a/very/long/address?with=things', link: true }, { id: 'c2', at: Date.now() - 120000, kind: 'image', preview: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22180%22 height=%2290%22%3E%3Crect width=%22180%22 height=%2290%22 fill=%22%23789%22/%3E%3C/svg%3E' }] },
   version: '0.12.0', name: 'LAPTOP-7', phones: 1, background: 1,

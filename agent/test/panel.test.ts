@@ -7,7 +7,7 @@ const state = (over: Partial<UiState> = {}): UiState => ({
   version: '1', name: 'LAPTOP', phones: 1, background: 0, reading: { cpu: 12, cpuTemp: 61.6, gpu: 30, gpuTemp: null, ram: 40, battery: { percent: 78, plugged: true } },
   temps: [], playing: null, files: [], settings: { startup: null, alerts: {} as never, browser: null, browsers: [] }, transfers: [], room: null,
   can: { files: true, link: true, ring: true, why: {} }, ring: 'off', clips: { on: false, items: [] },
-  look: { theme: 'sand', mode: 'system', photo: null }, widget: false, folderChanged: false, ...over,
+  look: { theme: 'sand', mode: 'system', photo: null }, widget: false, folderChanged: false, away: { on: false, ask: false, status: 'off', asking: null }, ...over,
 });
 const xfer = (over: object = {}) => ({ id: 'a1', dir: 'in', phone: 'Pixel 8', state: 'running', files: [{ name: 'holiday video.mp4', size: 100 }], count: 1, total: 209715200, done: 88080384, rate: 18874368, left: 120, ...over }) as UiState['transfers'][number];
 const records = (line: string) => line.split('\x1e').map((r) => r.split('\x1f'));

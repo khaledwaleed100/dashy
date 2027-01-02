@@ -307,3 +307,11 @@ test('window page: opens at #phones and #link, also when asked while open', asyn
   assert.equal(p.$('link-form').hidden, true);
   assert.equal((await start({}, {}, { hash: '#k=abc/phones' })).shown(), 'phones');
 });
+
+test('window page: away from home has its switches, says how it goes, and asks when a phone wants control', async () => {
+  const none = await start();
+  assert.equal((none.document.getElementById('away-card') as any).hidden, true); // an older program says nothing of it
+  const { document } = parseHTML(html);
+  assert.ok(document.querySelector('#away[role=switch]') && document.querySelector('#away-ask[role=switch]'));
+  assert.ok(document.querySelector('dialog#away-q button[value=yes]') && document.querySelector('dialog#away-q button[value=no]'));
+});

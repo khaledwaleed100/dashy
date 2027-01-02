@@ -47,6 +47,7 @@ function setup(over: Partial<UiApiDeps> = {}) {
   const copies = createRecentCopies({ source: { seq: async () => seq, peek: async () => peek, put: async (c) => { putBack.push(c.kind === 'text' ? c.text : c.png); } }, everyMs: 10 });
   const deps: UiApiDeps = {
     xfer, link, outbox: createOutbox(join(agentDir, 'outbox')), store, copies, photo: createPhoto(agentDir), usualDir,
+    away: { status: () => 'off', set: (c) => done.push(`away ${JSON.stringify(c)}`), asking: () => null, answer: (id, allow) => done.push(`answer ${id} ${allow}`) },
     picker: { files: async () => picked.files, folder: async () => picked.folder }, widget: () => done.push('widget'),
     version: '1.2.3', name: 'PC', ip: '192.168.1.5', config, save: write, keys: createKeyring(config, () => deps.save(config)), rekey: () => done.push('rekey'),
     phones: () => 2,
@@ -154,7 +155,7 @@ test('state shape', async () => {
   await s.state();
   await wait(50);
   const st = await s.state();
-  assert.deepEqual(Object.keys(st).sort(), ['background', 'can', 'clips', 'files', 'folderChanged', 'look', 'name', 'phones', 'playing', 'reading', 'ring', 'room', 'settings', 'temps', 'transfers', 'version', 'widget']);
+  assert.deepEqual(Object.keys(st).sort(), ['away', 'background', 'can', 'clips', 'files', 'folderChanged', 'look', 'name', 'phones', 'playing', 'reading', 'ring', 'room', 'settings', 'temps', 'transfers', 'version', 'widget']);
   assert.deepEqual(st.reading, { cpu: 5, cpuTemp: 50, gpu: null, gpuTemp: null, ram: 40, battery: { percent: 80, plugged: true } });
   assert.deepEqual(st.temps, [{ t: 1000, cpu: 55 }]);
   assert.deepEqual(st.playing, { title: 'Song', artist: 'Band', status: 'playing' });
@@ -498,4 +499,15 @@ test('balloons: an offer opens the window when nobody is looking; saved files op
   await n.click('nothing');
   const ops = s.ran.map((r) => JSON.parse(Buffer.from(r.input.trim(), 'base64').toString()));
   assert.deepEqual(ops.map((o) => [o.op, o.path.split('/').pop()]), [['open', 'photo.jpg'], ['show', 'x.exe'], ['show', 'x.exe']]);
+});
+
+test('away from home: off to start with, two switches and an answer', async () => {
+  const s = setup();
+  assert.deepEqual((await s.api.state()).away, { on: false, ask: false, status: 'off', asking: null });
+  await s.api.actions['/api/away']({ on: true });
+  await s.api.actions['/api/away']({ ask: true });
+  await s.api.actions['/api/away/answer']({ id: 'feedfacecafe', allow: false });
+  assert.deepEqual(s.done, ['away {"on":true}', 'away {"ask":true}', 'answer feedfacecafe false']);
+  for (const bad of [{}, { on: 'yes' }, { ask: 1 }]) assert.throws(() => s.api.actions['/api/away'](bad), /isn't valid/);
+  assert.throws(() => s.api.actions['/api/away/answer']({ id: 'feedfacecafe' }), /isn't valid/);
 });

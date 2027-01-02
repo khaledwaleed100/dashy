@@ -324,6 +324,30 @@ function settings(s) {
   select.disabled = !s.browsers.length;
 }
 
+const AWAY_SAYS = {
+  off: 'Your phone reaches this laptop only on the same Wi-Fi.',
+  connecting: 'Connecting to the away server…',
+  ready: 'On. Open Rabtix on your phone once on this Wi-Fi; after that it works from anywhere while this laptop is awake.',
+  limit: 'Away is used up for today. It works again tomorrow.',
+  unreachable: "Can't reach the away server. This network may be blocking it. Rabtix keeps trying.",
+};
+function away(a) {
+  $('away-card').hidden = !a;
+  const q = $('away-q');
+  if (a) {
+    fill($('away'), 'checked', a.on);
+    fill($('away-ask'), 'checked', a.ask);
+    $('away-ask').disabled = !a.on;
+    set('away-status', AWAY_SAYS[a.on ? a.status : 'off'] || '');
+  }
+  if (a?.asking && !q.open) {
+    q.dataset.id = a.asking.id;
+    set('away-q-text', (a.asking.name || 'A phone') + ' is away from home and wants to see the screen or use the touchpad and keyboard.');
+    q.returnValue = 'no';
+    q.showModal();
+  } else if (!a?.asking && q.open) q.close('no');
+}
+
 // phones with Rabtix open, or else those connected in the background
 const present = (s) => s.phones || s.background || 0;
 
@@ -363,6 +387,7 @@ function render(next) {
   reach(next);
   copies(next);
   extras(next);
+  away(next.away);
   set('version', next.version);
   set('name', next.name);
   settings(next.settings);
@@ -896,6 +921,11 @@ $('folder-pick').addEventListener('click', async () => {
 });
 $('folder-reset').addEventListener('click', () => post('folder/reset').then(poll));
 $('widget').addEventListener('change', (e) => change(e.target, 'widget', { on: e.target.checked }));
+
+$('away').addEventListener('change', (e) => change(e.target, 'away', { on: e.target.checked }));
+$('away-ask').addEventListener('change', (e) => change(e.target, 'away', { ask: e.target.checked }));
+// closing it any way but "Allow" is a no
+$('away-q').addEventListener('close', () => post('away/answer', { id: $('away-q').dataset.id, allow: $('away-q').returnValue === 'yes' }).then(poll));
 
 document.addEventListener('visibilitychange', () => { animate(); poll(); });
 addEventListener('resize', repaint);

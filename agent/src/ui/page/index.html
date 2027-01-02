@@ -178,6 +178,13 @@
         <label class="switch"><span>Show the small widget</span><input type="checkbox" role="switch" id="widget"></label>
         <p class="hint">A little card on the desktop that says if your phone is connected. Click it to open this window.</p>
       </div>
+      <fieldset class="glass group" id="away-card" hidden>
+        <legend>Away from home</legend>
+        <div class="alert"><label class="switch"><span>Use away from home</span><input type="checkbox" role="switch" id="away" aria-describedby="away-status"></label></div>
+        <p class="hint" id="away-status"></p>
+        <label class="switch"><span>Ask me before the screen or touchpad is used from away</span><input type="checkbox" role="switch" id="away-ask"></label>
+        <p class="hint">Without this, whoever holds your unlocked phone can control this laptop from anywhere.</p>
+      </fieldset>
       <fieldset class="glass group" id="alerts">
         <legend>Alerts sent to your phone</legend>
         <div class="alert"><label class="switch"><span>Laptop runs hot</span><input type="checkbox" role="switch" data-alert="hot"></label>
@@ -206,6 +213,13 @@
     <h2 id="confirm-title"></h2>
     <p id="confirm-text"></p>
     <div class="buttons"><button value="no" autofocus>Cancel</button><button value="yes" id="confirm-yes" class="danger"></button></div>
+  </form>
+</dialog>
+<dialog id="away-q" aria-labelledby="away-q-title">
+  <form method="dialog">
+    <h2 id="away-q-title">Allow control from away?</h2>
+    <p id="away-q-text"></p>
+    <div class="buttons"><button value="no" autofocus>Don't allow</button><button value="yes" class="danger">Allow for an hour</button></div>
   </form>
 </dialog>
 <div id="dropzone" hidden><p>Drop to send to your phone</p></div>

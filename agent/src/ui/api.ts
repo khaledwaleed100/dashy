@@ -5,6 +5,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
 import type { Alerts } from '../alerts.ts';
+import type { AwayStatus } from '../away/client.ts';
 import { isBrowserId } from '../browsers.ts';
 import type { Reading } from '../collect.ts';
 import type { Config } from '../config.ts';
@@ -40,6 +41,7 @@ export type UiState = {
   ring: RingState;
   clips: { on: boolean; items: { id: string; at: number; kind: 'text' | 'image'; text?: string; preview?: string; link?: boolean }[] };
   look: Look; widget: boolean; folderChanged: boolean; // folderChanged: not the usual folder
+  away: { on: boolean; ask: boolean; status: AwayStatus; asking: { id: string; name: string } | null };
 };
 
 export type UiApiDeps = {
@@ -69,6 +71,10 @@ export type UiApiDeps = {
   copies: ReturnType<typeof createRecentCopies>;
   photo: Photo;
   widget(): void; // the widget was turned on or off
+  away: {
+    status(): AwayStatus; set(change: { on?: boolean; ask?: boolean }): void;
+    asking(): { id: string; name: string } | null; answer(id: string, allow: boolean): void;
+  };
   now?: () => number;
 };
 
@@ -188,6 +194,12 @@ export function createUiApi(d: UiApiDeps) {
     '/api/look': (b) => { keep({ look: readLook({ theme: b.theme, mode: b.mode }, readLook(d.config.look)) }); return look(); },
     '/api/photo/remove': async () => { await d.photo.remove(); keep({ look: { ...readLook(d.config.look), photo: null } }); return look(); },
     '/api/widget': (b) => { keep({ widget: { ...d.config.widget, on: on(b.on) } }); d.widget(); },
+    '/api/away': (b) => {
+      const change = { ...(b.on === undefined ? {} : { on: on(b.on) }), ...(b.ask === undefined ? {} : { ask: on(b.ask) }) };
+      if (!Object.keys(change).length) throw new Error("That request isn't valid.");
+      try { d.away.set(change); } catch { throw new Error("Couldn't save that setting."); }
+    },
+    '/api/away/answer': (b) => d.away.answer(str(b.id), on(b.allow)),
     '/api/code': code,
     '/api/new-code': () => {
       try { d.keys.reset(); } catch (e) {
@@ -247,6 +259,7 @@ export function createUiApi(d: UiApiDeps) {
         transfers: d.xfer.list(), room: space, can: can(), ring: d.link.ringState(),
         clips: { on: d.copies.on(), items: d.copies.list().map(clipView) },
         look: look(), widget: !!d.config.widget?.on, folderChanged: d.config.receivedDir !== undefined,
+        away: { on: !!d.config.away?.on, ask: !!d.config.away?.ask, status: d.away.status(), asking: d.away.asking() },
       };
     },
   };

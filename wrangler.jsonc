@@ -1,6 +1,10 @@
-// The website on Cloudflare: plain files, no code on the server yet.
+// The website on Cloudflare, plus the small relay for "Away from home" (relay/). The website is plain files and is
+// served first; only /away/... reaches the relay.
 {
   "name": "rabtix",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./website" }
+  "main": "relay/worker.ts",
+  "assets": { "directory": "./website", "binding": "ASSETS" },
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
 }

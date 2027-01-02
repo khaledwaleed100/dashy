@@ -5,6 +5,7 @@ import { createRoom, type Att, type Conn, type Usage } from './core.ts';
 type Env = { ROOM: DurableObjectNamespace<Room>; ASSETS: Fetcher };
 
 const AWAY = /^\/away\/([0-9a-f]{64})$/;
+const ASKS = /^rabtix, ?[0-9a-f]{64}$/;
 const SAVE_EVERY = 500; // messages between writes of the day's count
 
 export default {
@@ -12,6 +13,8 @@ export default {
     const match = AWAY.exec(new URL(request.url).pathname);
     if (!match) return env.ASSETS.fetch(request);
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Not found', { status: 404 });
+    // nothing of ours asks without a token: don't wake a room for anything else
+    if (!ASKS.test(request.headers.get('Sec-WebSocket-Protocol') ?? '')) return new Response('Not found', { status: 404 });
     return env.ROOM.get(env.ROOM.idFromName(match[1])).fetch(request);
   },
 };
@@ -69,6 +72,8 @@ export class Room extends DurableObject<Env> {
   }
 
   private keep(): void {
+    // only a room that carried something writes: a stranger trying room names leaves nothing behind
+    if (this.usage.messages === this.saved) return;
     this.saved = this.usage.messages;
     void this.ctx.storage.put('usage', { ...this.usage });
   }

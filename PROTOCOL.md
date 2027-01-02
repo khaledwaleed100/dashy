@@ -15,6 +15,18 @@ One WebSocket on the LAN (`ws://`). Everything after the first two frames is enc
 
 Before sign-in the laptop allows 8 connections from one address and 32 in all.
 
+## Away from home (the relay)
+
+Off until **Use away from home** is on. The same encrypted link, carried by a relay that cannot open it (`relay/`, on Cloudflare beside the website).
+
+- **Tokens** (hex of HMAC-SHA256): the laptop's `host` = HMAC(away secret, `rabtix away host`), `room` = SHA-256(host); a phone's `guest` = HMAC(its own key, `rabtix away guest`). The laptop lists SHA-256(guest) of its confirmed phones.
+- **Connect:** `wss://<relay>/away/<room>` with `Sec-WebSocket-Protocol: rabtix, <token>`. Anything else is a plain 404.
+- **Laptop to relay:** text `{"t":"allow","hashes":[…]}` and `{"t":"close","n","code"}`; binary `n | frame`. **Relay to laptop:** `{"t":"open","n"}`, `{"t":"close","n"}`, binary `n | frame`. **Phone:** binary frames only. The text `ping` is answered `pong`.
+- **Refusals** are said first, as text `{"t":"bye","code":N}`, then the socket closes: 4001 not allowed, 4004 laptop not there, 4008 two phones already, 4009 too big (70 000 bytes), 4029 day limit (2 000 000 messages or 2 GB per laptop).
+- **Handshake:** as at home with the prologue `dashy/2|away|<id>`, only with a phone's own key (never `pair` or `local`), and no `role`.
+- **The phone** tries home first and the relay after 2.5 s. Away it sends `{"type":"ping"}` every 2 s, merges pointer moves to 30 a second, asks for smaller pictures, and looks for home every 30 s.
+- **The laptop** tells a signed-in phone `"away": {"url","room"}` (or `null`) in `ready`. Away it accepts only the commands listed in `agent/src/away/policy.ts`; the rest answer "That works at home only."
+
 ## Messages
 
 1. The first message is `{"type":"hello"}` (with `name`, `can` and `role` as described below).

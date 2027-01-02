@@ -27,7 +27,7 @@
 | Relay operator, or anyone who takes the relay over | see when and how much; drop or delay | read, change, forge or replay a message (Noise keys never leave the two devices) |
 | Stranger on the internet | reach the public address | join a laptop's room (needs a token), learn if a room exists, use the QR secret away |
 | Fake laptop or café Wi-Fi | refuse a connection | make the phone forget its pairing, read anything |
-| Thief with the unlocked phone | what away allows, until the owner makes a new code | shut down, end tasks, open programs, read or send files |
+| Thief with the unlocked phone | what away allows, until the owner makes a new code. **With the touchpad and keyboard that is anything a person at the laptop could do**, unless "Ask me first" is on | send files, or use a command that stays at home (but could do the same by hand with the touchpad) |
 
 - **Two layers:** TLS to the relay, and the Noise link end to end inside it, with fresh keys every connection.
 - **Room:** `hostToken = HMAC-SHA256(awaySecret, "rabtix away host")`, `room = hex(SHA-256(hostToken))`. The relay checks the laptop by hashing its token; it stores no account or password.

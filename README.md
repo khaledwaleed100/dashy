@@ -57,6 +57,15 @@ Camera not working? Under the code, click **Copy code**, paste it in the app and
 
 **About the shared clipboard:** history is kept in the laptop's memory only (the last 20 items, up to 40 MB; pictures you send from the phone about 8 MB) and is only sent to your paired phone. Whatever was on the clipboard before Rabtix started is never imported, and items a password manager marks as sensitive are skipped. Android doesn't let apps watch the clipboard in the background, so on the phone you send things with a button.
 
+## Away from home (test version)
+Use your laptop from mobile data or another Wi‑Fi. It is **off until you turn it on**: in the laptop window, **Settings → Away from home → Use away from home**. Connect the phone once at home after turning it on, so it learns the way. The app then says **Home** or **Away** at the top and switches by itself.
+
+- **Works away:** stats, music and volume, touchpad and keyboard, the laptop's screen (slower and less sharp), text and links.
+- **Home only:** files, tasks, opening programs, shut down and sleep, alerts and their settings.
+- The laptop must be **on and awake** (use **Keep awake** before you leave).
+- **Safety:** everything stays encrypted between your phone and your laptop; the server in between only passes it on and cannot read it. But whoever holds your **unlocked phone** can use the touchpad and keyboard, and so do anything you could do at the laptop. Turn on **Ask me first** if someone is at home to answer, keep a screen lock on your phone, and if the phone is lost, press **Disconnect all phones and make a new code** on the laptop: it cuts the phone off at once.
+- Away uses mobile data, mostly for the screen. There is a daily amount per laptop; when it is used up, home still works and away returns the next day.
+
 ## YouTube remote
 Search or paste a link in the YouTube tab; it opens in your chosen browser on the laptop and the app becomes its remote.
 - **Plays in:** shows the browser and **Change** lets you pick another one that is installed (Chrome, Edge, Brave, Opera or Vivaldi). Firefox can't be controlled this way, so it isn't listed. It opens in a separate Rabtix window with its own profile (`agent/<browser>-profile`, and `agent/chrome-profile` for Chrome), because browsers block remote control of your everyday profile; sign in to Google there once per browser. Your choice is saved in `agent/config.json`.
